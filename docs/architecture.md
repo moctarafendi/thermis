@@ -1,0 +1,159 @@
+# Thermis architecture
+
+Thermis is an identity management platform built **on** Ory Hydra. It does not implement OAuth 2.0 or OpenID Connect itself. Hydra issues every token, and Thermis manages, federates, and audits around it.
+
+## Components
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    A[Administrator]
+    U[End user]
+  end
+
+  subgraph Public["Public entry points (TLS via ingress)"]
+    P["Identity Management Portal<br/>Next.js :3000"]
+    L["Login & Consent app<br/>Express :3001"]
+    HP["Ory Hydra public<br/>:4444"]
+  end
+
+  subgraph Private["Private network only"]
+    API["Management API<br/>Express :4000"]
+    INT["Management API internal listener<br/>:4001"]
+    HA["Ory Hydra admin<br/>:4445"]
+    DB[("PostgreSQL<br/>thermis + hydra DBs")]
+  end
+
+  subgraph Upstream["External identity providers"]
+    E[Microsoft Entra ID]
+    B[Azure AD B2C]
+    X[Entra External ID]
+    G[Generic OIDC]
+  end
+
+  A -->|HTTPS| P
+  P -->|"/api proxy (same origin)"| API
+  API -->|Admin SDK| HA
+  API -->|discovery, JWKS| HP
+  API --> DB
+  API -->|"SSRF-guarded discovery + tests"| Upstream
+
+  U -->|authorize / token| HP
+  HP -->|login_challenge / consent_challenge| L
+  L -->|accept / reject challenges| HA
+  L -->|"provider config, identities, events"| INT
+  L -->|"OIDC code flow (SSRF-guarded)"| Upstream
+  HA -.->|token hook| INT
+  INT --> DB
+  HA --> DB
+```
+
+| Component | Responsibility | Exposure |
+|---|---|---|
+| **Portal** (`apps/portal`) | Admin UI. Proxies `/api/*` to the management API so the session cookie stays first-party; no tokens reach the browser. | Public |
+| **Management API** (`apps/api`, :4000) | Orchestrates all admin operations: RBAC, validation, Hydra Admin API via a single adapter, PostgreSQL, audit, configuration history, reconciliation. | Private; only the portal calls it |
+| **Internal listener** (`apps/api`, :4001) | Login-app support (login context, provider runtime config, identity resolution, local-account verification, auth events) and Hydra's **token hook**. Bearer service token / hook key. | Private; login app + Hydra only |
+| **Login & Consent app** (`apps/auth`) | Implements Hydra's login, consent and logout challenge flows, provider selection, upstream OIDC federation, local login. | Public |
+| **Ory Hydra v26.2** | OAuth 2.0 / OIDC authorization server: clients, tokens, signing keys, sessions. | Public port public; admin port private |
+| **PostgreSQL** | `thermis` (Prisma) and `hydra` (Hydra migrations) databases. | Private |
+| **Ory Kratos** | Optional local-identity backend, not deployed in Phase 1–4; see roadmap. Bootstrap/break-glass local accounts use the built-in store. | — |
+| **Ory Polis** | Evaluated for SAML→OIDC federation; it would plug in as a Generic OIDC provider. | — |
+
+## Capability classification
+
+Every feature was classified before implementation, so nothing assumes a Duende feature exists in Hydra.
+
+| Feature | Hydra-native | Management API | Login/consent app | External IdP | Infra |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Client CRUD, redirect URIs, CORS origins, scopes, audiences, grant types | ● | orchestrates, validates | | | |
+| Client authentication (`client_secret_basic/post`, `private_key_jwt`, `none`) | ● | profile rules | | | |
+| Per-client access/ID/refresh token lifespans | ● (`setOAuth2ClientLifespans`) | token policies | | | |
+| Opaque vs JWT access tokens per client | ● (`access_token_strategy`) | | | | |
+| Skip consent for first-party apps | ● (`skip_consent`) | | | | |
+| PKCE for public clients | ● global (`pkce.enforced_for_public_clients`) | | | | |
+| PKCE for selected confidential clients | ✗ (global only) | flag | ● inspects `request_url` | | |
+| Refresh token rotation | ● always on; grace period is global | documented | | | |
+| Client secret rotation | ● single secret, immediate replacement | ● one-time display | | | |
+| Enable / disable application | ✗ no flag | status | ● rejects login | | |
+| …block all grants for a disabled app | ● token hook (HTTP 403) | ● hook endpoint | | | |
+| Custom token claims | ● consent session + token hook | claim definitions | ● sets at consent | | |
+| Application permissions (`permissions` claim) | ● token hook | ● catalog & assignment | | | |
+| Identity provider registry, discovery, tests | | ● | | metadata | |
+| Federation (Entra ID / B2C / External ID / OIDC) | | provider config | ● openid-client RP | ● | |
+| Token introspection | ● admin API | RBAC + audit | | | |
+| Revoke client tokens / consent / login sessions | ● | RBAC + audit | | | |
+| JWKS visibility, signing key rotation | ● (`createJsonWebKeySet`) | strips private params | | | |
+| Token issuance statistics | | ● hook counters | | | |
+| RBAC, audit, configuration history | | ● | | | |
+| Secret encryption at rest | | ● AES-256-GCM vault | | | KMS / Key Vault for the key ring |
+| Network isolation of admin endpoints | | | | | ● NetworkPolicy / private Services |
+
+## Key flows
+
+### End-user sign-in via an upstream IdP
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant App as Registered application
+  participant H as Hydra (public)
+  participant L as Login app
+  participant I as Mgmt API (internal)
+  participant HA as Hydra (admin)
+  participant IdP as Upstream IdP
+  App->>H: /oauth2/auth (code + PKCE)
+  H->>L: /login?login_challenge
+  L->>HA: getOAuth2LoginRequest
+  L->>I: login-context(client_id) → app status, PKCE policy, providers
+  L-->>App: (disabled / unregistered / PKCE missing → reject + Access denied page)
+  L->>IdP: authorize (state, nonce, PKCE) — tx in encrypted cookie
+  IdP->>L: /federation/callback/{slug}?code&state
+  L->>IdP: token exchange (SSRF-guarded fetch)
+  Note over L: openid-client validates state, iss, signature (JWKS),<br/>aud, azp, exp, nonce; Entra tenant allow-list
+  L->>I: resolve identity (provider, tid:oid | sub) → stable subject
+  L->>HA: acceptOAuth2LoginRequest(subject, context: mapped profile)
+  H->>L: /consent?consent_challenge
+  L->>HA: acceptOAuth2ConsentRequest(scopes, session claims)
+  H->>App: authorization code
+  App->>H: /oauth2/token
+  H->>I: token hook (deny if disabled, add permissions, count)
+  H-->>App: Hydra-issued tokens (upstream tokens are discarded)
+```
+
+### Administrator sign-in (dogfooding)
+
+The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. The API acts as a confidential BFF. It performs the code exchange with PKCE and nonce, maps the ID token `sub` to an `Administrator` (or links an invitation by verified e-mail), and issues an opaque HttpOnly session cookie. CSRF protection uses an Origin / Sec-Fetch-Site check plus a session-bound `X-CSRF-Token`.
+
+## Data ownership and consistency
+
+* **Hydra is the source of truth** for OAuth client protocol configuration. Thermis mirrors the desired state (`OAuthClient`, `RedirectUri`, `PostLogoutRedirectUri`, `ApplicationScope`) and a SHA-256 hash of the canonical Hydra client for drift detection.
+* **PostgreSQL is the source of truth** for business metadata, provider configuration, assignments, RBAC, audit, and history.
+
+The two stores cannot share a transaction, so writes follow a **saga with compensation**:
+
+| Operation | Order | Compensation |
+|---|---|---|
+| Register | DB row `PROVISIONING` → Hydra create → Hydra lifespans → DB mirror + `ACTIVE` | Delete Hydra client, mark `FAILED` (re-save retries) |
+| Update | Snapshot Hydra → Hydra PUT + lifespans → DB update (optimistic `version`) | Restore Hydra snapshot |
+| Delete | Hydra delete (idempotent) → DB delete | Reconciliation reports leftovers |
+| Rotate secret | Hydra PATCH → DB credential metadata | — (secret already shown once) |
+
+**Reconciliation** (`/reconciliation`, the CLI `pnpm --filter @thermis/api reconcile`, and every 10 minutes in-process) reports these cases:
+
+* drifted clients (with the changed fields),
+* clients missing in Hydra,
+* orphaned Thermis-created clients,
+* unmanaged clients,
+* stalled `PROVISIONING` rows.
+
+Repairs are explicit administrator actions: *restore from history* or *delete orphan*.
+
+## Hydra limitations surfaced honestly
+
+* **Single client secret.** Rotation invalidates the old secret immediately. The UI warns and shows the new secret once.
+* **No client disabled flag.** Disable is enforced by the login app and the token hook, and existing tokens and consent sessions are revoked. JWT access tokens already issued remain valid until expiry.
+* **Global settings.**
+  * PKCE enforcement and the refresh-token rotation grace period are global.
+  * Per-client PKCE for confidential clients is enforced by the login app.
+* **Token policy changes** reach Hydra when each application is next saved, because Hydra stores lifespans per client. The API returns the affected applications.
+* **Token hook availability.** Hydra calls the token hook on every grant. If the management API's internal listener is down, token issuance fails closed. Run it highly available (≥2 replicas, PDB).

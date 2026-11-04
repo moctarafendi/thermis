@@ -1,0 +1,25 @@
+# Non-secret configuration. Secrets (thermis-secrets, hydra-secrets) are expected to be
+# provisioned by External Secrets / Azure Key Vault CSI - see secrets.example.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: thermis-config
+data:
+  NODE_ENV: production
+  HYDRA_ADMIN_URL: http://hydra-admin:4445
+  HYDRA_PUBLIC_URL: http://hydra-public:4444
+  INTERNAL_HOST: 0.0.0.0
+  INTERNAL_API_URL: http://api-internal:4001
+  PORTAL_ORIGIN: https://admin.thermis.example.com
+  AUTH_APP_PUBLIC_URL: https://login.thermis.example.com
+  PUBLIC_URL: https://login.thermis.example.com
+  THERMIS_API_URL: http://api:4000
+  TRUST_PROXY: "10.0.0.0/8"
+  URLS_SELF_ISSUER: https://id.thermis.example.com
+  URLS_LOGIN: https://login.thermis.example.com/login
+  URLS_CONSENT: https://login.thermis.example.com/consent
+  URLS_LOGOUT: https://login.thermis.example.com/logout
+  URLS_ERROR: https://login.thermis.example.com/error
+  URLS_POST_LOGOUT_REDIRECT: https://login.thermis.example.com/logged-out
+  OAUTH2_TOKEN_HOOK_URL: http://api-internal:4001/internal/v1/hooks/token
+  SERVE_ADMIN_HOST: 0.0.0.0

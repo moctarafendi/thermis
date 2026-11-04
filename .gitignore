@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+.tools/
+.env
+.env.*
+!.env.example
+coverage/
+*.log
+.DS_Store
+apps/api/src/generated/
+.turbo/
+next-env.d.ts
+.run/

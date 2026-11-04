@@ -1,0 +1,287 @@
+import { timingSafeEqual } from "node:crypto";
+import { Router, type RequestHandler } from "express";
+import { z } from "zod";
+import { PROFILE_CLAIMS } from "@thermis/shared";
+import type { AppContext } from "../context.js";
+import { parse } from "../http/middleware.js";
+import { AppError } from "../lib/errors.js";
+import { dummyPasswordHash, verifyPassword } from "../security/password.js";
+import { providerAuthority } from "../modules/identity-providers/provider-adapters.js";
+
+/**
+ * Private API for trusted infrastructure only:
+ *   - the login/consent app (bearer INTERNAL_SERVICE_TOKEN)
+ *   - Hydra's token hook (X-Thermis-Hook-Key)
+ * Served on a separate listener bound to a private interface; never routed publicly.
+ */
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+function requireServiceToken(token: string): RequestHandler {
+  return (req, _res, next) => {
+    const header = req.header("authorization") ?? "";
+    const sent = header.startsWith("Bearer ") ? header.slice(7) : "";
+    if (!constantTimeEquals(sent, token)) throw new AppError(401, "UNAUTHENTICATED", "Invalid service credentials");
+    next();
+  };
+}
+
+const MAX_FAILED = 5;
+const LOCK_MINUTES = 15;
+
+interface CachedStatus {
+  at: number;
+  value: { applicationId: string; status: string; permissions: string[]; staticClaims: { claimName: string; value: string; target: string }[] } | null;
+}
+
+export function internalRouter(ctx: AppContext): Router {
+  const r = Router();
+  const svc = requireServiceToken(ctx.env.INTERNAL_SERVICE_TOKEN);
+
+  // ───────────────────────── login / consent support ─────────────────────────
+
+  r.get("/v1/login-context", svc, async (req, res) => {
+    const clientId = parse(z.string().min(1).max(200), req.query.client_id);
+    const oc = await ctx.db.oAuthClient.findUnique({
+      where: { hydraClientId: clientId },
+      include: {
+        application: {
+          include: { identityProviders: { include: { provider: true }, orderBy: { provider: { displayOrder: "asc" } } } },
+        },
+      },
+    });
+    if (!oc) return res.json({ registered: false });
+    const app = oc.application;
+    res.json({
+      registered: true,
+      application: { id: app.id, name: app.name, status: app.status, type: app.type, requirePkce: app.requirePkce, logoUrl: app.logoUrl },
+      providers: app.identityProviders
+        .filter((p) => p.provider.status === "ACTIVE")
+        .map((p) => ({
+          id: p.provider.id,
+          slug: p.provider.slug,
+          name: p.provider.name,
+          type: p.provider.type,
+          label: p.provider.loginButtonLabel || p.provider.name,
+          isDefault: p.isDefault,
+        })),
+    });
+  });
+
+  r.get("/v1/providers/by-slug/:slug", svc, async (req, res) => {
+    const slug = parse(z.string().regex(/^[a-z0-9-]{1,50}$/), req.params.slug);
+    const p = await ctx.db.identityProvider.findUnique({
+      where: { slug },
+      include: { oidc: true, entraId: true, azureB2c: true, externalId: true, claimMappings: true },
+    });
+    if (!p || p.status !== "ACTIVE") throw AppError.notFound("Identity provider");
+    res.setHeader("cache-control", "no-store");
+    res.json({
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      type: p.type,
+      trustEmail: p.trustEmail,
+      claimMappings: p.claimMappings.map((m) => ({ sourceClaim: m.sourceClaim, targetClaim: m.targetClaim })),
+      oidc: p.oidc
+        ? {
+            issuer: p.oidc.issuer,
+            clientId: p.oidc.clientId,
+            // Decrypted only for the login app, only over the private listener.
+            clientSecret: p.oidc.clientSecretEnvelope ? ctx.vault.decrypt(p.oidc.clientSecretEnvelope, `idp:${p.id}:client_secret`) : null,
+            tokenEndpointAuthMethod: p.oidc.tokenEndpointAuthMethod,
+            authorizationEndpoint: p.oidc.authorizationEndpoint,
+            tokenEndpoint: p.oidc.tokenEndpoint,
+            userinfoEndpoint: p.oidc.userinfoEndpoint,
+            jwksUri: p.oidc.jwksUri,
+            endSessionEndpoint: p.oidc.endSessionEndpoint,
+            scopes: p.oidc.scopes,
+            usePkce: p.oidc.usePkce,
+          }
+        : null,
+      entra: p.entraId ? { tenancy: p.entraId.tenancy, tenantId: p.entraId.tenantId, allowedTenantIds: p.entraId.allowedTenantIds } : null,
+      authority: providerAuthority(p),
+      allowInsecure: ctx.env.ALLOW_INSECURE_DISCOVERY,
+    });
+  });
+
+  r.post("/v1/identities/resolve", svc, async (req, res) => {
+    const body = parse(
+      z.object({
+        providerId: z.string().uuid(),
+        upstreamSubject: z.string().min(1).max(300),
+        email: z.string().max(320).nullable().optional(),
+        displayName: z.string().max(300).nullable().optional(),
+      }),
+      req.body,
+    );
+    const identity = await ctx.db.federatedIdentity.upsert({
+      where: { providerId_upstreamSubject: { providerId: body.providerId, upstreamSubject: body.upstreamSubject } },
+      create: { providerId: body.providerId, upstreamSubject: body.upstreamSubject, email: body.email ?? null, displayName: body.displayName ?? null, lastLoginAt: new Date() },
+      update: { email: body.email ?? null, displayName: body.displayName ?? null, lastLoginAt: new Date() },
+    });
+    res.json({ subject: identity.id });
+  });
+
+  r.get("/v1/identities/:subject", svc, async (req, res) => {
+    const subject = parse(z.string().uuid(), req.params.subject);
+    const identity = await ctx.db.federatedIdentity.findUnique({ where: { id: subject }, select: { providerId: true } });
+    if (!identity) throw AppError.notFound("Identity");
+    res.json(identity);
+  });
+
+  r.post("/v1/local/verify", svc, async (req, res) => {
+    const body = parse(z.object({ email: z.string().max(320), password: z.string().max(1024) }), req.body);
+    const email = body.email.trim().toLowerCase();
+    const account = await ctx.db.localAccount.findUnique({ where: { email } });
+    if (!account) {
+      await verifyPassword(body.password, await dummyPasswordHash()); // equalise timing
+      return res.json({ ok: false, reason: "invalid_credentials" });
+    }
+    if (account.status === "DISABLED") return res.json({ ok: false, reason: "invalid_credentials" });
+    if (account.lockedUntil && account.lockedUntil > new Date()) return res.json({ ok: false, reason: "locked" });
+    const valid = await verifyPassword(body.password, account.passwordHash);
+    if (!valid) {
+      const failed = account.failedAttempts + 1;
+      await ctx.db.localAccount.update({
+        where: { id: account.id },
+        data: failed >= MAX_FAILED ? { failedAttempts: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } : { failedAttempts: failed },
+      });
+      return res.json({ ok: false, reason: failed >= MAX_FAILED ? "locked" : "invalid_credentials" });
+    }
+    await ctx.db.localAccount.update({ where: { id: account.id }, data: { failedAttempts: 0, lockedUntil: null } });
+    const local = await ctx.db.identityProvider.findFirst({ where: { type: "LOCAL", status: "ACTIVE" } });
+    res.json({ ok: true, account: { id: account.id, email: account.email, displayName: account.displayName }, providerId: local?.id ?? null });
+  });
+
+  r.get("/v1/consent-context", svc, async (req, res) => {
+    const clientId = parse(z.string().min(1).max(200), req.query.client_id);
+    const oc = await ctx.db.oAuthClient.findUnique({
+      where: { hydraClientId: clientId },
+      include: { application: { include: { claims: true, scopes: { include: { scope: true } } } } },
+    });
+    if (!oc) return res.json({ registered: false });
+    const scopes = await ctx.db.scope.findMany({ include: { apiResource: true } });
+    res.json({
+      registered: true,
+      application: { id: oc.application.id, name: oc.application.name, status: oc.application.status, logoUrl: oc.application.logoUrl },
+      scopes: scopes.map((s) => ({
+        name: s.name,
+        displayName: s.displayName,
+        description: s.description,
+        kind: s.kind,
+        claims: s.claims.filter((c) => (PROFILE_CLAIMS as readonly string[]).includes(c)),
+        showInConsent: s.showInConsent,
+        apiResource: s.apiResource?.name ?? null,
+      })),
+      claims: oc.application.claims.map((c) => ({ claimName: c.claimName, source: c.source, value: c.value, target: c.target })),
+    });
+  });
+
+  r.post("/v1/auth-events", svc, async (req, res) => {
+    const body = parse(
+      z.object({
+        type: z.enum(["LOGIN_SUCCESS", "LOGIN_FAILURE", "LOGIN_REJECTED", "CONSENT_GRANTED", "CONSENT_DENIED", "LOGOUT"]),
+        clientId: z.string().max(200).nullable().optional(),
+        providerId: z.string().uuid().nullable().optional(),
+        subject: z.string().max(200).nullable().optional(),
+        reason: z.string().max(500).nullable().optional(),
+      }),
+      req.body,
+    );
+    await ctx.db.authEvent.create({
+      data: { type: body.type, clientId: body.clientId ?? null, providerId: body.providerId ?? null, subject: body.subject ?? null, reason: body.reason ?? null },
+    });
+    res.status(204).end();
+  });
+
+  // ─────────────────────────────── Hydra token hook ───────────────────────────────
+
+  const statusCache = new Map<string, CachedStatus>();
+  const CACHE_MS = 5_000;
+
+  async function clientPolicy(clientId: string): Promise<CachedStatus["value"]> {
+    const hit = statusCache.get(clientId);
+    if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+    const oc = await ctx.db.oAuthClient.findUnique({
+      where: { hydraClientId: clientId },
+      include: { application: { include: { permissions: { include: { permission: true } }, claims: true } } },
+    });
+    const value = oc
+      ? {
+          applicationId: oc.applicationId,
+          status: oc.application.status,
+          permissions: oc.application.permissions.map((p) => p.permission.name).sort(),
+          staticClaims: oc.application.claims.filter((c) => c.source === "STATIC").map((c) => ({ claimName: c.claimName, value: c.value, target: c.target })),
+        }
+      : null;
+    statusCache.set(clientId, { at: Date.now(), value });
+    return value;
+  }
+
+  const hookPayload = z.object({
+    session: z
+      .object({
+        extra: z.record(z.string(), z.unknown()).nullable().optional(),
+        id_token: z.object({ id_token_claims: z.object({ ext: z.record(z.string(), z.unknown()).nullable().optional() }).passthrough().optional() }).passthrough().nullable().optional(),
+      })
+      .passthrough(),
+    request: z
+      .object({
+        client_id: z.string(),
+        grant_types: z.array(z.string()).nullable().optional(),
+        granted_scopes: z.array(z.string()).nullable().optional(),
+        granted_audience: z.array(z.string()).nullable().optional(),
+      })
+      .passthrough(),
+  });
+
+  r.post("/v1/hooks/token", async (req, res) => {
+    if (!constantTimeEquals(req.header("x-thermis-hook-key") ?? "", ctx.env.TOKEN_HOOK_KEY)) {
+      throw new AppError(401, "UNAUTHENTICATED", "Invalid hook key");
+    }
+    const payload = parse(hookPayload, req.body);
+    const clientId = payload.request.client_id;
+    const grantType = payload.request.grant_types?.[0] ?? "unknown";
+    const policy = await clientPolicy(clientId);
+
+    if (policy && policy.status !== "ACTIVE") {
+      await recordIssuance(ctx, clientId, grantType, true);
+      ctx.logger.info({ clientId, grantType, status: policy.status }, "token hook denied token for inactive application");
+      return res.status(403).json({ error: "access_denied", error_description: "The application is disabled" });
+    }
+    await recordIssuance(ctx, clientId, grantType, false);
+    if (!policy) return res.status(204).end();
+
+    const accessExtra: Record<string, unknown> = { ...(payload.session.extra ?? {}) };
+    const idExt: Record<string, unknown> = { ...(payload.session.id_token?.id_token_claims?.ext ?? {}) };
+    if (policy.permissions.length) accessExtra.permissions = policy.permissions;
+    // Static claims for user flows are applied by the consent app; client_credentials
+    // never passes through consent, so they are applied here.
+    if (grantType === "client_credentials") {
+      for (const c of policy.staticClaims) if (c.target !== "ID_TOKEN") accessExtra[c.claimName] = c.value;
+    }
+    res.json({ session: { access_token: accessExtra, id_token: idExt } });
+  });
+
+  return r;
+}
+
+async function recordIssuance(ctx: AppContext, clientId: string, grantType: string, denied: boolean) {
+  const bucket = new Date();
+  bucket.setUTCMinutes(0, 0, 0);
+  try {
+    await ctx.db.$executeRaw`
+      INSERT INTO "TokenIssuanceStat" ("clientId", "grantType", "bucketStart", "count", "denied")
+      VALUES (${clientId}, ${grantType}, ${bucket}, ${denied ? 0 : 1}, ${denied ? 1 : 0})
+      ON CONFLICT ("clientId", "grantType", "bucketStart")
+      DO UPDATE SET "count" = "TokenIssuanceStat"."count" + EXCLUDED."count",
+                    "denied" = "TokenIssuanceStat"."denied" + EXCLUDED."denied"`;
+  } catch (err) {
+    ctx.logger.warn({ err }, "could not record token issuance statistic");
+  }
+}

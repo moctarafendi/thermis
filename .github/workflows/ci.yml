@@ -1,0 +1,70 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @thermis/api exec prisma generate
+        env: { DATABASE_URL: "postgresql://ci@localhost:5432/ci" }
+      - run: pnpm -r typecheck
+      - run: pnpm --filter @thermis/portal lint
+      - run: pnpm -r test
+      - run: pnpm --filter @thermis/api build && pnpm --filter @thermis/auth build && pnpm --filter @thermis/portal build
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env: { POSTGRES_USER: thermis, POSTGRES_PASSWORD: thermis, POSTGRES_DB: thermis }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U thermis" --health-interval 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://thermis:thermis@localhost:5432/thermis?schema=public
+      HYDRA_ADMIN_URL: http://127.0.0.1:4445
+      HYDRA_PUBLIC_URL: http://localhost:4444
+      THERMIS_ENCRYPTION_KEYS: k1:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      INTERNAL_SERVICE_TOKEN: ci-internal-service-token-0123456789abcdef
+      TOKEN_HOOK_KEY: ci-token-hook-key-0123456789abcdef0123456789
+      ADMIN_PORTAL_CLIENT_SECRET: ci-admin-portal-client-secret-0123456789
+      BOOTSTRAP_ADMIN_PASSWORD: CiBootstrapPassw0rd1
+      RUN_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Start Hydra
+        run: |
+          psql postgresql://thermis:thermis@localhost:5432/thermis -c "CREATE DATABASE hydra"
+          docker run -d --name hydra --network host \
+            -e DSN=postgres://thermis:thermis@localhost:5432/hydra?sslmode=disable \
+            -e SECRETS_SYSTEM=ci-system-secret-0123456789abcdef \
+            -e OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE=$TOKEN_HOOK_KEY \
+            -v $PWD/infra/hydra/hydra.yml:/etc/hydra.yml:ro \
+            --entrypoint sh oryd/hydra:v26.2.0 -c "hydra migrate sql up -e --yes && hydra serve all --config /etc/hydra.yml --dev"
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4445/health/ready && break; sleep 2; done
+      - name: Migrate, seed and start the API (token hook target)
+        working-directory: apps/api
+        run: |
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma generate
+          pnpm exec tsx src/scripts/seed.ts
+          nohup pnpm exec tsx src/server.ts > /tmp/api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4000/health/ready && break; sleep 1; done
+      - run: pnpm exec vitest run test/integration
+        working-directory: apps/api
+      - if: failure()
+        run: cat /tmp/api.log; docker logs hydra | tail -100

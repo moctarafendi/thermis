@@ -1,0 +1,59 @@
+import { existsSync } from "node:fs";
+import supertest from "supertest";
+import type { Express } from "express";
+import { createApiApp, createInternalApp } from "../../src/app.js";
+import { loadEnv } from "../../src/config/env.js";
+import type { AppContext } from "../../src/context.js";
+import { csrfTokenFor, newSessionToken, sha256 } from "../../src/http/middleware.js";
+import { HydraAdmin } from "../../src/hydra/hydra-admin.js";
+import { createLogger } from "../../src/lib/logger.js";
+import { createPrisma } from "../../src/lib/prisma.js";
+import { AesGcmVault } from "../../src/security/vault.js";
+
+/**
+ * Integration tests run against the real local stack (PostgreSQL + Hydra).
+ * Enable with RUN_INTEGRATION=1 after `scripts/setup-local.sh`, seeding and starting Hydra.
+ */
+export const integrationEnabled = process.env.RUN_INTEGRATION === "1";
+
+export async function createHarness() {
+  if (existsSync(".env")) process.loadEnvFile(".env");
+  const env = loadEnv();
+  const ctx: AppContext = {
+    env,
+    db: createPrisma(env.DATABASE_URL),
+    hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL),
+    vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS),
+    logger: createLogger("silent"),
+  };
+  const app: Express = createApiApp(ctx);
+  const internal: Express = createInternalApp(ctx);
+
+  async function sessionFor(roleKey: string, email: string) {
+    const role = await ctx.db.role.findUniqueOrThrow({ where: { key: roleKey } });
+    const admin = await ctx.db.administrator.upsert({
+      where: { email },
+      create: { email, displayName: email, status: "ACTIVE", subject: `test-${email}`, roles: { create: { roleId: role.id } } },
+      update: { status: "ACTIVE" },
+    });
+    const token = newSessionToken();
+    await ctx.db.adminSession.create({ data: { tokenHash: sha256(token), administratorId: admin.id, expiresAt: new Date(Date.now() + 3600_000) } });
+    const cookie = `${env.SESSION_COOKIE_NAME}=${token}`;
+    const csrf = csrfTokenFor(token);
+    const agent = supertest(app);
+    return {
+      admin,
+      get: (url: string) => agent.get(url).set("cookie", cookie),
+      post: (url: string, body?: object) => agent.post(url).set("cookie", cookie).set("x-csrf-token", csrf).set("origin", env.PORTAL_ORIGIN).send(body ?? {}),
+      put: (url: string, body: object) => agent.put(url).set("cookie", cookie).set("x-csrf-token", csrf).set("origin", env.PORTAL_ORIGIN).send(body),
+      del: (url: string) => agent.delete(url).set("cookie", cookie).set("x-csrf-token", csrf).set("origin", env.PORTAL_ORIGIN),
+      rawPost: (url: string, body: object, headers: Record<string, string>) => {
+        let r = agent.post(url).set("cookie", cookie);
+        for (const [k, v] of Object.entries(headers)) r = r.set(k, v);
+        return r.send(body);
+      },
+    };
+  }
+
+  return { ctx, app, internal, env, sessionFor, close: () => ctx.db.$disconnect() };
+}

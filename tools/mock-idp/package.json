@@ -1,0 +1,9 @@
+{
+  "name": "@thermis/mock-idp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DEVELOPMENT ONLY: a standards-compliant upstream OpenID Provider (panva/oidc-provider) used to exercise Thermis federation end to end.",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "oidc-provider": "9.12.2" }
+}

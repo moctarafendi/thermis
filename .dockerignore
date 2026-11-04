@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.next
+**/.env
+**/.env.*
+.tools
+.run
+.git
+coverage
+apps/api/src/generated

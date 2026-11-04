@@ -1,0 +1,77 @@
+import { z } from "zod";
+
+const bool = z
+  .enum(["true", "false", "1", "0"])
+  .transform((v) => v === "true" || v === "1");
+
+const schema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+
+    PORT: z.coerce.number().int().default(4000),
+    HOST: z.string().default("0.0.0.0"),
+    /** The internal listener (login app + Hydra token hook). Bind to a private interface. */
+    INTERNAL_PORT: z.coerce.number().int().default(4001),
+    INTERNAL_HOST: z.string().default("127.0.0.1"),
+    TRUST_PROXY: z.string().default("loopback"),
+
+    DATABASE_URL: z.string().url(),
+
+    HYDRA_ADMIN_URL: z.string().url().default("http://127.0.0.1:4445"),
+    /** URL the API uses to reach Hydra's public port (may be cluster-internal). */
+    HYDRA_PUBLIC_URL: z.string().url().default("http://localhost:4444"),
+
+    /** Comma-separated `keyId:base64(32 bytes)` list. The first key encrypts; all decrypt. */
+    THERMIS_ENCRYPTION_KEYS: z.string().min(10),
+    /** Bearer token the login/consent app presents to the internal API. */
+    INTERNAL_SERVICE_TOKEN: z.string().min(32),
+    /** API key Hydra sends with token hook calls (X-Thermis-Hook-Key). */
+    TOKEN_HOOK_KEY: z.string().min(32),
+
+    /** Browser origin of the admin portal. The portal proxies /api to this service. */
+    PORTAL_ORIGIN: z.string().url().default("http://localhost:3000"),
+    /** Public URL of the login/consent app (used to display upstream IdP callback URLs). */
+    AUTH_APP_PUBLIC_URL: z.string().url().default("http://localhost:3001"),
+
+    ADMIN_PORTAL_CLIENT_ID: z.string().default("thermis-admin-portal"),
+    ADMIN_PORTAL_CLIENT_SECRET: z.string().min(32),
+
+    SESSION_COOKIE_NAME: z.string().default("thermis_session"),
+    SESSION_TTL_MINUTES: z.coerce.number().int().min(5).max(24 * 60).default(480),
+    SESSION_IDLE_MINUTES: z.coerce.number().int().min(5).max(24 * 60).default(60),
+    COOKIE_SECURE: bool.optional(),
+
+    /** Development only: allow http://localhost discovery URLs (e.g. a local mock IdP). */
+    ALLOW_INSECURE_DISCOVERY: bool.default(false),
+    /** Optional comma-separated host suffix allow-list for Generic OIDC discovery. */
+    DISCOVERY_HOST_ALLOWLIST: z.string().default(""),
+
+    RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
+    RATE_LIMIT_MAX: z.coerce.number().int().default(300),
+  })
+  .superRefine((e, ctx) => {
+    if (e.NODE_ENV === "production") {
+      if (e.ALLOW_INSECURE_DISCOVERY) {
+        ctx.addIssue({ code: "custom", path: ["ALLOW_INSECURE_DISCOVERY"], message: "Not allowed in production" });
+      }
+      if (!e.PORTAL_ORIGIN.startsWith("https://")) {
+        ctx.addIssue({ code: "custom", path: ["PORTAL_ORIGIN"], message: "Must be https in production" });
+      }
+    }
+  });
+
+export type Env = z.infer<typeof schema> & { COOKIE_SECURE: boolean };
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const parsed = schema.safeParse(source);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`);
+    throw new Error(`Invalid configuration:\n${lines.join("\n")}`);
+  }
+  const env = parsed.data;
+  return {
+    ...env,
+    COOKIE_SECURE: env.COOKIE_SECURE ?? env.NODE_ENV === "production",
+  };
+}

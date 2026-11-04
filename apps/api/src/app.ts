@@ -1,0 +1,91 @@
+import cookieParser from "cookie-parser";
+import express, { Router, type Express } from "express";
+import rateLimit from "express-rate-limit";
+import helmet from "helmet";
+import { pinoHttp } from "pino-http";
+import type { AppContext } from "./context.js";
+import { csrfProtection, errorHandler, requestId, requireAdmin, sessionLoader } from "./http/middleware.js";
+import { internalRouter } from "./internal/internal.routes.js";
+import { AppError } from "./lib/errors.js";
+import { adminRouter } from "./modules/admins/admin.routes.js";
+import { applicationRouter } from "./modules/applications/application.routes.js";
+import { auditRouter } from "./modules/audit/audit.routes.js";
+import { authRouter } from "./modules/auth/auth.routes.js";
+import { apiResourceRouter, scopeRouter, tokenPolicyRouter } from "./modules/catalog/catalog.routes.js";
+import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
+import { identityProviderRouter } from "./modules/identity-providers/identity-provider.routes.js";
+import { reconciliationRouter } from "./modules/reconciliation/reconciliation.routes.js";
+import { securityRouter } from "./modules/security/security.routes.js";
+
+/** Compact access-log entries: no headers, no bodies, no query strings (may carry codes). */
+const httpSerializers = {
+  req: (req: { id: unknown; method: string; url: string }) => ({ id: req.id, method: req.method, path: req.url.split("?")[0] }),
+  res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+};
+
+function healthRouter(ctx: AppContext): Router {
+  const r = Router();
+  r.get("/live", (_req, res) => res.json({ status: "ok" }));
+  r.get("/ready", async (_req, res) => {
+    const [db, hydra] = await Promise.all([
+      ctx.db.$queryRaw`SELECT 1`.then(() => true).catch(() => false),
+      ctx.hydra.isReady(),
+    ]);
+    res.status(db && hydra ? 200 : 503).json({ status: db && hydra ? "ok" : "degraded", checks: { database: db, hydra } });
+  });
+  return r;
+}
+
+/** Public management API (reached by browsers only through the portal's /api proxy). */
+export function createApiApp(ctx: AppContext): Express {
+  const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", ctx.env.TRUST_PROXY);
+  app.use(requestId());
+  app.use(pinoHttp({ logger: ctx.logger, genReqId: (req) => (req as express.Request).id, serializers: httpSerializers, autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false } }));
+  app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }, crossOriginResourcePolicy: { policy: "same-origin" } }));
+  // No CORS headers are emitted: the portal calls the API same-origin through its proxy.
+  app.use(express.json({ limit: "256kb" }));
+  app.use(cookieParser());
+  app.use("/health", healthRouter(ctx));
+
+  const api = Router();
+  api.use(rateLimit({ windowMs: ctx.env.RATE_LIMIT_WINDOW_MS, limit: ctx.env.RATE_LIMIT_MAX, standardHeaders: "draft-8", legacyHeaders: false }));
+  api.use((_req, res, next) => {
+    res.setHeader("cache-control", "no-store");
+    next();
+  });
+  api.use(sessionLoader(ctx));
+  api.use(csrfProtection(ctx));
+  api.use("/auth", rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }), authRouter(ctx));
+  api.use(requireAdmin);
+  api.use("/dashboard", dashboardRouter(ctx));
+  api.use("/applications", applicationRouter(ctx));
+  api.use("/identity-providers", identityProviderRouter(ctx));
+  api.use("/scopes", scopeRouter(ctx));
+  api.use("/api-resources", apiResourceRouter(ctx));
+  api.use("/token-policies", tokenPolicyRouter(ctx));
+  api.use("/security", securityRouter(ctx));
+  api.use("/audit-logs", auditRouter(ctx));
+  api.use("/administrators", adminRouter(ctx));
+  api.use("/reconciliation", reconciliationRouter(ctx));
+  api.use(() => {
+    throw AppError.notFound("Endpoint");
+  });
+  app.use("/api", api);
+  app.use(errorHandler(ctx));
+  return app;
+}
+
+/** Private API for the login/consent app and the Hydra token hook. */
+export function createInternalApp(ctx: AppContext): Express {
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(requestId());
+  app.use(pinoHttp({ logger: ctx.logger.child({ listener: "internal" }), genReqId: (req) => (req as express.Request).id, serializers: httpSerializers, autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false } }));
+  app.use(express.json({ limit: "512kb" }));
+  app.use("/health", healthRouter(ctx));
+  app.use("/internal", internalRouter(ctx));
+  app.use(errorHandler(ctx));
+  return app;
+}

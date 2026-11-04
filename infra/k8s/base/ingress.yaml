@@ -1,0 +1,21 @@
+# Only three hosts are public. The management API is reachable solely through the portal
+# (same-origin /api proxy); Hydra admin and the internal API are never routed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: thermis
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [admin.thermis.example.com, login.thermis.example.com, id.thermis.example.com]
+      secretName: thermis-tls
+  rules:
+    - host: admin.thermis.example.com
+      http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: portal, port: { name: http } } } }] }
+    - host: login.thermis.example.com
+      http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: auth, port: { name: http } } } }] }
+    - host: id.thermis.example.com
+      http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: hydra-public, port: { name: public } } } }] }

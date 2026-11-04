@@ -1,0 +1,43 @@
+import { loadEnv } from "./config/env.js";
+import type { AppContext } from "./context.js";
+import { createApiApp, createInternalApp } from "./app.js";
+import { HydraAdmin } from "./hydra/hydra-admin.js";
+import { createLogger } from "./lib/logger.js";
+import { createPrisma } from "./lib/prisma.js";
+import { ReconciliationService } from "./modules/reconciliation/reconciliation.service.js";
+import { AesGcmVault } from "./security/vault.js";
+
+const env = loadEnv();
+const logger = createLogger(env.LOG_LEVEL, env.NODE_ENV === "development");
+const ctx: AppContext = {
+  env,
+  logger,
+  db: createPrisma(env.DATABASE_URL),
+  hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL),
+  vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS),
+};
+
+const api = createApiApp(ctx).listen(env.PORT, env.HOST, () => logger.info({ port: env.PORT, host: env.HOST }, "management API listening"));
+const internal = createInternalApp(ctx).listen(env.INTERNAL_PORT, env.INTERNAL_HOST, () =>
+  logger.info({ port: env.INTERNAL_PORT, host: env.INTERNAL_HOST }, "internal API listening"),
+);
+
+// Continuous drift detection (report only; repairs are explicit admin actions).
+const reconciliation = new ReconciliationService(ctx);
+const timer = setInterval(() => {
+  reconciliation.run(null).catch((err) => logger.warn({ err: (err as Error).message }, "scheduled reconciliation failed"));
+}, 10 * 60_000);
+timer.unref();
+
+let stopping = false;
+async function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  logger.info({ signal }, "shutting down");
+  clearInterval(timer);
+  await Promise.all([new Promise((r) => api.close(r)), new Promise((r) => internal.close(r))]);
+  await ctx.db.$disconnect();
+  process.exit(0);
+}
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));

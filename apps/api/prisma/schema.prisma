@@ -1,0 +1,666 @@
+// Thermis management database.
+//
+// Ownership rules:
+//  * Ory Hydra is the source of truth for OAuth2/OIDC client protocol configuration.
+//    Tables that mirror Hydra data (OAuthClient, RedirectUri, PostLogoutRedirectUri,
+//    ApplicationScope) hold the *desired state* written by the management API and are
+//    compared against Hydra by the reconciliation job to detect drift.
+//  * This database is the source of truth for business metadata, identity provider
+//    configuration, assignments, RBAC, audit and configuration history.
+//  * No plaintext secret is ever stored. Upstream IdP client secrets are stored as
+//    AES-256-GCM envelopes produced by the SecretVault (see src/security/vault.ts).
+//    Hydra client secrets are never stored at all (Hydra hashes them).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+  importFileExtension = "js"
+  runtime = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Applications ─────────────────────────────
+
+enum ApplicationType {
+  WEB
+  SPA
+  NATIVE
+  M2M
+}
+
+enum DeploymentEnvironment {
+  DEVELOPMENT
+  UAT
+  PRODUCTION
+}
+
+enum ApplicationStatus {
+  PROVISIONING // DB row written, Hydra client not yet confirmed
+  ACTIVE
+  DISABLED
+  FAILED // Hydra provisioning failed; safe to retry or delete
+}
+
+model Application {
+  id             String                @id @default(uuid()) @db.Uuid
+  name           String
+  description    String?
+  type           ApplicationType
+  owner          String
+  businessDomain String
+  environment    DeploymentEnvironment
+  logoUrl        String?
+  status         ApplicationStatus     @default(PROVISIONING)
+  statusReason   String?
+  // Enforced by the login app for confidential clients (Hydra only enforces PKCE globally).
+  requirePkce    Boolean               @default(true)
+  version        Int                   @default(1) // optimistic concurrency
+
+  tokenPolicyId     String?      @db.Uuid
+  tokenPolicy       TokenPolicy? @relation(fields: [tokenPolicyId], references: [id], onDelete: SetNull)
+  // Per-application overrides (seconds). Effective value = override ?? policy value.
+  accessTokenTtl    Int?
+  idTokenTtl        Int?
+  refreshTokenTtl   Int?
+  issueRefreshToken Boolean?
+
+  createdById String?        @db.Uuid
+  createdBy   Administrator? @relation("ApplicationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  disabledAt  DateTime?
+
+  oauthClient       OAuthClient?
+  scopes            ApplicationScope[]
+  audiences         ApplicationAudience[]
+  identityProviders ApplicationIdentityProvider[]
+  permissions       ApplicationPermission[]
+  claims            ApplicationClaim[]
+
+  @@index([status])
+  @@index([businessDomain])
+  @@index([environment])
+}
+
+enum ClientType {
+  PUBLIC
+  CONFIDENTIAL
+}
+
+enum SyncStatus {
+  UNKNOWN
+  IN_SYNC
+  DRIFTED
+  MISSING_IN_HYDRA
+}
+
+model OAuthClient {
+  id                      String      @id @default(uuid()) @db.Uuid
+  applicationId           String      @unique @db.Uuid
+  application             Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  hydraClientId           String      @unique
+  clientType              ClientType
+  tokenEndpointAuthMethod String
+  grantTypes              String[]
+  responseTypes           String[]
+  accessTokenStrategy     String      @default("opaque")
+  skipConsent             Boolean     @default(false)
+  // SHA-256 over the canonical desired Hydra config (no secrets) for drift detection.
+  configHash              String?
+  syncStatus              SyncStatus  @default(UNKNOWN)
+  syncDetail              String?
+  lastSyncedAt            DateTime?
+  createdAt               DateTime    @default(now())
+  updatedAt               DateTime    @updatedAt
+
+  redirectUris           RedirectUri[]
+  postLogoutRedirectUris PostLogoutRedirectUri[]
+  credentials            ClientCredential[]
+}
+
+model RedirectUri {
+  id            String      @id @default(uuid()) @db.Uuid
+  oauthClientId String      @db.Uuid
+  oauthClient   OAuthClient @relation(fields: [oauthClientId], references: [id], onDelete: Cascade)
+  uri           String
+  createdAt     DateTime    @default(now())
+
+  @@unique([oauthClientId, uri])
+}
+
+model PostLogoutRedirectUri {
+  id            String      @id @default(uuid()) @db.Uuid
+  oauthClientId String      @db.Uuid
+  oauthClient   OAuthClient @relation(fields: [oauthClientId], references: [id], onDelete: Cascade)
+  uri           String
+  createdAt     DateTime    @default(now())
+
+  @@unique([oauthClientId, uri])
+}
+
+enum CredentialKind {
+  CLIENT_SECRET
+  PRIVATE_KEY_JWT
+}
+
+enum CredentialStatus {
+  ACTIVE
+  SUPERSEDED
+  REVOKED
+}
+
+// Metadata only. The secret itself lives (hashed) in Hydra and is shown to the
+// administrator exactly once at generation time.
+model ClientCredential {
+  id            String           @id @default(uuid()) @db.Uuid
+  oauthClientId String           @db.Uuid
+  oauthClient   OAuthClient      @relation(fields: [oauthClientId], references: [id], onDelete: Cascade)
+  kind          CredentialKind
+  status        CredentialStatus @default(ACTIVE)
+  jwksUri       String?
+  keyIds        String[]
+  expiresAt     DateTime?
+  createdById   String?          @db.Uuid
+  createdAt     DateTime         @default(now())
+  supersededAt  DateTime?
+
+  @@index([oauthClientId, status])
+}
+
+// ─────────────────────── Scopes, API resources, claims ───────────────────────
+
+model ApiResource {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  // Value used as the OAuth2 `aud` (Hydra client `audience` entry).
+  audience    String   @unique
+  description String?
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  scopes       Scope[]
+  permissions  ResourcePermission[]
+  applications ApplicationAudience[]
+}
+
+enum ScopeKind {
+  IDENTITY // openid, profile, email, offline_access ...
+  RESOURCE // customer.read, vehicle.read ...
+}
+
+model Scope {
+  id            String       @id @default(uuid()) @db.Uuid
+  name          String       @unique
+  displayName   String
+  description   String?
+  kind          ScopeKind
+  apiResourceId String?      @db.Uuid
+  apiResource   ApiResource? @relation(fields: [apiResourceId], references: [id], onDelete: SetNull)
+  // For IDENTITY scopes: user claims released into the ID token when granted.
+  claims        String[]
+  system        Boolean      @default(false) // built-in OIDC scopes cannot be deleted
+  showInConsent Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  applications ApplicationScope[]
+}
+
+model ApplicationScope {
+  applicationId String      @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  scopeId       String      @db.Uuid
+  scope         Scope       @relation(fields: [scopeId], references: [id], onDelete: Restrict)
+  createdAt     DateTime    @default(now())
+
+  @@id([applicationId, scopeId])
+}
+
+model ApplicationAudience {
+  applicationId String      @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  apiResourceId String      @db.Uuid
+  apiResource   ApiResource @relation(fields: [apiResourceId], references: [id], onDelete: Restrict)
+  createdAt     DateTime    @default(now())
+
+  @@id([applicationId, apiResourceId])
+}
+
+// Application-level authorization permissions. Deliberately separate from OAuth scopes:
+// scopes describe delegated access a client may request; permissions describe what a
+// (machine) client is entitled to do inside a resource server. They are emitted into
+// access tokens by the Hydra token hook as the `permissions` claim.
+model ResourcePermission {
+  id            String      @id @default(uuid()) @db.Uuid
+  apiResourceId String      @db.Uuid
+  apiResource   ApiResource @relation(fields: [apiResourceId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  createdAt     DateTime    @default(now())
+
+  applications ApplicationPermission[]
+
+  @@unique([apiResourceId, name])
+}
+
+model ApplicationPermission {
+  applicationId String             @db.Uuid
+  application   Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  permissionId  String             @db.Uuid
+  permission    ResourcePermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt     DateTime           @default(now())
+
+  @@id([applicationId, permissionId])
+}
+
+enum ClaimSource {
+  STATIC // fixed value
+  USER_CLAIM // copied from the resolved (mapped) user profile
+}
+
+enum ClaimTarget {
+  ID_TOKEN
+  ACCESS_TOKEN
+  BOTH
+}
+
+model ApplicationClaim {
+  id            String      @id @default(uuid()) @db.Uuid
+  applicationId String      @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  claimName     String
+  source        ClaimSource
+  value         String // static value, or the source user-claim name
+  target        ClaimTarget @default(BOTH)
+  createdAt     DateTime    @default(now())
+
+  @@unique([applicationId, claimName])
+}
+
+// ─────────────────────────────── Token policies ───────────────────────────────
+
+model TokenPolicy {
+  id                     String   @id @default(uuid()) @db.Uuid
+  name                   String   @unique
+  description            String?
+  accessTokenTtl         Int // seconds
+  idTokenTtl             Int
+  refreshTokenTtl        Int
+  clientCredentialsTtl   Int
+  issueRefreshToken      Boolean  @default(true)
+  accessTokenStrategy    String   @default("opaque") // opaque | jwt (Hydra per-client setting)
+  system                 Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  applications Application[]
+}
+
+// ───────────────────────────── Identity providers ─────────────────────────────
+
+enum IdentityProviderType {
+  ENTRA_ID
+  AZURE_AD_B2C
+  ENTRA_EXTERNAL_ID
+  GENERIC_OIDC
+  LOCAL
+}
+
+enum ProviderStatus {
+  DRAFT
+  ACTIVE
+  DISABLED
+}
+
+enum HealthStatus {
+  UNKNOWN
+  HEALTHY
+  DEGRADED
+  UNHEALTHY
+}
+
+model IdentityProvider {
+  id                String               @id @default(uuid()) @db.Uuid
+  name              String
+  slug              String               @unique
+  type              IdentityProviderType
+  description       String?
+  tenant            String? // organisation / tenant label shown to admins
+  status            ProviderStatus       @default(DRAFT)
+  loginButtonLabel  String?
+  displayOrder      Int                  @default(100)
+  // Whether `email` from this provider may be trusted as verified even when the
+  // upstream does not send email_verified (e.g. a single-tenant workforce directory).
+  trustEmail        Boolean              @default(false)
+  healthStatus      HealthStatus         @default(UNKNOWN)
+  lastHealthCheckAt DateTime?
+  version           Int                  @default(1)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  oidc          OidcProviderConfig?
+  entraId       EntraIdConfig?
+  azureB2c      AzureB2CConfig?
+  externalId    EntraExternalIdConfig?
+  claimMappings ProviderClaimMapping[]
+  healthChecks  ProviderHealthCheck[]
+  applications  ApplicationIdentityProvider[]
+  identities    FederatedIdentity[]
+}
+
+// Generic OIDC relying-party configuration shared by every OIDC-based provider type.
+model OidcProviderConfig {
+  providerId              String           @id @db.Uuid
+  provider                IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  issuer                  String
+  discoveryUrl            String?
+  clientId                String
+  clientSecretEnvelope    String? // SecretVault envelope, never plaintext
+  tokenEndpointAuthMethod String           @default("client_secret_post")
+  authorizationEndpoint   String
+  tokenEndpoint           String
+  userinfoEndpoint        String?
+  jwksUri                 String
+  endSessionEndpoint      String?
+  scopes                  String[]
+  responseType            String           @default("code")
+  usePkce                 Boolean          @default(true)
+  metadataFetchedAt       DateTime?
+  updatedAt               DateTime         @updatedAt
+}
+
+enum EntraTenancy {
+  SINGLE_TENANT
+  MULTI_TENANT // `organizations` authority + explicit tenant allow-list
+}
+
+model EntraIdConfig {
+  providerId       String           @id @db.Uuid
+  provider         IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  tenantId         String
+  tenancy          EntraTenancy     @default(SINGLE_TENANT)
+  allowedTenantIds String[]
+  cloudInstance    String           @default("https://login.microsoftonline.com")
+}
+
+// Existing Azure AD B2C tenants. One provider row per policy / user flow.
+model AzureB2CConfig {
+  providerId   String           @id @db.Uuid
+  provider     IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  tenantName   String // contoso (from contoso.onmicrosoft.com)
+  tenantId     String
+  policy       String // B2C_1_signupsignin / B2C_1A_SIGNUP_SIGNIN
+  customDomain String?
+}
+
+// Microsoft Entra External ID (CIAM). Separate adapter: its authority is
+// {subdomain}.ciamlogin.com and its user flows are bound to the app registration,
+// not to the URL as in B2C.
+model EntraExternalIdConfig {
+  providerId      String           @id @db.Uuid
+  provider        IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  tenantSubdomain String
+  tenantId        String
+  customDomain    String?
+}
+
+model ProviderClaimMapping {
+  id          String           @id @default(uuid()) @db.Uuid
+  providerId  String           @db.Uuid
+  provider    IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  sourceClaim String
+  targetClaim String
+  createdAt   DateTime         @default(now())
+
+  @@unique([providerId, targetClaim])
+}
+
+model ProviderHealthCheck {
+  id          String           @id @default(uuid()) @db.Uuid
+  providerId  String           @db.Uuid
+  provider    IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  status      HealthStatus
+  checks      Json
+  durationMs  Int
+  triggeredBy String?
+  checkedAt   DateTime         @default(now())
+
+  @@index([providerId, checkedAt])
+}
+
+model ApplicationIdentityProvider {
+  applicationId String           @db.Uuid
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  providerId    String           @db.Uuid
+  provider      IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  isDefault     Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+
+  @@id([applicationId, providerId])
+}
+
+// Stable mapping from an upstream identity to the Hydra `sub` issued by Thermis.
+// Accounts are never auto-linked across providers by e-mail (account-takeover risk).
+model FederatedIdentity {
+  id              String           @id @default(uuid()) @db.Uuid // == Hydra subject
+  providerId      String           @db.Uuid
+  provider        IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  upstreamSubject String
+  email           String?
+  displayName     String?
+  lastLoginAt     DateTime?
+  createdAt       DateTime         @default(now())
+
+  @@unique([providerId, upstreamSubject])
+  @@index([email])
+}
+
+enum AccountStatus {
+  ACTIVE
+  LOCKED
+  DISABLED
+}
+
+// Built-in local identity store (break-glass / bootstrap administrators and small
+// local populations). Production deployments with large local populations should use
+// the Ory Kratos adapter instead.
+model LocalAccount {
+  id                String        @id @default(uuid()) @db.Uuid
+  email             String        @unique
+  displayName       String
+  passwordHash      String // scrypt, see src/security/password.ts
+  status            AccountStatus @default(ACTIVE)
+  failedAttempts    Int           @default(0)
+  lockedUntil       DateTime?
+  passwordChangedAt DateTime      @default(now())
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+// ───────────────────────────── Administration / RBAC ─────────────────────────────
+
+enum AdministratorStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+}
+
+model Administrator {
+  id          String              @id @default(uuid()) @db.Uuid
+  email       String              @unique
+  displayName String
+  subject     String?             @unique // Hydra subject once the admin has signed in
+  status      AdministratorStatus @default(INVITED)
+  lastLoginAt DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  roles                AdministratorRole[]
+  sessions             AdminSession[]
+  applicationsCreated  Application[]       @relation("ApplicationCreatedBy")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique // SUPER_ADMIN, IDENTITY_ADMIN, APPLICATION_ADMIN, AUDITOR
+  name        String
+  description String?
+  system      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  permissions    RolePermission[]
+  administrators AdministratorRole[]
+}
+
+model Permission {
+  id          String  @id @default(uuid()) @db.Uuid
+  key         String  @unique // applications:write ...
+  description String?
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId String     @db.Uuid
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model AdministratorRole {
+  administratorId String        @db.Uuid
+  administrator   Administrator @relation(fields: [administratorId], references: [id], onDelete: Cascade)
+  roleId          String        @db.Uuid
+  role            Role          @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  grantedAt       DateTime      @default(now())
+
+  @@id([administratorId, roleId])
+}
+
+model AdminSession {
+  id              String        @id @default(uuid()) @db.Uuid
+  tokenHash       String        @unique // SHA-256 of the opaque session cookie value
+  administratorId String        @db.Uuid
+  administrator   Administrator @relation(fields: [administratorId], references: [id], onDelete: Cascade)
+  hydraSid        String?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime      @default(now())
+  lastSeenAt      DateTime      @default(now())
+  expiresAt       DateTime
+  revokedAt       DateTime?
+
+  @@index([administratorId])
+}
+
+// Short-lived state for the portal's own OIDC login against Hydra.
+model AdminLoginTransaction {
+  id           String   @id // random state value
+  codeVerifier String
+  nonce        String
+  returnTo     String
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+}
+
+// ─────────────────────────────── Audit & history ───────────────────────────────
+
+enum ActorType {
+  ADMIN
+  SYSTEM
+  SERVICE
+}
+
+enum AuditOutcome {
+  SUCCESS
+  FAILURE
+}
+
+model AuditLog {
+  id         String       @id @default(uuid()) @db.Uuid
+  actorType  ActorType
+  actorId    String?
+  actorEmail String?
+  action     String // application.created, client_secret.rotated ...
+  targetType String
+  targetId   String?
+  targetName String?
+  outcome    AuditOutcome @default(SUCCESS)
+  // Sanitized by src/security/redact.ts before persistence.
+  details    Json?
+  ipAddress  String?
+  userAgent  String?
+  requestId  String?
+  createdAt  DateTime     @default(now())
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+  @@index([action])
+  @@index([actorId])
+}
+
+enum ConfigEntityType {
+  APPLICATION
+  IDENTITY_PROVIDER
+  SCOPE
+  API_RESOURCE
+  TOKEN_POLICY
+}
+
+model ConfigurationHistory {
+  id            String           @id @default(uuid()) @db.Uuid
+  entityType    ConfigEntityType
+  entityId      String
+  version       Int
+  snapshot      Json // sanitized desired state incl. Hydra protocol config (no secrets)
+  changeSummary String?
+  changedById   String?
+  changedByEmail String?
+  createdAt     DateTime         @default(now())
+
+  @@unique([entityType, entityId, version])
+  @@index([entityType, entityId])
+}
+
+// ───────────────────────────── Activity statistics ─────────────────────────────
+
+enum AuthEventType {
+  LOGIN_SUCCESS
+  LOGIN_FAILURE
+  LOGIN_REJECTED // disabled app, provider not assigned, PKCE policy ...
+  CONSENT_GRANTED
+  CONSENT_DENIED
+  LOGOUT
+}
+
+model AuthEvent {
+  id         String        @id @default(uuid()) @db.Uuid
+  type       AuthEventType
+  clientId   String?
+  providerId String?       @db.Uuid
+  subject    String?
+  reason     String?
+  createdAt  DateTime      @default(now())
+
+  @@index([createdAt])
+  @@index([clientId, createdAt])
+}
+
+// Hourly counters written by the Hydra token hook. No token material is stored.
+model TokenIssuanceStat {
+  clientId    String
+  grantType   String
+  bucketStart DateTime
+  count       Int      @default(0)
+  denied      Int      @default(0)
+
+  @@id([clientId, grantType, bucketStart])
+  @@index([bucketStart])
+}
