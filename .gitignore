@@ -9,6 +9,8 @@ coverage/
 *.log
 .DS_Store
 apps/backend-api/src/generated/
+apps/api/src/generated/
+*.tsbuildinfo
 .turbo/
 next-env.d.ts
 .run/
