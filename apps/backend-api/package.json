@@ -13,6 +13,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "seed": "tsx --env-file-if-exists=.env src/scripts/seed.ts",
+    "seed:dummy": "tsx --env-file-if-exists=.env --env-file=../../.env.local-mock-idp src/scripts/dummy-data.ts",
     "reconcile": "tsx --env-file-if-exists=.env src/scripts/reconcile.ts",
     "migrate:deploy": "prisma migrate deploy"
   },
