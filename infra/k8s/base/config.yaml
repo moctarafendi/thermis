@@ -21,5 +21,7 @@ data:
   URLS_LOGOUT: https://login.thermis.example.com/logout
   URLS_ERROR: https://login.thermis.example.com/error
   URLS_POST_LOGOUT_REDIRECT: https://login.thermis.example.com/logged-out
+  # Browser origins of single-page applications (Hydra public CORS allow-list, comma-separated).
+  SERVE_PUBLIC_CORS_ALLOWED_ORIGINS: https://app-a.example.com,https://app-b.example.com
   OAUTH2_TOKEN_HOOK_URL: http://api-internal:4001/internal/v1/hooks/token
   SERVE_ADMIN_HOST: 0.0.0.0

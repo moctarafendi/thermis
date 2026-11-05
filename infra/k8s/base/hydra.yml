@@ -9,7 +9,18 @@ serve:
   public:
     port: 4444
     cors:
-      enabled: false # CORS is evaluated per client via allowed_cors_origins
+      # Required by browser apps (SPA public clients). Verified behaviour of Hydra v26:
+      #  - with CORS disabled Hydra sends no CORS headers at all, so no SPA can sign in;
+      #  - allowed_origins governs discovery, JWKS, userinfo and every preflight;
+      #  - the token endpoint additionally accepts each client's allowed_cors_origins.
+      # An empty allowed_origins means "*": set the SPA origins per environment with
+      # SERVE_PUBLIC_CORS_ALLOWED_ORIGINS (comma-separated) in config.yaml.
+      enabled: true
+      allowed_origins:
+        - https://spa-origins-are-set-per-environment.invalid
+      allowed_methods: [GET, POST, OPTIONS]
+      allowed_headers: [Authorization, Content-Type]
+      allow_credentials: false
   admin:
     # The admin API must never be reachable from browsers or public networks.
     host: 127.0.0.1

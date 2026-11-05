@@ -97,6 +97,8 @@ function toProviderInput(p: IdentityProviderDetail): IdentityProviderInput {
     loginButtonLabel: p.loginButtonLabel,
     displayOrder: p.displayOrder,
     trustEmail: p.trustEmail,
+    userLookupEnabled: p.userLookupEnabled,
+    passwordResetUrl: p.passwordResetUrl,
     claimMappings: p.claimMappings as IdentityProviderInput["claimMappings"],
   };
   const rp = p.oidc ? { clientId: p.oidc.clientId, scopes: p.oidc.scopes } : { clientId: "", scopes: ["openid"] };

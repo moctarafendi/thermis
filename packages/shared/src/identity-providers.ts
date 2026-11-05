@@ -55,6 +55,10 @@ const common = {
   displayOrder: z.number().int().min(0).max(1000).default(100),
   trustEmail: z.boolean().default(false),
   claimMappings: z.array(claimMappingSchema).max(20).default([]),
+  /** Home-realm discovery: confirm the account exists (Microsoft Graph) before redirecting. */
+  userLookupEnabled: z.boolean().default(false),
+  /** Where "Forgot password" sends users of this provider (SSPR page or B2C reset user flow). */
+  passwordResetUrl: optionalHttpsUrl,
 };
 
 /**
@@ -189,5 +193,38 @@ export interface DiscoveredMetadata {
   tokenEndpointAuthMethodsSupported: string[];
   idTokenSigningAlgValuesSupported: string[];
 }
+
+// ─────────────────────────── Home-realm discovery ───────────────────────────
+
+/** Pragmatic e-mail check: one '@', a non-empty local part and a valid DNS domain. */
+const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?=.{3,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+
+/** Normalised (lowercase) e-mail, or null when the input is not an e-mail address. */
+export function normaliseEmail(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const email = input.trim().toLowerCase();
+  return email.length <= 320 && EMAIL_RE.test(email) ? email : null;
+}
+
+/** The domain part of a normalised e-mail address. */
+export const emailDomainOf = (email: string) => email.slice(email.lastIndexOf("@") + 1);
+
+/** Provider types whose directory Thermis can query through Microsoft Graph. */
+export const USER_LOOKUP_PROVIDER_TYPES = ["ENTRA_ID", "AZURE_AD_B2C", "ENTRA_EXTERNAL_ID"] as const;
+
+export const emailDomainInputSchema = z.object({
+  domain: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((v) => v.replace(/^@/, ""))
+    .refine((v) => DOMAIN_RE.test(v), "A domain such as ai.astra.co.id (without '@')"),
+  providerId: z.string().uuid("Select an identity provider"),
+  groupLabel: z.string().trim().max(50).optional().default(""),
+  isActive: z.boolean().default(true),
+  description: z.string().trim().max(500).optional().default(""),
+});
+export type EmailDomainInput = z.input<typeof emailDomainInputSchema>;
+export type EmailDomainData = z.output<typeof emailDomainInputSchema>;
 
 export { httpsUrl };

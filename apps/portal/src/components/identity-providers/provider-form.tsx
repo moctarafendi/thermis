@@ -41,7 +41,7 @@ const TYPE_HELP: Record<IdentityProviderType, string> = {
 };
 
 export function blankProvider(type: IdentityProviderType): IdentityProviderInput {
-  const common = { name: "", description: "", tenant: "", status: "DRAFT" as const, loginButtonLabel: "", displayOrder: 100, trustEmail: false, claimMappings: [] };
+  const common = { name: "", description: "", tenant: "", status: "DRAFT" as const, loginButtonLabel: "", displayOrder: 100, trustEmail: false, claimMappings: [], userLookupEnabled: false, passwordResetUrl: "" };
   const rp = { clientId: "", scopes: ["openid", "profile", "email"] };
   switch (type) {
     case "ENTRA_ID":
@@ -204,6 +204,25 @@ export function ProviderForm({ initial, mode, hasStoredSecret, submitLabel, onSu
             <Switch checked={!!field.value} onCheckedChange={field.onChange} />
           </Label>
         )} />
+        {oidc && (
+          <div className="grid gap-4 rounded-lg border p-4">
+            <div>
+              <h3 className="text-sm font-medium">E-mail-first sign-in</h3>
+              <p className="text-xs text-muted-foreground">Used when an e-mail domain is mapped to this provider on the E-mail domains page.</p>
+            </div>
+            {type !== "GENERIC_OIDC" && (
+              <Controller control={control} name="userLookupEnabled" render={({ field }) => (
+                <Label className="flex items-start justify-between gap-4 font-normal">
+                  <span><span className="block font-medium">Check that the account exists before redirecting</span><span className="block text-xs text-muted-foreground">Queries Microsoft Graph with this provider&apos;s client credentials. The app registration needs the Graph application permission User.Read.All with admin consent. If Graph cannot be reached, sign-in continues.</span></span>
+                  <Switch checked={!!field.value} onCheckedChange={field.onChange} />
+                </Label>
+              )} />
+            )}
+            <Field label="Password reset URL" htmlFor="preset" error={e("passwordResetUrl")} hint={type === "AZURE_AD_B2C" ? "Authorize URL of the B2C password reset user flow. Its redirect_uri must be <login app>/login/password-reset/return. login_hint is added automatically." : "Where 'Forgot password?' sends users, e.g. https://passwordreset.microsoftonline.com/. Leave empty to hide password reset for this provider."}>
+              <Input id="preset" className="font-mono text-xs" {...register("passwordResetUrl")} placeholder="https://" />
+            </Field>
+          </div>
+        )}
       </section>
 
       {oidc && (

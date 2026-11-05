@@ -96,6 +96,22 @@ Connection test checks:
 * client credential validity, by exchanging an intentionally invalid code (`invalid_grant` ⇒ credentials accepted),
 * the required scopes.
 
+## E-mail domains (home-realm discovery)
+
+The sign-in page becomes e-mail first when a provider assigned to the application owns an
+active domain (port of the Duende login page and its `RegisteredDomains` table).
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| GET | `/email-domains` | `identity-providers:read` | List with the mapped provider. |
+| POST | `/email-domains` | `identity-providers:write` | `{ domain, providerId, groupLabel?, isActive?, description? }`. `@Domain` is normalised to `domain`; LOCAL providers are refused. 409 when the domain is already mapped. |
+| PUT | `/email-domains/{id}` | `identity-providers:write` | Same body. |
+| DELETE | `/email-domains/{id}` | `identity-providers:write` | |
+
+Provider fields used by the e-mail-first page: `userLookupEnabled` (Microsoft Graph account
+check; Entra ID single-tenant, Azure AD B2C, Entra External ID; needs the Graph application
+permission `User.Read.All`) and `passwordResetUrl` (target of "Forgot password?").
+
 ## Scopes, API resources, permissions, token policies
 
 | Method | Path | Permission |
@@ -142,6 +158,7 @@ Connection test checks:
 |---|---|---|---|
 | GET | `/internal/v1/login-context?client_id` | login app | `Authorization: Bearer INTERNAL_SERVICE_TOKEN` |
 | GET | `/internal/v1/providers/by-slug/{slug}` | login app | bearer (only listener that ever returns a decrypted IdP secret) |
+| POST | `/internal/v1/home-realm` | login app | bearer. `{ email }` → `invalid_email` / `unknown_domain` / `inactive_domain` / `ok` with provider, lookup (`found`, `not_found`, `unavailable`, `skipped`) and password reset URL |
 | POST | `/internal/v1/identities/resolve` | login app | bearer |
 | GET | `/internal/v1/identities/{subject}` | login app | bearer |
 | POST | `/internal/v1/local/verify` | login app | bearer |
