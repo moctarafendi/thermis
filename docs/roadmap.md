@@ -2,7 +2,7 @@
 
 ## Phase 1: foundation ✅
 
-* Monorepo: `apps/api`, `apps/auth`, `apps/portal`, `packages/shared`, `packages/server-kit`.
+* Monorepo: `apps/backend-api`, `apps/backend-auth`, `apps/frontend-portal`, `packages/shared`, `packages/server-kit`.
 * PostgreSQL schema (Prisma 7) and migrations.
 * Ory Hydra v26.2.0: native binary for local development (`scripts/hydra-local.sh`), Docker Compose, Kubernetes.
 * Management API with a single Hydra Admin adapter (`@ory/hydra-client-fetch` 26.2.0).

@@ -70,9 +70,9 @@ Dua hal yang berbeda dari bayangan awal:
 | `IsValidEmail(Input.Username)` → "Invalid email" | `normaliseEmail` → "Enter a valid e-mail address." | `packages/shared/src/identity-providers.ts` |
 | `RegisteredDomains` tidak ada / `IsActive == false` → "Invalid email domain" | Tabel `EmailDomain` (`unknown_domain` / `inactive_domain`) | menu **E-mail domains** |
 | `Group == "AIHO-SO"` → Azure AD, selain itu → B2C | Tiap domain menunjuk langsung ke provider; `groupLabel` disimpan sebagai label | `EmailDomain.providerId` |
-| Graph `users?$filter=mail eq '…'` (AAD) | Graph `mail eq … or userPrincipalName eq …` | `apps/api/.../directory-lookup.ts` |
+| Graph `users?$filter=mail eq '…'` (AAD) | Graph `mail eq … or userPrincipalName eq …` | `apps/backend-api/.../directory-lookup.ts` |
 | Graph `identities/any(…issuerAssignedId…)` (B2C) | Sama, issuer = `{tenant}.onmicrosoft.com` | sama |
-| Tombol `login` → `ExternalLogin/Challenge` + `loginHint` | Redirect ke provider dengan `login_hint` | `apps/auth/src/routes/flows.ts` |
+| Tombol `login` → `ExternalLogin/Challenge` + `loginHint` | Redirect ke provider dengan `login_hint` | `apps/backend-auth/src/routes/flows.ts` |
 | Tombol `forgotpassword` → redirect ke policy reset, cookie `ReturnUrlResetPassword` | Redirect ke *Password reset URL* provider, cookie `thermis_pwreset` berisi login challenge; kembali lewat `/login/password-reset/return` | sama |
 | *(tidak ada)* | B2C `AADB2C90118` (user klik "Forgot password?" di halaman B2C) → langsung ke reset | sama |
 
@@ -83,7 +83,9 @@ sama (terenkripsi AES-GCM di DB).
 
 ## 2. Prasyarat
 
-- Node 22+, pnpm 10 (`npm i -g pnpm`), Python 3 (untuk skrip E2E), PostgreSQL 14+.
+- Node 22+, Yarn (versi apa pun, mis. `npm i -g yarn` atau `corepack enable`), Python 3 (untuk skrip E2E), PostgreSQL 14+.
+  Repo ini mengunci **Yarn 4.9.2** di `.yarn/releases` (`yarnPath`), jadi `yarn` global versi 1 pun otomatis menjalankan 4.9.2.
+  Jika memakai corepack dan jaringan memblokir `repo.yarnpkg.com`, set `COREPACK_NPM_REGISTRY=https://registry.npmjs.org`.
 - Ory Hydra **v26.2.0** dari [releases](https://github.com/ory/hydra/releases/tag/v26.2.0), ekstrak
   binary-nya ke `.tools/hydra` di root repo ini (cek dengan `checksums.txt`).
 - Windows: jalankan skrip `.sh` dari **Git Bash** atau **WSL**, atau pakai Docker Compose
@@ -114,9 +116,9 @@ Atau salin template dan isi manual:
 | Project | Template → file | Wajib diisi |
 |---|---|---|
 | **Hydra** | `infra/hydra/hydra.env.example` → `.env.local-hydra` | `DSN`, `SECRETS_SYSTEM`, `SECRETS_COOKIE`, `OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE` |
-| **API** (`apps/api`) | `apps/api/.env.example` → `apps/api/.env` | `DATABASE_URL`, `THERMIS_ENCRYPTION_KEYS`, `INTERNAL_SERVICE_TOKEN`, `TOKEN_HOOK_KEY`, `ADMIN_PORTAL_CLIENT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD` |
-| **Login app** (`apps/auth`) | `apps/auth/.env.example` → `apps/auth/.env` | `PUBLIC_URL`, `INTERNAL_SERVICE_TOKEN`, `COOKIE_SECRET` |
-| **Portal** (`apps/portal`) | `apps/portal/.env.example` → `apps/portal/.env.local` | `THERMIS_API_URL` |
+| **API** (`apps/backend-api`) | `apps/backend-api/.env.example` → `apps/backend-api/.env` | `DATABASE_URL`, `THERMIS_ENCRYPTION_KEYS`, `INTERNAL_SERVICE_TOKEN`, `TOKEN_HOOK_KEY`, `ADMIN_PORTAL_CLIENT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD` |
+| **Login app** (`apps/backend-auth`) | `apps/backend-auth/.env.example` → `apps/backend-auth/.env` | `PUBLIC_URL`, `INTERNAL_SERVICE_TOKEN`, `COOKIE_SECRET` |
+| **Portal** (`apps/frontend-portal`) | `apps/frontend-portal/.env.example` → `apps/frontend-portal/.env.local` | `THERMIS_API_URL` |
 | **Mock IdP** (opsional) | — → `.env.local-mock-idp` | `MOCK_IDP_CLIENT_SECRET` |
 | **App A** (dummy-dashboard) | `ory-app-a/.env.example` → `.env.local` | `VITE_OIDC_CLIENT_ID` (dari portal) |
 | **App B** (dummy-dashboard) | `ory-app-b/.env.example` → `.env.local` | `VITE_OIDC_CLIENT_ID` (dari portal) |
@@ -125,8 +127,8 @@ Nilai yang **harus sama** antar file:
 
 | Nilai | File 1 | File 2 |
 |---|---|---|
-| Service token login app ↔ API | `apps/api/.env` `INTERNAL_SERVICE_TOKEN` | `apps/auth/.env` `INTERNAL_SERVICE_TOKEN` |
-| Kunci token hook Hydra ↔ API | `.env.local-hydra` `OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE` | `apps/api/.env` `TOKEN_HOOK_KEY` |
+| Service token login app ↔ API | `apps/backend-api/.env` `INTERNAL_SERVICE_TOKEN` | `apps/backend-auth/.env` `INTERNAL_SERVICE_TOKEN` |
+| Kunci token hook Hydra ↔ API | `.env.local-hydra` `OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE` | `apps/backend-api/.env` `TOKEN_HOOK_KEY` |
 
 **Tidak ada kredensial Azure di env.** Tenant ID, client ID, dan client secret Azure AD/B2C diisi
 di portal (menu *Identity providers*) dan disimpan terenkripsi dengan `THERMIS_ENCRYPTION_KEYS`.
@@ -135,7 +137,7 @@ Kehilangan kunci itu = semua secret provider harus diisi ulang.
 ## 5. Jalankan stack
 
 ```bash
-pnpm install
+yarn install
 ```
 
 Hydra (migrasi + serve; port 4444 publik, 4445 admin):
@@ -147,26 +149,26 @@ Hydra (migrasi + serve; port 4444 publik, 4445 admin):
 Migrasi DB Thermis, generate Prisma client, seed admin + client portal:
 
 ```bash
-pnpm --filter @thermis/api exec prisma migrate deploy && pnpm --filter @thermis/api exec prisma generate && pnpm --filter @thermis/api seed
+yarn workspace @thermis/api prisma migrate deploy && yarn workspace @thermis/api prisma generate && yarn workspace @thermis/api seed
 ```
 
 Masing-masing di terminal sendiri:
 
 ```bash
-pnpm dev:api
+yarn dev:api
 ```
 
 ```bash
-pnpm dev:auth
+yarn dev:auth
 ```
 
 ```bash
-pnpm dev:portal
+yarn dev:portal
 ```
 
 Cek kesehatan: `curl localhost:4000/health/ready` → `{"status":"ok","checks":{"database":true,"hydra":true}}`.
 Buka http://localhost:3000 → *Sign in with single sign-on* → `admin@thermis.local`, password =
-`BOOTSTRAP_ADMIN_PASSWORD` di `apps/api/.env`.
+`BOOTSTRAP_ADMIN_PASSWORD` di `apps/backend-api/.env`.
 
 | Port | Service |
 |---|---|

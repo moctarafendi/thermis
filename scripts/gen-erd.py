@@ -1,6 +1,6 @@
-"""Generates docs/database.md's Mermaid ERD from apps/api/prisma/schema.prisma."""
+"""Generates docs/database.md's Mermaid ERD from apps/backend-api/prisma/schema.prisma."""
 import re, sys
-src = open("apps/api/prisma/schema.prisma").read()
+src = open("apps/backend-api/prisma/schema.prisma").read()
 enums = set(re.findall(r"^enum (\w+)", src, re.M))
 models = re.findall(r"^model (\w+) \{(.*?)^\}", src, re.M | re.S)
 names = {m for m, _ in models}

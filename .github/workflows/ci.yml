@@ -11,16 +11,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      # Yarn 4 is committed in .yarn/releases (yarnPath); corepack provides the `yarn` shim.
+      - run: corepack enable
       - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @thermis/api exec prisma generate
+        with: { node-version: 24, cache: yarn }
+      - run: yarn install --immutable
+      - run: yarn workspace @thermis/api prisma generate
         env: { DATABASE_URL: "postgresql://ci@localhost:5432/ci" }
-      - run: pnpm -r typecheck
-      - run: pnpm --filter @thermis/portal lint
-      - run: pnpm -r test
-      - run: pnpm --filter @thermis/api build && pnpm --filter @thermis/auth build && pnpm --filter @thermis/portal build
+      - run: yarn typecheck
+      - run: yarn workspace @thermis/portal lint
+      - run: yarn test
+      - run: yarn build
 
   integration:
     runs-on: ubuntu-latest
@@ -42,10 +43,11 @@ jobs:
       RUN_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      # Yarn 4 is committed in .yarn/releases (yarnPath); corepack provides the `yarn` shim.
+      - run: corepack enable
       - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
+        with: { node-version: 24, cache: yarn }
+      - run: yarn install --immutable
       - name: Start Hydra
         run: |
           psql postgresql://thermis:thermis@localhost:5432/thermis -c "CREATE DATABASE hydra"
@@ -57,14 +59,14 @@ jobs:
             --entrypoint sh oryd/hydra:v26.2.0 -c "hydra migrate sql up -e --yes && hydra serve all --config /etc/hydra.yml --dev"
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4445/health/ready && break; sleep 2; done
       - name: Migrate, seed and start the API (token hook target)
-        working-directory: apps/api
+        working-directory: apps/backend-api
         run: |
-          pnpm exec prisma migrate deploy
-          pnpm exec prisma generate
-          pnpm exec tsx src/scripts/seed.ts
-          nohup pnpm exec tsx src/server.ts > /tmp/api.log 2>&1 &
+          yarn prisma migrate deploy
+          yarn prisma generate
+          yarn tsx src/scripts/seed.ts
+          nohup yarn tsx src/server.ts > /tmp/api.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:4000/health/ready && break; sleep 1; done
-      - run: pnpm exec vitest run test/integration
-        working-directory: apps/api
+      - run: yarn vitest run test/integration
+        working-directory: apps/backend-api
       - if: failure()
         run: cat /tmp/api.log; docker logs hydra | tail -100
