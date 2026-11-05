@@ -20,9 +20,22 @@ User data stays in Microsoft Entra ID / Azure AD B2C. Thermis routes each sign-i
 
 ## Project structure
 
+Yarn 4 workspaces monorepo (backend and frontend in one repository, one lockfile):
+
+| Workspace | Side | Stack | Port |
+|---|---|---|---|
+| `apps/backend-api` (`@thermis/api`) | Backend | Express 5, Prisma 7, Hydra Admin SDK | 4000 / 4001 |
+| `apps/backend-auth` (`@thermis/auth`) | Backend (server-rendered login pages) | Express, openid-client | 3001 |
+| `apps/frontend-portal` (`@thermis/portal`) | Frontend | Next.js 16, Tailwind 4, shadcn/ui | 3000 |
+| `packages/shared` | Shared (FE + BE) | Zod schemas, DTO types | — |
+| `packages/server-kit` | Shared (BE) | SSRF-safe fetch, OIDC metadata checks | — |
+| `tools/mock-idp` | Dev only | oidc-provider | 5556 |
+
+Run a script in one workspace with `yarn workspace <name> <script>`; `yarn typecheck`, `yarn test`, `yarn build` and `yarn lint` run across all of them.
+
 ```
 apps/
-  api/          Management API (Express 5, Prisma 7, Hydra Admin SDK)
+  backend-api/      BE · Management API (Express 5, Prisma 7, Hydra Admin SDK)
     prisma/       schema.prisma, migrations
     src/
       hydra/        HydraAdmin adapter (only module that talks to Hydra admin), client mapper
@@ -32,8 +45,8 @@ apps/
       http/         sessions, CSRF, RBAC, validation, errors
       scripts/      seed (idempotent bootstrap), reconcile CLI
     test/         unit + live-Hydra integration tests
-  auth/         Login & consent app (Express, server-rendered, openid-client)
-  portal/       Admin portal (Next.js 16, Tailwind 4, shadcn/ui, TanStack Query, RHF + Zod)
+  backend-auth/     BE · Login & consent app (Express, server-rendered, openid-client)
+  frontend-portal/  FE · Admin portal (Next.js 16, Tailwind 4, shadcn/ui, TanStack Query, RHF + Zod)
 packages/
   shared/       Zod schemas, application profiles, redirect-URI rules, DTO types (UI + API)
   server-kit/   SSRF-safe fetch, OIDC metadata validation and connection checks
@@ -52,7 +65,7 @@ docs/
 This is how the platform was developed and verified. It needs Node 22+, pnpm, and PostgreSQL. The scripts assume port 5432; set `PGPORT` to change it.
 
 ```bash
-pnpm install
+yarn install
 ```
 
 ```bash
@@ -74,22 +87,22 @@ Download Ory Hydra v26.2.0 for your platform from the [releases page](https://gi
 Prepare the database, seed it, and start the services. Each `dev` command runs in its own terminal.
 
 ```bash
-pnpm --filter @thermis/api exec prisma migrate deploy && pnpm --filter @thermis/api exec prisma generate && pnpm --filter @thermis/api seed
+yarn workspace @thermis/api prisma migrate deploy && yarn workspace @thermis/api prisma generate && yarn workspace @thermis/api seed
 ```
 
 ```bash
-pnpm dev:api
+yarn dev:api
 ```
 
 ```bash
-pnpm dev:auth
+yarn dev:auth
 ```
 
 ```bash
-pnpm dev:portal
+yarn dev:portal
 ```
 
-Open http://localhost:3000 and sign in as `admin@thermis.local`. The password is `BOOTSTRAP_ADMIN_PASSWORD` in `apps/api/.env`.
+Open http://localhost:3000 and sign in as `admin@thermis.local`. The password is `BOOTSTRAP_ADMIN_PASSWORD` in `apps/backend-api/.env`.
 
 | Port | Service |
 |---|---|
@@ -117,13 +130,13 @@ docker compose -f infra/docker/docker-compose.yml --env-file infra/docker/.env u
 Unit tests for shared rules, the SSRF guard, the vault, redaction and the login-app helpers:
 
 ```bash
-pnpm -r test
+yarn test
 ```
 
 The live integration suite needs the local stack running (Hydra + API on 4001 for the token hook):
 
 ```bash
-RUN_INTEGRATION=1 pnpm --filter @thermis/api exec vitest run test/integration
+RUN_INTEGRATION=1 yarn workspace @thermis/api vitest run test/integration
 ```
 
 End-to-end admin sign-in through Hydra and the login app:

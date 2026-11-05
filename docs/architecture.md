@@ -50,10 +50,10 @@ flowchart LR
 
 | Component | Responsibility | Exposure |
 |---|---|---|
-| **Portal** (`apps/portal`) | Admin UI. Proxies `/api/*` to the management API so the session cookie stays first-party; no tokens reach the browser. | Public |
-| **Management API** (`apps/api`, :4000) | Orchestrates all admin operations: RBAC, validation, Hydra Admin API via a single adapter, PostgreSQL, audit, configuration history, reconciliation. | Private; only the portal calls it |
-| **Internal listener** (`apps/api`, :4001) | Login-app support (login context, provider runtime config, identity resolution, local-account verification, auth events) and Hydra's **token hook**. Bearer service token / hook key. | Private; login app + Hydra only |
-| **Login & Consent app** (`apps/auth`) | Implements Hydra's login, consent and logout challenge flows, provider selection, upstream OIDC federation, local login. | Public |
+| **Portal** (`apps/frontend-portal`) | Admin UI. Proxies `/api/*` to the management API so the session cookie stays first-party; no tokens reach the browser. | Public |
+| **Management API** (`apps/backend-api`, :4000) | Orchestrates all admin operations: RBAC, validation, Hydra Admin API via a single adapter, PostgreSQL, audit, configuration history, reconciliation. | Private; only the portal calls it |
+| **Internal listener** (`apps/backend-api`, :4001) | Login-app support (login context, provider runtime config, identity resolution, local-account verification, auth events) and Hydra's **token hook**. Bearer service token / hook key. | Private; login app + Hydra only |
+| **Login & Consent app** (`apps/backend-auth`) | Implements Hydra's login, consent and logout challenge flows, provider selection, upstream OIDC federation, local login. | Public |
 | **Ory Hydra v26.2** | OAuth 2.0 / OIDC authorization server: clients, tokens, signing keys, sessions. | Public port public; admin port private |
 | **PostgreSQL** | `thermis` (Prisma) and `hydra` (Hydra migrations) databases. | Private |
 | **Ory Kratos** | Optional local-identity backend, not deployed in Phase 1–4; see roadmap. Bootstrap/break-glass local accounts use the built-in store. | — |
@@ -138,7 +138,7 @@ The two stores cannot share a transaction, so writes follow a **saga with compen
 | Delete | Hydra delete (idempotent) → DB delete | Reconciliation reports leftovers |
 | Rotate secret | Hydra PATCH → DB credential metadata | — (secret already shown once) |
 
-**Reconciliation** (`/reconciliation`, the CLI `pnpm --filter @thermis/api reconcile`, and every 10 minutes in-process) reports these cases:
+**Reconciliation** (`/reconciliation`, the CLI `yarn workspace @thermis/api reconcile`, and every 10 minutes in-process) reports these cases:
 
 * drifted clients (with the changed fields),
 * clients missing in Hydra,

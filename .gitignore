@@ -8,7 +8,11 @@ dist/
 coverage/
 *.log
 .DS_Store
-apps/api/src/generated/
+apps/backend-api/src/generated/
 .turbo/
 next-env.d.ts
 .run/
+# Yarn 4: only the pinned release is committed
+.yarn/*
+!.yarn/releases
+.pnp.*

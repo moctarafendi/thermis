@@ -17,11 +17,11 @@ EOT
   echo "created .env.local-hydra"
 fi
 HOOK_KEY=$(grep '^OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE=' .env.local-hydra | cut -d= -f2-)
-SERVICE_TOKEN=$(grep -s '^INTERNAL_SERVICE_TOKEN=' apps/api/.env | cut -d= -f2- || true)
+SERVICE_TOKEN=$(grep -s '^INTERNAL_SERVICE_TOKEN=' apps/backend-api/.env | cut -d= -f2- || true)
 SERVICE_TOKEN=${SERVICE_TOKEN:-$(rand)}
 
-if [[ ! -f apps/api/.env ]] || ! grep -q THERMIS_ENCRYPTION_KEYS apps/api/.env; then
-  cat > apps/api/.env <<EOT
+if [[ ! -f apps/backend-api/.env ]] || ! grep -q THERMIS_ENCRYPTION_KEYS apps/backend-api/.env; then
+  cat > apps/backend-api/.env <<EOT
 NODE_ENV=development
 LOG_LEVEL=info
 DATABASE_URL=postgresql://${PGUSER}@localhost:${PGPORT}/thermis?schema=public
@@ -39,11 +39,11 @@ ALLOW_INSECURE_DISCOVERY=true
 BOOTSTRAP_ADMIN_EMAIL=admin@thermis.local
 BOOTSTRAP_ADMIN_PASSWORD=$(rand | cut -c1-20)Aa1
 EOT
-  echo "created apps/api/.env"
+  echo "created apps/backend-api/.env"
 fi
 
-if [[ ! -f apps/auth/.env ]]; then
-  cat > apps/auth/.env <<EOT
+if [[ ! -f apps/backend-auth/.env ]]; then
+  cat > apps/backend-auth/.env <<EOT
 NODE_ENV=development
 PORT=3001
 PUBLIC_URL=http://localhost:3001
@@ -52,11 +52,11 @@ INTERNAL_API_URL=http://127.0.0.1:4001
 INTERNAL_SERVICE_TOKEN=${SERVICE_TOKEN}
 COOKIE_SECRET=$(openssl rand -base64 32)
 EOT
-  echo "created apps/auth/.env"
+  echo "created apps/backend-auth/.env"
 fi
 
-if [[ ! -f apps/portal/.env.local ]]; then
-  echo "THERMIS_API_URL=http://127.0.0.1:4000" > apps/portal/.env.local
-  echo "created apps/portal/.env.local"
+if [[ ! -f apps/frontend-portal/.env.local ]]; then
+  echo "THERMIS_API_URL=http://127.0.0.1:4000" > apps/frontend-portal/.env.local
+  echo "created apps/frontend-portal/.env.local"
 fi
-echo "Bootstrap administrator: admin@thermis.local (password: BOOTSTRAP_ADMIN_PASSWORD in apps/api/.env)"
+echo "Bootstrap administrator: admin@thermis.local (password: BOOTSTRAP_ADMIN_PASSWORD in apps/backend-api/.env)"
