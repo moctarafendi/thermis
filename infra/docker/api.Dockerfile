@@ -1,26 +1,37 @@
 # Thermis management API (Express). Build from the repository root:
 #   docker build -f infra/docker/api.Dockerfile -t thermis/api .
 FROM node:24.14-alpine AS base
-RUN corepack enable && apk add --no-cache tini
+RUN apk add --no-cache tini
 WORKDIR /repo
+# Yarn 4 is committed in .yarn/releases: no download from repo.yarnpkg.com at build time.
+ENV YARN="node /repo/.yarn/releases/yarn-4.9.2.cjs"
 
-FROM base AS build
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+FROM base AS manifests
+COPY package.json yarn.lock .yarnrc.yml ./
+COPY .yarn/releases .yarn/releases
+# Every workspace manifest, so the lockfile resolves exactly as in development.
 COPY apps/api/package.json apps/api/
+COPY apps/auth/package.json apps/auth/
+COPY apps/portal/package.json apps/portal/
 COPY packages/shared/package.json packages/shared/
 COPY packages/server-kit/package.json packages/server-kit/
-RUN pnpm install --frozen-lockfile --filter "@thermis/api..."
+COPY tools/mock-idp/package.json tools/mock-idp/
+
+FROM manifests AS build
+RUN $YARN workspaces focus @thermis/api
 COPY packages packages
 COPY apps/api apps/api
-RUN pnpm --filter @thermis/api exec prisma generate \
- && pnpm --filter @thermis/api build \
- && pnpm --filter @thermis/api deploy --prod --legacy /out
+RUN $YARN workspace @thermis/api prisma generate && $YARN workspace @thermis/api build
+
+# Production dependencies only (the workspace packages are bundled into dist by tsup).
+FROM manifests AS deps
+RUN $YARN workspaces focus @thermis/api --production
 
 FROM base AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
-COPY --from=build --chown=node:node /out/node_modules ./node_modules
-COPY --from=build --chown=node:node /out/package.json ./package.json
+COPY --from=deps --chown=node:node /repo/node_modules ./node_modules
+COPY --from=build --chown=node:node /repo/apps/api/package.json ./package.json
 COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
 COPY --from=build --chown=node:node /repo/apps/api/prisma ./prisma
 COPY --from=build --chown=node:node /repo/apps/api/prisma.config.ts ./prisma.config.ts

@@ -83,7 +83,9 @@ sama (terenkripsi AES-GCM di DB).
 
 ## 2. Prasyarat
 
-- Node 22+, pnpm 10 (`npm i -g pnpm`), Python 3 (untuk skrip E2E), PostgreSQL 14+.
+- Node 22+, Yarn (versi apa pun, mis. `npm i -g yarn` atau `corepack enable`), Python 3 (untuk skrip E2E), PostgreSQL 14+.
+  Repo ini mengunci **Yarn 4.9.2** di `.yarn/releases` (`yarnPath`), jadi `yarn` global versi 1 pun otomatis menjalankan 4.9.2.
+  Jika memakai corepack dan jaringan memblokir `repo.yarnpkg.com`, set `COREPACK_NPM_REGISTRY=https://registry.npmjs.org`.
 - Ory Hydra **v26.2.0** dari [releases](https://github.com/ory/hydra/releases/tag/v26.2.0), ekstrak
   binary-nya ke `.tools/hydra` di root repo ini (cek dengan `checksums.txt`).
 - Windows: jalankan skrip `.sh` dari **Git Bash** atau **WSL**, atau pakai Docker Compose
@@ -135,7 +137,7 @@ Kehilangan kunci itu = semua secret provider harus diisi ulang.
 ## 5. Jalankan stack
 
 ```bash
-pnpm install
+yarn install
 ```
 
 Hydra (migrasi + serve; port 4444 publik, 4445 admin):
@@ -147,21 +149,21 @@ Hydra (migrasi + serve; port 4444 publik, 4445 admin):
 Migrasi DB Thermis, generate Prisma client, seed admin + client portal:
 
 ```bash
-pnpm --filter @thermis/api exec prisma migrate deploy && pnpm --filter @thermis/api exec prisma generate && pnpm --filter @thermis/api seed
+yarn workspace @thermis/api prisma migrate deploy && yarn workspace @thermis/api prisma generate && yarn workspace @thermis/api seed
 ```
 
 Masing-masing di terminal sendiri:
 
 ```bash
-pnpm dev:api
+yarn dev:api
 ```
 
 ```bash
-pnpm dev:auth
+yarn dev:auth
 ```
 
 ```bash
-pnpm dev:portal
+yarn dev:portal
 ```
 
 Cek kesehatan: `curl localhost:4000/health/ready` → `{"status":"ok","checks":{"database":true,"hydra":true}}`.

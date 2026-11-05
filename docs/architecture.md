@@ -138,7 +138,7 @@ The two stores cannot share a transaction, so writes follow a **saga with compen
 | Delete | Hydra delete (idempotent) → DB delete | Reconciliation reports leftovers |
 | Rotate secret | Hydra PATCH → DB credential metadata | — (secret already shown once) |
 
-**Reconciliation** (`/reconciliation`, the CLI `pnpm --filter @thermis/api reconcile`, and every 10 minutes in-process) reports these cases:
+**Reconciliation** (`/reconciliation`, the CLI `yarn workspace @thermis/api reconcile`, and every 10 minutes in-process) reports these cases:
 
 * drifted clients (with the changed fields),
 * clients missing in Hydra,
