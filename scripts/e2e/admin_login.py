@@ -3,7 +3,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from browser import Browser, form_fields, text
 
-env = dict(l.strip().split("=", 1) for l in open(os.path.join(os.path.dirname(__file__), "../../apps/api/.env")) if "=" in l and not l.startswith("#"))
+env = dict(l.strip().split("=", 1) for l in open(os.path.join(os.path.dirname(__file__), "../../apps/backend-api/.env")) if "=" in l and not l.startswith("#"))
 # The portal (port 3000) proxies /api to the API (port 4000); talk to the API directly here.
 b = Browser(rewrite={"http://localhost:3000/api/": "http://localhost:4000/api/"})
 

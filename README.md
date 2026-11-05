@@ -24,9 +24,9 @@ Yarn 4 workspaces monorepo (backend and frontend in one repository, one lockfile
 
 | Workspace | Side | Stack | Port |
 |---|---|---|---|
-| `apps/api` (`@thermis/api`) | Backend | Express 5, Prisma 7, Hydra Admin SDK | 4000 / 4001 |
-| `apps/auth` (`@thermis/auth`) | Backend (server-rendered login pages) | Express, openid-client | 3001 |
-| `apps/portal` (`@thermis/portal`) | Frontend | Next.js 16, Tailwind 4, shadcn/ui | 3000 |
+| `apps/backend-api` (`@thermis/api`) | Backend | Express 5, Prisma 7, Hydra Admin SDK | 4000 / 4001 |
+| `apps/backend-auth` (`@thermis/auth`) | Backend (server-rendered login pages) | Express, openid-client | 3001 |
+| `apps/frontend-portal` (`@thermis/portal`) | Frontend | Next.js 16, Tailwind 4, shadcn/ui | 3000 |
 | `packages/shared` | Shared (FE + BE) | Zod schemas, DTO types | — |
 | `packages/server-kit` | Shared (BE) | SSRF-safe fetch, OIDC metadata checks | — |
 | `tools/mock-idp` | Dev only | oidc-provider | 5556 |
@@ -35,7 +35,7 @@ Run a script in one workspace with `yarn workspace <name> <script>`; `yarn typec
 
 ```
 apps/
-  api/          Management API (Express 5, Prisma 7, Hydra Admin SDK)
+  backend-api/      BE · Management API (Express 5, Prisma 7, Hydra Admin SDK)
     prisma/       schema.prisma, migrations
     src/
       hydra/        HydraAdmin adapter (only module that talks to Hydra admin), client mapper
@@ -45,8 +45,8 @@ apps/
       http/         sessions, CSRF, RBAC, validation, errors
       scripts/      seed (idempotent bootstrap), reconcile CLI
     test/         unit + live-Hydra integration tests
-  auth/         Login & consent app (Express, server-rendered, openid-client)
-  portal/       Admin portal (Next.js 16, Tailwind 4, shadcn/ui, TanStack Query, RHF + Zod)
+  backend-auth/     BE · Login & consent app (Express, server-rendered, openid-client)
+  frontend-portal/  FE · Admin portal (Next.js 16, Tailwind 4, shadcn/ui, TanStack Query, RHF + Zod)
 packages/
   shared/       Zod schemas, application profiles, redirect-URI rules, DTO types (UI + API)
   server-kit/   SSRF-safe fetch, OIDC metadata validation and connection checks
@@ -102,7 +102,7 @@ yarn dev:auth
 yarn dev:portal
 ```
 
-Open http://localhost:3000 and sign in as `admin@thermis.local`. The password is `BOOTSTRAP_ADMIN_PASSWORD` in `apps/api/.env`.
+Open http://localhost:3000 and sign in as `admin@thermis.local`. The password is `BOOTSTRAP_ADMIN_PASSWORD` in `apps/backend-api/.env`.
 
 | Port | Service |
 |---|---|

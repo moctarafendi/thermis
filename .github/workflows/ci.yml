@@ -59,7 +59,7 @@ jobs:
             --entrypoint sh oryd/hydra:v26.2.0 -c "hydra migrate sql up -e --yes && hydra serve all --config /etc/hydra.yml --dev"
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4445/health/ready && break; sleep 2; done
       - name: Migrate, seed and start the API (token hook target)
-        working-directory: apps/api
+        working-directory: apps/backend-api
         run: |
           yarn prisma migrate deploy
           yarn prisma generate
@@ -67,6 +67,6 @@ jobs:
           nohup yarn tsx src/server.ts > /tmp/api.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:4000/health/ready && break; sleep 1; done
       - run: yarn vitest run test/integration
-        working-directory: apps/api
+        working-directory: apps/backend-api
       - if: failure()
         run: cat /tmp/api.log; docker logs hydra | tail -100

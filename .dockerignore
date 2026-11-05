@@ -7,4 +7,4 @@
 .run
 .git
 coverage
-apps/api/src/generated
+apps/backend-api/src/generated

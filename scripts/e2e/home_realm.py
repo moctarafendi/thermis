@@ -15,7 +15,7 @@ from browser import Browser, form_fields, text
 ROOT = os.path.join(os.path.dirname(__file__), "../..")
 def envfile(p):
     return dict(l.strip().split("=", 1) for l in open(os.path.join(ROOT, p)) if "=" in l and not l.startswith("#"))
-api_env, idp_env = envfile("apps/api/.env"), envfile(".env.local-mock-idp")
+api_env, idp_env = envfile("apps/backend-api/.env"), envfile(".env.local-mock-idp")
 API, HYDRA, LOGIN = "http://localhost:4000/api", "http://localhost:4444", "http://localhost:3001"
 ok = lambda m: print(f"  ✓ {m}")
 

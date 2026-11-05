@@ -8,7 +8,7 @@ dist/
 coverage/
 *.log
 .DS_Store
-apps/api/src/generated/
+apps/backend-api/src/generated/
 .turbo/
 next-env.d.ts
 .run/
