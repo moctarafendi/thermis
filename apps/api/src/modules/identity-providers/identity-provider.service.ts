@@ -237,6 +237,10 @@ export class IdentityProviderService {
     if (p.applications.length) {
       throw AppError.conflict(`Provider is assigned to ${p.applications.length} application(s): ${p.applications.map((a) => a.application.name).slice(0, 5).join(", ")}. Unassign it first.`);
     }
+    const domains = await this.ctx.db.emailDomain.findMany({ where: { providerId: id }, select: { domain: true }, take: 5 });
+    if (domains.length) {
+      throw AppError.conflict(`Provider owns e-mail domains (${domains.map((d) => d.domain).join(", ")}). Remove or remap them first.`);
+    }
     await this.ctx.db.$transaction(async (tx) => {
       await recordHistory(tx, actor, "IDENTITY_PROVIDER", id, { deleted: true, name: p.name, type: p.type }, "Identity provider deleted");
       await tx.identityProvider.delete({ where: { id } });
@@ -297,6 +301,8 @@ export class IdentityProviderService {
       loginButtonLabel: input.loginButtonLabel || null,
       displayOrder: input.displayOrder,
       trustEmail: input.trustEmail,
+      userLookupEnabled: input.userLookupEnabled,
+      passwordResetUrl: input.passwordResetUrl || null,
     };
   }
 
@@ -379,6 +385,8 @@ export class IdentityProviderService {
       loginButtonLabel: p.loginButtonLabel ?? "",
       displayOrder: p.displayOrder,
       trustEmail: p.trustEmail,
+      userLookupEnabled: p.userLookupEnabled,
+      passwordResetUrl: p.passwordResetUrl ?? "",
       callbackUrl: this.callbackUrl(p.slug),
       oidc: p.oidc
         ? {
@@ -463,6 +471,8 @@ function detailSnapshot(d: IdentityProviderDetail) {
     loginButtonLabel: d.loginButtonLabel,
     displayOrder: d.displayOrder,
     trustEmail: d.trustEmail,
+    userLookupEnabled: d.userLookupEnabled,
+    passwordResetUrl: d.passwordResetUrl,
     claimMappings: d.claimMappings,
     clientId: d.oidc?.clientId,
     scopes: d.oidc?.scopes,

@@ -1,11 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import { z } from "zod";
-import { PROFILE_CLAIMS } from "@thermis/shared";
+import { PROFILE_CLAIMS, emailDomainOf, normaliseEmail } from "@thermis/shared";
 import type { AppContext } from "../context.js";
 import { parse } from "../http/middleware.js";
 import { AppError } from "../lib/errors.js";
 import { dummyPasswordHash, verifyPassword } from "../security/password.js";
+import { DirectoryLookup, type DirectoryTarget, type LookupOutcome } from "../modules/identity-providers/directory-lookup.js";
 import { providerAuthority } from "../modules/identity-providers/provider-adapters.js";
 
 /**
@@ -41,6 +42,7 @@ interface CachedStatus {
 export function internalRouter(ctx: AppContext): Router {
   const r = Router();
   const svc = requireServiceToken(ctx.env.INTERNAL_SERVICE_TOKEN);
+  const directory = new DirectoryLookup(ctx.logger.child({ component: "directory-lookup" }));
 
   // ───────────────────────── login / consent support ─────────────────────────
 
@@ -50,7 +52,12 @@ export function internalRouter(ctx: AppContext): Router {
       where: { hydraClientId: clientId },
       include: {
         application: {
-          include: { identityProviders: { include: { provider: true }, orderBy: { provider: { displayOrder: "asc" } } } },
+          include: {
+            identityProviders: {
+              include: { provider: { include: { _count: { select: { emailDomains: { where: { isActive: true } } } } } } },
+              orderBy: { provider: { displayOrder: "asc" } },
+            },
+          },
         },
       },
     });
@@ -68,9 +75,69 @@ export function internalRouter(ctx: AppContext): Router {
           type: p.provider.type,
           label: p.provider.loginButtonLabel || p.provider.name,
           isDefault: p.isDefault,
+          // Home-realm discovery: the login page asks for the e-mail first when any
+          // provider of the application owns an e-mail domain.
+          hasEmailDomains: p.provider._count.emailDomains > 0,
         })),
     });
   });
+
+  /**
+   * Home-realm discovery (port of the Duende login `OnPost`): validates the e-mail, finds the
+   * provider that owns its domain and optionally confirms the account exists upstream.
+   * The login app decides what to do with the answer (it knows the application's providers).
+   */
+  r.post("/v1/home-realm", svc, async (req, res) => {
+    const body = parse(z.object({ email: z.string().max(400) }), req.body);
+    const email = normaliseEmail(body.email);
+    if (!email) return res.json({ result: "invalid_email" });
+    const row = await ctx.db.emailDomain.findUnique({
+      where: { domain: emailDomainOf(email) },
+      include: { provider: { include: { oidc: true, entraId: true, azureB2c: true, externalId: true } } },
+    });
+    if (!row) return res.json({ result: "unknown_domain" });
+    // Deactivated domains are refused outright (Duende: IsActive == false -> "Invalid email domain").
+    if (!row.isActive || row.provider.status !== "ACTIVE") return res.json({ result: "inactive_domain" });
+    const p = row.provider;
+
+    let lookup: LookupOutcome | "skipped" = "skipped";
+    const target = p.userLookupEnabled ? directoryTarget(p) : null;
+    if (target) lookup = await directory.userExists(target, email);
+    else if (p.userLookupEnabled) ctx.logger.warn({ providerId: p.id }, "user lookup is enabled but the provider has no usable client credentials / tenant");
+
+    res.json({
+      result: "ok",
+      email,
+      provider: { id: p.id, slug: p.slug, type: p.type, name: p.name },
+      lookup,
+      passwordResetUrl: p.passwordResetUrl,
+      groupLabel: row.groupLabel,
+    });
+  });
+
+  function directoryTarget(p: {
+    id: string;
+    type: string;
+    oidc: { clientId: string; clientSecretEnvelope: string | null } | null;
+    entraId: { tenantId: string; tenancy: string; cloudInstance: string } | null;
+    azureB2c: { tenantId: string; tenantName: string } | null;
+    externalId: { tenantId: string; tenantSubdomain: string } | null;
+  }): DirectoryTarget | null {
+    if (!p.oidc?.clientSecretEnvelope) return null;
+    const base = {
+      providerId: p.id,
+      clientId: p.oidc.clientId,
+      clientSecret: ctx.vault.decrypt(p.oidc.clientSecretEnvelope, `idp:${p.id}:client_secret`),
+    };
+    // A multi-tenant (`organizations`) configuration has no single directory to query.
+    if (p.entraId && p.entraId.tenancy === "SINGLE_TENANT") {
+      return { ...base, type: "ENTRA_ID", tenantId: p.entraId.tenantId, cloudInstance: p.entraId.cloudInstance, identityIssuer: null };
+    }
+    const cloud = "https://login.microsoftonline.com";
+    if (p.azureB2c) return { ...base, type: "AZURE_AD_B2C", tenantId: p.azureB2c.tenantId, cloudInstance: cloud, identityIssuer: `${p.azureB2c.tenantName}.onmicrosoft.com` };
+    if (p.externalId) return { ...base, type: "ENTRA_EXTERNAL_ID", tenantId: p.externalId.tenantId, cloudInstance: cloud, identityIssuer: `${p.externalId.tenantSubdomain}.onmicrosoft.com` };
+    return null;
+  }
 
   r.get("/v1/providers/by-slug/:slug", svc, async (req, res) => {
     const slug = parse(z.string().regex(/^[a-z0-9-]{1,50}$/), req.params.slug);
@@ -86,6 +153,7 @@ export function internalRouter(ctx: AppContext): Router {
       name: p.name,
       type: p.type,
       trustEmail: p.trustEmail,
+      passwordResetUrl: p.passwordResetUrl,
       claimMappings: p.claimMappings.map((m) => ({ sourceClaim: m.sourceClaim, targetClaim: m.targetClaim })),
       oidc: p.oidc
         ? {

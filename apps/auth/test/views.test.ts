@@ -13,7 +13,7 @@ describe("views", () => {
   });
 });
 
-const base: ProviderRuntime = { id: "p", slug: "s", name: "n", type: "GENERIC_OIDC", trustEmail: false, claimMappings: [], oidc: null, entra: null, allowInsecure: false };
+const base: ProviderRuntime = { id: "p", slug: "s", name: "n", type: "GENERIC_OIDC", trustEmail: false, passwordResetUrl: null, claimMappings: [], oidc: null, entra: null, allowInsecure: false };
 
 describe("federation helpers", () => {
   it("only trusts email_verified from the IdP unless the provider is trusted", () => {

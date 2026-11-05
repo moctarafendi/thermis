@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import {
   AppWindow,
   FileClock,
+  AtSign,
   Fingerprint,
   KeyRound,
   LayoutDashboard,
@@ -56,6 +57,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     items: [
       { href: "/applications", label: "Applications", icon: AppWindow, perm: "applications:read" },
       { href: "/identity-providers", label: "Identity providers", icon: Fingerprint, perm: "identity-providers:read" },
+      { href: "/email-domains", label: "E-mail domains", icon: AtSign, perm: "identity-providers:read" },
       { href: "/scopes", label: "Scopes & APIs", icon: ScrollText, perm: "scopes:read" },
       { href: "/security", label: "Tokens & keys", icon: KeyRound, perm: "tokens:read" },
     ],
