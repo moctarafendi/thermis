@@ -3,15 +3,22 @@
   "private": true,
   "version": "0.1.0",
   "description": "Thermis - enterprise identity management platform on Ory Hydra",
-  "packageManager": "pnpm@10.20.0",
-  "engines": { "node": ">=22" },
+  "packageManager": "yarn@4.9.2",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "tools/*"
+  ],
   "scripts": {
-    "dev:api": "pnpm --filter @thermis/api dev",
-    "dev:auth": "pnpm --filter @thermis/auth dev",
-    "dev:portal": "pnpm --filter @thermis/portal dev",
-    "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
-    "lint": "pnpm -r lint"
+    "dev:api": "yarn workspace @thermis/api dev",
+    "dev:auth": "yarn workspace @thermis/auth dev",
+    "dev:portal": "yarn workspace @thermis/portal dev",
+    "build": "yarn workspaces foreach --all --exclude thermis --topological-dev run build",
+    "typecheck": "yarn workspaces foreach --all --exclude thermis --topological-dev run typecheck",
+    "test": "yarn workspaces foreach --all --exclude thermis run test",
+    "lint": "yarn workspaces foreach --all --exclude thermis run lint"
   }
 }
