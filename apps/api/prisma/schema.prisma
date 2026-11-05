@@ -337,6 +337,11 @@ model IdentityProvider {
   // Whether `email` from this provider may be trusted as verified even when the
   // upstream does not send email_verified (e.g. a single-tenant workforce directory).
   trustEmail        Boolean              @default(false)
+  // Home-realm discovery (e-mail first sign-in, ported from the Duende login page):
+  // check that the account exists in the upstream directory (Microsoft Graph) before
+  // redirecting, and where to send users who click "Forgot password".
+  userLookupEnabled Boolean              @default(false)
+  passwordResetUrl  String?
   healthStatus      HealthStatus         @default(UNKNOWN)
   lastHealthCheckAt DateTime?
   version           Int                  @default(1)
@@ -351,6 +356,7 @@ model IdentityProvider {
   healthChecks  ProviderHealthCheck[]
   applications  ApplicationIdentityProvider[]
   identities    FederatedIdentity[]
+  emailDomains  EmailDomain[]
 }
 
 // Generic OIDC relying-party configuration shared by every OIDC-based provider type.
@@ -442,6 +448,23 @@ model ApplicationIdentityProvider {
   createdAt     DateTime         @default(now())
 
   @@id([applicationId, providerId])
+}
+
+// Home-realm discovery: which identity provider owns an e-mail domain (the Duende
+// `RegisteredDomains` table). The login page asks for the e-mail address first and sends
+// the user to this provider, e.g. ai.astra.co.id -> Entra ID, affiliate domains -> B2C.
+model EmailDomain {
+  id          String           @id @default(uuid()) @db.Uuid
+  domain      String           @unique // lowercase, without '@'
+  providerId  String           @db.Uuid
+  provider    IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  groupLabel  String? // free-form label kept from Duende, e.g. AIHO-SO or AFFCO
+  isActive    Boolean          @default(true)
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([providerId])
 }
 
 // Stable mapping from an upstream identity to the Hydra `sub` issued by Thermis.

@@ -13,6 +13,7 @@ import { auditRouter } from "./modules/audit/audit.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { apiResourceRouter, scopeRouter, tokenPolicyRouter } from "./modules/catalog/catalog.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
+import { emailDomainRouter } from "./modules/identity-providers/email-domain.routes.js";
 import { identityProviderRouter } from "./modules/identity-providers/identity-provider.routes.js";
 import { reconciliationRouter } from "./modules/reconciliation/reconciliation.routes.js";
 import { securityRouter } from "./modules/security/security.routes.js";
@@ -62,6 +63,7 @@ export function createApiApp(ctx: AppContext): Express {
   api.use("/dashboard", dashboardRouter(ctx));
   api.use("/applications", applicationRouter(ctx));
   api.use("/identity-providers", identityProviderRouter(ctx));
+  api.use("/email-domains", emailDomainRouter(ctx));
   api.use("/scopes", scopeRouter(ctx));
   api.use("/api-resources", apiResourceRouter(ctx));
   api.use("/token-policies", tokenPolicyRouter(ctx));

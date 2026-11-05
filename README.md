@@ -9,6 +9,7 @@ Enterprise identity management platform on **Ory Hydra**. Thermis registers and 
 | [docs/api.md](docs/api.md) | REST API specification, permissions, profile rules |
 | [docs/security-checklist.md](docs/security-checklist.md) | Security controls and where they live |
 | [docs/roadmap.md](docs/roadmap.md) | Phase status and next increments |
+| [SETUP-LOCAL.md](SETUP-LOCAL.md) | Local setup, env per project, Azure AD / B2C, e-mail-first sign-in, SSO test with the dummy-dashboard apps (Bahasa Indonesia) |
 
 ## Project structure
 

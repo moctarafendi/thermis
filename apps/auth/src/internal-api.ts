@@ -2,8 +2,21 @@
 export interface LoginContext {
   registered: boolean;
   application?: { id: string; name: string; status: string; type: string; requirePkce: boolean; logoUrl: string | null };
-  providers?: { id: string; slug: string; name: string; type: string; label: string; isDefault: boolean }[];
+  providers?: { id: string; slug: string; name: string; type: string; label: string; isDefault: boolean; hasEmailDomains: boolean }[];
 }
+
+export type HomeRealmResult =
+  | { result: "invalid_email" }
+  | { result: "unknown_domain" }
+  | { result: "inactive_domain" }
+  | {
+      result: "ok";
+      email: string;
+      provider: { id: string; slug: string; type: string; name: string };
+      lookup: "found" | "not_found" | "unavailable" | "skipped";
+      passwordResetUrl: string | null;
+      groupLabel: string | null;
+    };
 
 export interface ProviderRuntime {
   id: string;
@@ -11,6 +24,7 @@ export interface ProviderRuntime {
   name: string;
   type: "ENTRA_ID" | "AZURE_AD_B2C" | "ENTRA_EXTERNAL_ID" | "GENERIC_OIDC" | "LOCAL";
   trustEmail: boolean;
+  passwordResetUrl: string | null;
   claimMappings: { sourceClaim: string; targetClaim: string }[];
   oidc: {
     issuer: string;
@@ -54,6 +68,9 @@ export class InternalApi {
 
   loginContext(clientId: string) {
     return this.call<LoginContext>(`/v1/login-context?client_id=${encodeURIComponent(clientId)}`);
+  }
+  homeRealm(email: string) {
+    return this.call<HomeRealmResult>(`/v1/home-realm`, { method: "POST", body: JSON.stringify({ email }) });
   }
   provider(slug: string) {
     return this.call<ProviderRuntime>(`/v1/providers/by-slug/${encodeURIComponent(slug)}`);
