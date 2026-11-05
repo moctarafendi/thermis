@@ -3,7 +3,7 @@
 # Re-running keeps existing files; delete a file to regenerate it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PGPORT=${PGPORT:-5433}
+PGPORT=${PGPORT:-5432}
 PGUSER=${PGUSER:-$(whoami)}
 rand() { openssl rand -base64 48 | tr -d '\n/+=' | cut -c1-48; }
 

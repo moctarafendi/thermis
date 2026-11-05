@@ -41,14 +41,14 @@ docs/
 
 ## Run locally (native, no Docker)
 
-This is how the platform was developed and verified. It needs Node 22+, pnpm, and PostgreSQL. The scripts assume port 5433; set `PGPORT` to change it.
+This is how the platform was developed and verified. It needs Node 22+, pnpm, and PostgreSQL. The scripts assume port 5432; set `PGPORT` to change it.
 
 ```bash
 pnpm install
 ```
 
 ```bash
-createdb -p 5433 thermis && createdb -p 5433 thermis_hydra
+createdb -p 5432 thermis && createdb -p 5432 thermis_hydra
 ```
 
 Generate local secrets into gitignored `.env` files:

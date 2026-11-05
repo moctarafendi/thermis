@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 ENV_FILE=.env.local-hydra
 if [[ ! -f $ENV_FILE ]]; then
   cat > $ENV_FILE <<EOT
-DSN=postgres://$(whoami)@localhost:5433/thermis_hydra?sslmode=disable
+DSN=postgres://$(whoami)@localhost:5432/thermis_hydra?sslmode=disable
 SECRETS_SYSTEM=$(openssl rand -hex 32)
 SECRETS_COOKIE=$(openssl rand -hex 32)
 OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE=$(openssl rand -hex 32)
