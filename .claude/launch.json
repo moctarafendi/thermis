@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "portal", "runtimeExecutable": "yarn", "runtimeArgs": ["workspace", "@thermis/portal", "dev"], "port": 3000 }
+  ]
+}
