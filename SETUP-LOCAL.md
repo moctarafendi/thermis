@@ -130,9 +130,27 @@ Nilai yang **harus sama** antar file:
 | Service token login app ↔ API | `apps/backend-api/.env` `INTERNAL_SERVICE_TOKEN` | `apps/backend-auth/.env` `INTERNAL_SERVICE_TOKEN` |
 | Kunci token hook Hydra ↔ API | `.env.local-hydra` `OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE` | `apps/backend-api/.env` `TOKEN_HOOK_KEY` |
 
-**Tidak ada kredensial Azure di env.** Tenant ID, client ID, dan client secret Azure AD/B2C diisi
-di portal (menu *Identity providers*) dan disimpan terenkripsi dengan `THERMIS_ENCRYPTION_KEYS`.
-Kehilangan kunci itu = semua secret provider harus diisi ulang.
+### Credential Azure (padanan `appsettings.json` Duende)
+
+Diisi di **`apps/backend-api/.env`**, lalu diterapkan dengan `yarn workspace @thermis/api seed`
+(langkah 5). Boleh dikosongkan bila provider diisi lewat portal.
+
+| Duende `appsettings.json` | `apps/backend-api/.env` |
+|---|---|
+| `Authentication:AAD:TenantId` | `AZURE_AD_TENANT_ID` |
+| `Authentication:AAD:ClientId` | `AZURE_AD_CLIENT_ID` |
+| `Authentication:AAD:ClientSecret` | `AZURE_AD_CLIENT_SECRET` |
+| `ADUrl:ForgotPasswordPolicy` | `AZURE_AD_PASSWORD_RESET_URL` |
+| `Authentication:ADB2C:TenantId` | `AZURE_B2C_TENANT_ID` |
+| `Authentication:ADB2C:ClientId` | `AZURE_B2C_CLIENT_ID` |
+| `Authentication:ADB2C:ClientSecret` | `AZURE_B2C_CLIENT_SECRET` |
+| *(baru)* nama tenant B2C (`xxx` dari `xxx.onmicrosoft.com`) | `AZURE_B2C_TENANT_NAME` |
+| *(baru)* user flow sign-in B2C, mis. `B2C_1_signin` | `AZURE_B2C_POLICY` |
+| `ADB2CUrl:ForgotPasswordPolicy` | `AZURE_B2C_PASSWORD_RESET_URL` |
+| Cek user via Graph (selalu aktif di Duende) | `AZURE_AD_USER_LOOKUP` / `AZURE_B2C_USER_LOOKUP` = `true` |
+
+Seed menyimpan client secret **terenkripsi** di DB dengan `THERMIS_ENCRYPTION_KEYS`. Kehilangan
+kunci itu = semua secret provider harus diisi ulang, jadi simpan kunci itu di password manager/vault.
 
 ## 5. Jalankan stack
 
@@ -146,7 +164,9 @@ Hydra (migrasi + serve; port 4444 publik, 4445 admin):
 ./scripts/hydra-local.sh
 ```
 
-Migrasi DB Thermis, generate Prisma client, seed admin + client portal:
+Isi credential Azure di `apps/backend-api/.env` (tabel di langkah 4) bila sudah ada. Lalu migrasi DB
+Thermis, generate Prisma client, dan seed. Seed membuat admin, client portal, serta provider
+`astra-ad` / `astra-b2c` dari `.env`:
 
 ```bash
 yarn workspace @thermis/api prisma migrate deploy && yarn workspace @thermis/api prisma generate && yarn workspace @thermis/api seed
@@ -165,6 +185,16 @@ yarn dev:auth
 ```bash
 yarn dev:portal
 ```
+
+Output seed yang diharapkan bila credential Azure diisi:
+
+```
+[seed] azure provider 'astra-ad' (ENTRA_ID) created from env
+[seed] azure provider 'astra-b2c' (AZURE_AD_B2C) created from env
+```
+
+Setiap kali nilai Azure di `.env` berubah (mis. client secret diperpanjang), jalankan lagi
+`yarn workspace @thermis/api seed`. Dev server tidak perlu di-restart.
 
 Cek kesehatan: `curl localhost:4000/health/ready` → `{"status":"ok","checks":{"database":true,"hydra":true}}`.
 Buka http://localhost:3000 → *Sign in with single sign-on* → `admin@thermis.local`, password =
@@ -258,8 +288,10 @@ menimpa perubahan di portal pada seed berikutnya.
 
 ### 2c. Portal Thermis
 
-1. **Identity providers → New → Microsoft Entra ID**: nama, slug `astra-ad`, tenant ID, client ID,
-   client secret → *Discover metadata* → *Test* → status **Active**.
+1. Provider `astra-ad` — **sudah ada** bila memakai Cara A (`.env` + seed); buka saja
+   *Identity providers → astra-ad* → *Test*. Tanpa `.env`: **Identity providers → New → Microsoft
+   Entra ID**: nama, slug `astra-ad`, tenant ID, client ID, client secret → *Discover metadata* →
+   *Test* → status **Active**.
    - *Check that the account exists before redirecting*: aktifkan jika langkah 2a-5 dilakukan.
    - *Password reset URL*: nilai `ADUrl:ForgotPasswordPolicy` dari Duende, atau
      `https://passwordreset.microsoftonline.com/`.
@@ -288,8 +320,9 @@ menimpa perubahan di portal pada seed berikutnya.
 3. Password reset: buat/ambil URL authorize user flow reset (nilai `ADB2CUrl:ForgotPasswordPolicy` di
    Duende) dengan `redirect_uri=http://localhost:3001/login/password-reset/return`, dan daftarkan
    redirect URI itu juga di app registration B2C. Thermis menambahkan `login_hint` sendiri.
-4. Portal: provider **Azure AD B2C** (tenant name, tenant ID, policy, client ID/secret, slug
-   `astra-b2c`, password reset URL), lalu **E-mail domains** untuk tiap domain AFFCO → `astra-b2c`,
+4. Provider `astra-b2c`: isi `AZURE_B2C_*` di `apps/backend-api/.env` lalu jalankan seed, atau
+   buat lewat portal (**Azure AD B2C**: tenant name, tenant ID, policy, client ID/secret, slug
+   `astra-b2c`, password reset URL). Lalu **E-mail domains** untuk tiap domain AFFCO → `astra-b2c`,
    group `AFFCO`, dan assign provider ke App A/B.
 
 ---

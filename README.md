@@ -84,7 +84,9 @@ Download Ory Hydra v26.2.0 for your platform from the [releases page](https://gi
 ./scripts/hydra-local.sh
 ```
 
-Prepare the database, seed it, and start the services. Each `dev` command runs in its own terminal.
+Optionally put the Azure credentials in `apps/backend-api/.env` (the equivalent of Duende's `appsettings.json` → `Authentication:AAD` / `ADB2C`): `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`, and `AZURE_B2C_TENANT_ID`, `AZURE_B2C_TENANT_NAME`, `AZURE_B2C_POLICY`, `AZURE_B2C_CLIENT_ID`, `AZURE_B2C_CLIENT_SECRET` (full list in `apps/backend-api/.env.example`). The seed turns them into the `astra-ad` / `astra-b2c` identity providers, with the secrets encrypted in the database. Leave them empty to configure providers in the portal instead.
+
+Prepare the database, seed it, and start the services. Each `dev` command runs in its own terminal. Re-run the seed whenever the Azure values change.
 
 ```bash
 yarn workspace @thermis/api prisma migrate deploy && yarn workspace @thermis/api prisma generate && yarn workspace @thermis/api seed
