@@ -1,0 +1,98 @@
+[
+  {
+    "email": "budi.santoso@maya.co.id",
+    "given_name": "Budi",
+    "family_name": "Santoso",
+    "department": "Engineering",
+    "title": "Engineering Manager",
+    "password": "budi123"
+  },
+  {
+    "email": "siti.rahma@maya.co.id",
+    "given_name": "Siti",
+    "family_name": "Rahma",
+    "department": "Finance",
+    "title": "Finance Analyst",
+    "password": "siti123"
+  },
+  {
+    "email": "agus.wijaya@maya.co.id",
+    "given_name": "Agus",
+    "family_name": "Wijaya",
+    "department": "IT",
+    "title": "DevOps Engineer",
+    "password": "agus123"
+  },
+  {
+    "email": "dewi.lestari@maya.co.id",
+    "given_name": "Dewi",
+    "family_name": "Lestari",
+    "department": "Human Resources",
+    "title": "HR Business Partner",
+    "password": "dewi123"
+  },
+  {
+    "email": "rizky.pratama@maya.co.id",
+    "given_name": "Rizky",
+    "family_name": "Pratama",
+    "department": "Sales",
+    "title": "Account Executive",
+    "password": "rizky123"
+  },
+  {
+    "email": "maya.putri@maya.co.id",
+    "given_name": "Maya",
+    "family_name": "Putri",
+    "department": "Executive",
+    "title": "Director",
+    "password": "maya123"
+  },
+  {
+    "email": "john.doe@gmail.com",
+    "given_name": "John",
+    "family_name": "Doe",
+    "department": "Customer",
+    "title": "Dealer Partner",
+    "password": "john123"
+  },
+  {
+    "email": "jane.smith@gmail.com",
+    "given_name": "Jane",
+    "family_name": "Smith",
+    "department": "Customer",
+    "title": "Fleet Customer",
+    "password": "jane123"
+  },
+  {
+    "email": "andi.kurniawan@gmail.com",
+    "given_name": "Andi",
+    "family_name": "Kurniawan",
+    "department": "Customer",
+    "title": "Vendor",
+    "password": "andi123"
+  },
+  {
+    "email": "linda.hartono@gmail.com",
+    "given_name": "Linda",
+    "family_name": "Hartono",
+    "department": "Customer",
+    "title": "Dealer Partner",
+    "password": "linda123"
+  },
+  {
+    "email": "michael.tan@gmail.com",
+    "given_name": "Michael",
+    "family_name": "Tan",
+    "department": "Customer",
+    "title": "Fleet Customer",
+    "password": "michael123"
+  },
+  {
+    "email": "nina.sari@gmail.com",
+    "given_name": "Nina",
+    "family_name": "Sari",
+    "department": "Customer",
+    "title": "Vendor",
+    "password": "nina123"
+  }
+]

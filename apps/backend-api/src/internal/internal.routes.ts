@@ -3,6 +3,7 @@ import { Router, type RequestHandler } from "express";
 import { z } from "zod";
 import { PROFILE_CLAIMS, emailDomainOf, normaliseEmail } from "@thermis/shared";
 import type { AppContext } from "../context.js";
+import type { Prisma } from "../lib/prisma.js";
 import { parse } from "../http/middleware.js";
 import { AppError } from "../lib/errors.js";
 import { dummyPasswordHash, verifyPassword } from "../security/password.js";
@@ -184,22 +185,33 @@ export function internalRouter(ctx: AppContext): Router {
         upstreamSubject: z.string().min(1).max(300),
         email: z.string().max(320).nullable().optional(),
         displayName: z.string().max(300).nullable().optional(),
+        profile: z.record(z.string(), z.unknown()).optional(),
       }),
       req.body,
     );
+    const profileClaims = body.profile ? (JSON.parse(JSON.stringify(body.profile)) as Prisma.InputJsonValue) : undefined;
     const identity = await ctx.db.federatedIdentity.upsert({
       where: { providerId_upstreamSubject: { providerId: body.providerId, upstreamSubject: body.upstreamSubject } },
-      create: { providerId: body.providerId, upstreamSubject: body.upstreamSubject, email: body.email ?? null, displayName: body.displayName ?? null, lastLoginAt: new Date() },
-      update: { email: body.email ?? null, displayName: body.displayName ?? null, lastLoginAt: new Date() },
+      create: { providerId: body.providerId, upstreamSubject: body.upstreamSubject, email: body.email ?? null, displayName: body.displayName ?? null, profileClaims, lastLoginAt: new Date() },
+      update: { email: body.email ?? null, displayName: body.displayName ?? null, profileClaims, lastLoginAt: new Date() },
     });
     res.json({ subject: identity.id });
   });
 
   r.get("/v1/identities/:subject", svc, async (req, res) => {
     const subject = parse(z.string().uuid(), req.params.subject);
-    const identity = await ctx.db.federatedIdentity.findUnique({ where: { id: subject }, select: { providerId: true } });
-    if (!identity) throw AppError.notFound("Identity");
-    res.json(identity);
+    const identity = await ctx.db.federatedIdentity.findUnique({ where: { id: subject }, include: { provider: { select: { type: true } } } });
+    if (identity) {
+      const stored = (identity.profileClaims ?? null) as Record<string, unknown> | null;
+      // Older rows (before profileClaims existed) fall back to what was always stored.
+      const profile = stored ?? { ...(identity.email ? { email: identity.email, email_verified: false, preferred_username: identity.email } : {}), ...(identity.displayName ? { name: identity.displayName } : {}) };
+      return res.json({ providerId: identity.providerId, providerType: identity.provider.type, profile });
+    }
+    // Local accounts use their own id as the Hydra subject.
+    const account = await ctx.db.localAccount.findUnique({ where: { id: subject } });
+    const local = account ? await ctx.db.identityProvider.findFirst({ where: { type: "LOCAL", status: "ACTIVE" } }) : null;
+    if (!account || !local) throw AppError.notFound("Identity");
+    res.json({ providerId: local.id, providerType: "LOCAL", profile: { email: account.email, email_verified: true, name: account.displayName, preferred_username: account.email } });
   });
 
   r.post("/v1/local/verify", svc, async (req, res) => {

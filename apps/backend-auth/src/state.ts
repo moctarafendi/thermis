@@ -14,6 +14,10 @@ export interface FederationTx {
   state: string;
   nonce: string;
   verifier: string | null;
+  /** E-mail typed on the e-mail-first page: the upstream account must match it. */
+  expectedEmail?: string | null;
+  /** True when this attempt already asked the provider to re-authenticate (prompt=login). */
+  forced?: boolean;
 }
 
 const TX_TTL_SECONDS = 600;

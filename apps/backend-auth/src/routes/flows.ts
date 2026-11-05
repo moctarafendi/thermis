@@ -222,11 +222,14 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
       // Hydra already has an authenticated session for this browser. It may only be reused if
       // the provider that established it is allowed for this application.
       const allowed = new Set(ctx.providers.map((p) => p.id));
-      const identityProvider = await api.identityProvider(lr.subject);
+      const known = await api.identity(lr.subject);
+      const identityProvider = known?.providerId ?? null;
       if (identityProvider && !allowed.has(identityProvider)) {
         return deny(res, challenge, clientId, "provider_not_allowed", "Your current session was established with a sign-in method that this application does not accept. Sign out and sign in again.", ctx.application);
       }
-      const { redirect_to } = await hydra.acceptOAuth2LoginRequest({ loginChallenge: challenge, acceptOAuth2LoginRequest: { subject: lr.subject } });
+      // Carry the profile over so this application's id_token gets the same claims as the first one.
+      const context: LoginSessionContext | undefined = known ? { providerId: known.providerId, providerType: known.providerType, profile: known.profile as Profile } : undefined;
+      const { redirect_to } = await hydra.acceptOAuth2LoginRequest({ loginChallenge: challenge, acceptOAuth2LoginRequest: { subject: lr.subject, ...(context ? { context } : {}) } });
       api.event("LOGIN_SUCCESS", { clientId, subject: lr.subject, reason: "sso_session" });
       return res.redirect(303, redirect_to);
     }
@@ -340,7 +343,11 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     const state = randomBytes(24).toString("base64url");
     const nonce = oidc.randomNonce();
     const verifier = provider.oidc!.usePkce ? oidc.randomPKCECodeVerifier() : null;
-    await txStore.save(res, { challenge, provider: slug, state, nonce, verifier });
+    // The address typed on the e-mail-first page wins over the client's login_hint. Only the typed
+    // address is enforced: the upstream account must belong to the person who typed it.
+    const typedEmail = normaliseEmail(req.query.login_hint) ?? null;
+    const forced = req.query.force === "1";
+    await txStore.save(res, { challenge, provider: slug, state, nonce, verifier, expectedEmail: typedEmail, forced });
 
     const params: Record<string, string> = {
       redirect_uri: callbackUrl(slug),
@@ -355,11 +362,10 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     }
     // Propagate re-authentication requirements from the original authorization request.
     const original = new URL(lr.request_url).searchParams;
-    if (original.get("prompt")?.split(" ").includes("login")) params.prompt = "login";
+    if (forced || original.get("prompt")?.split(" ").includes("login")) params.prompt = "login";
     const maxAge = original.get("max_age");
     if (maxAge && /^\d{1,9}$/.test(maxAge)) params.max_age = maxAge;
-    // The address typed on the e-mail-first page wins over the client's login_hint.
-    const hint = normaliseEmail(req.query.login_hint) ?? lr.oidc_context?.login_hint;
+    const hint = typedEmail ?? lr.oidc_context?.login_hint;
     if (hint && hint.length < 320) params.login_hint = hint;
     return res.redirect(303, oidc.buildAuthorizationUrl(config, params).href);
   });
@@ -424,11 +430,21 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
       return deny(res, tx.challenge, clientId, "provider_not_allowed", "This sign-in method is not allowed for this application.", gate.ctx.application);
     }
     const profile = mapProfile(provider, claims as Record<string, unknown>);
+    // The provider may answer with a different account than the one typed (for example it reused a
+    // browser session left over from someone else). Ask it to re-authenticate once, then give up.
+    if (tx.expectedEmail && profile.email && profile.email !== tx.expectedEmail) {
+      api.event("LOGIN_REJECTED", { clientId, providerId: provider.id, reason: tx.forced ? "account_mismatch" : "account_mismatch_retry" });
+      if (!tx.forced) {
+        return res.redirect(303, `${federateHref(tx.challenge, slug)}&login_hint=${encodeURIComponent(tx.expectedEmail)}&force=1`);
+      }
+      return deny(res, tx.challenge, clientId, "account_mismatch", `You entered ${tx.expectedEmail} but signed in as a different account. Start again and sign in with the address you entered.`, gate.ctx.application);
+    }
     const { subject } = await api.resolveIdentity({
       providerId: provider.id,
       upstreamSubject: upstreamSubject(provider, claims),
       email: profile.email ?? null,
       displayName: profile.name ?? null,
+      profile: profile as Record<string, unknown>,
     });
     const amr = Array.isArray(claims.amr) ? claims.amr.filter((x): x is string => typeof x === "string").slice(0, 10) : [];
     // Federated sign-ins establish a Hydra SSO session (REMEMBER_LOGIN_SECONDS) so other

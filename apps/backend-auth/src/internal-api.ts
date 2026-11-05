@@ -75,7 +75,7 @@ export class InternalApi {
   provider(slug: string) {
     return this.call<ProviderRuntime>(`/v1/providers/by-slug/${encodeURIComponent(slug)}`);
   }
-  resolveIdentity(body: { providerId: string; upstreamSubject: string; email: string | null; displayName: string | null }) {
+  resolveIdentity(body: { providerId: string; upstreamSubject: string; email: string | null; displayName: string | null; profile?: Record<string, unknown> }) {
     return this.call<{ subject: string }>(`/v1/identities/resolve`, { method: "POST", body: JSON.stringify(body) });
   }
   verifyLocal(email: string, password: string) {
@@ -84,13 +84,20 @@ export class InternalApi {
       body: JSON.stringify({ email, password }),
     });
   }
-  /** Which provider established the identity behind a Hydra subject (null if unknown). */
-  async identityProvider(subject: string): Promise<string | null> {
+  /**
+   * The provider and the last known profile behind a Hydra subject (null if unknown). Used when the
+   * Hydra SSO session signs a user in to another application: the claims must still be issued.
+   */
+  async identity(subject: string): Promise<{ providerId: string; providerType: string; profile: Record<string, unknown> } | null> {
     try {
-      return (await this.call<{ providerId: string }>(`/v1/identities/${encodeURIComponent(subject)}`)).providerId;
+      return await this.call<{ providerId: string; providerType: string; profile: Record<string, unknown> }>(`/v1/identities/${encodeURIComponent(subject)}`);
     } catch {
       return null;
     }
+  }
+  /** Which provider established the identity behind a Hydra subject (null if unknown). */
+  async identityProvider(subject: string): Promise<string | null> {
+    return (await this.identity(subject))?.providerId ?? null;
   }
   consentContext(clientId: string) {
     return this.call<ConsentContext>(`/v1/consent-context?client_id=${encodeURIComponent(clientId)}`);
