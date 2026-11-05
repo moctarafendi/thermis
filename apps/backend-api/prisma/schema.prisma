@@ -476,6 +476,9 @@ model FederatedIdentity {
   upstreamSubject String
   email           String?
   displayName     String?
+  // Last profile claims received from the provider (name, groups, roles, ...). Reused when the
+  // Hydra SSO session signs the user in to another application without a new provider round trip.
+  profileClaims   Json?
   lastLoginAt     DateTime?
   createdAt       DateTime         @default(now())
 
