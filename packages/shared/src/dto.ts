@@ -154,6 +154,8 @@ export interface IdentityProviderDetail extends IdentityProviderSummary {
   loginButtonLabel: string;
   displayOrder: number;
   trustEmail: boolean;
+  userLookupEnabled: boolean;
+  passwordResetUrl: string;
   callbackUrl: string;
   /** Present for every type except LOCAL. Never includes the client secret. */
   oidc: {
@@ -269,4 +271,17 @@ export interface DashboardDto {
   providerHealth: { id: string; name: string; type: IdentityProviderType; status: HealthStatus; lastHealthCheckAt: string | null }[];
   recentActivity: AuditLogDto[];
   hydra: { reachable: boolean; version: string | null; issuer: string | null };
+}
+
+export interface EmailDomainDto {
+  id: string;
+  domain: string;
+  providerId: string;
+  providerName: string;
+  providerType: IdentityProviderType;
+  providerStatus: ProviderStatus;
+  groupLabel: string;
+  isActive: boolean;
+  description: string;
+  updatedAt: string;
 }

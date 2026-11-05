@@ -1,0 +1,318 @@
+# Setup lokal & uji SSO Thermis (pengganti Duende)
+
+Panduan ini membawa kamu dari nol sampai **user kantor `xxx@ai.astra.co.id` login ke App A lewat
+Thermis**, lalu masuk ke App B tanpa login ulang (SSO). Client app ada di repo
+`Aybis/dummy-dashboard` (`ory-app-a`, `ory-app-b`).
+
+Semua langkah di bawah sudah dijalankan end-to-end di Postgres 16 + Hydra v26.2.0 dengan mock IdP
+sebagai pengganti Azure (lihat [Skenario 1](#skenario-1--tanpa-azure-mock-idp-5-menit)).
+
+---
+
+## 1. Flow: dari diagram Duende ke Thermis
+
+![Arsitektur Thermis SSO: Azure Entra ID / B2C ↔ Thermis ↔ client app](docs/images/thermis-architecture.png)
+
+*Versi tema gelap: [`docs/images/thermis-architecture-dark.png`](docs/images/thermis-architecture-dark.png).*
+
+| Diagram Duende | Di Thermis |
+|---|---|
+| Client App (2) → *Get Token* | App A/B → `GET http://localhost:4444/oauth2/auth` (Ory Hydra) |
+| *Is Register?* → **No** → Skoruba (5) | Hydra menolak client yang tidak dikenal. Pendaftaran client = **portal Thermis** (`:3000`, menu *Applications*) |
+| *Is Register?* → **Yes** → Astra Login (Duende) (6) | **Login app Thermis** (`:3001`) — halaman *e-mail first* |
+| DB Duende | Postgres `thermis` (konfigurasi, domain, audit) + `thermis_hydra` (client, token, sesi) |
+| AI HO/SO → Azure AD (7) | Domain e-mail (mis. `ai.astra.co.id`, grup `AIHO-SO`) dipetakan ke provider **Microsoft Entra ID** |
+| AFFCO → Azure ADB2C (4) | Domain afiliasi (grup `AFFCO`) dipetakan ke provider **Azure AD B2C** |
+| CMS (AFFCO User Management) (3) | Tidak berubah. CMS tetap membuat user B2C lewat API; Thermis hanya membaca |
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User (budi@ai.astra.co.id)
+    participant A as App A (SPA :5174)
+    participant H as Ory Hydra (:4444)
+    participant L as Thermis login (:3001)
+    participant API as Thermis API (:4001 internal)
+    participant MS as Azure AD / B2C
+    participant G as Microsoft Graph
+    U->>A: klik "Login dengan Thermis"
+    A->>H: /oauth2/auth?client_id&redirect_uri&code_challenge (PKCE)
+    H->>L: /login?login_challenge=...
+    L->>U: form e-mail (Continue / Forgot password?)
+    U->>L: budi@ai.astra.co.id
+    L->>API: POST /internal/v1/home-realm
+    API->>G: (opsional) user ada? GET /users?$filter=mail eq '...'
+    API-->>L: domain → provider Entra ID, lookup=found
+    L->>MS: authorize (login_hint=budi@ai.astra.co.id)
+    U->>MS: password + MFA (Microsoft yang memeriksa password)
+    MS->>L: /federation/callback/{slug}?code
+    L->>MS: tukar code, validasi ID token
+    L->>H: accept login (subject Thermis) + consent
+    H->>A: /callback?code
+    A->>H: POST /oauth2/token (code + code_verifier, tanpa secret)
+    H-->>A: id_token + access_token
+    A->>H: GET /userinfo
+```
+
+Dua hal yang berbeda dari bayangan awal:
+
+1. **Password kantor tidak pernah diperiksa Thermis.** Thermis hanya menentukan *ke mana* user
+   dikirim (berdasarkan domain e-mail), lalu memvalidasi token dari Microsoft. Form password di
+   Thermis hanya untuk akun lokal (mis. `admin@thermis.local`).
+2. **App A/B tidak memakai client secret.** Keduanya SPA (kode jalan di browser), jadi didaftarkan
+   sebagai *public client* + PKCE. Secret di browser bukan rahasia. Jika aplikasi butuh
+   `client_id + client_secret`, aplikasinya harus punya backend dan didaftarkan bertipe **WEB**.
+
+### Port logika `Login.OnPost` Duende
+
+| Duende | Thermis | Lokasi |
+|---|---|---|
+| `IsValidEmail(Input.Username)` → "Invalid email" | `normaliseEmail` → "Enter a valid e-mail address." | `packages/shared/src/identity-providers.ts` |
+| `RegisteredDomains` tidak ada / `IsActive == false` → "Invalid email domain" | Tabel `EmailDomain` (`unknown_domain` / `inactive_domain`) | menu **E-mail domains** |
+| `Group == "AIHO-SO"` → Azure AD, selain itu → B2C | Tiap domain menunjuk langsung ke provider; `groupLabel` disimpan sebagai label | `EmailDomain.providerId` |
+| Graph `users?$filter=mail eq '…'` (AAD) | Graph `mail eq … or userPrincipalName eq …` | `apps/api/.../directory-lookup.ts` |
+| Graph `identities/any(…issuerAssignedId…)` (B2C) | Sama, issuer = `{tenant}.onmicrosoft.com` | sama |
+| Tombol `login` → `ExternalLogin/Challenge` + `loginHint` | Redirect ke provider dengan `login_hint` | `apps/auth/src/routes/flows.ts` |
+| Tombol `forgotpassword` → redirect ke policy reset, cookie `ReturnUrlResetPassword` | Redirect ke *Password reset URL* provider, cookie `thermis_pwreset` berisi login challenge; kembali lewat `/login/password-reset/return` | sama |
+| *(tidak ada)* | B2C `AADB2C90118` (user klik "Forgot password?" di halaman B2C) → langsung ke reset | sama |
+
+Kredensial Graph tidak lagi di `appsettings.json`: Thermis memakai client ID/secret provider yang
+sama (terenkripsi AES-GCM di DB).
+
+---
+
+## 2. Prasyarat
+
+- Node 22+, pnpm 10 (`npm i -g pnpm`), Python 3 (untuk skrip E2E), PostgreSQL 14+.
+- Ory Hydra **v26.2.0** dari [releases](https://github.com/ory/hydra/releases/tag/v26.2.0), ekstrak
+  binary-nya ke `.tools/hydra` di root repo ini (cek dengan `checksums.txt`).
+- Windows: jalankan skrip `.sh` dari **Git Bash** atau **WSL**, atau pakai Docker Compose
+  (`infra/docker`). Binary Hydra Windows bernama `hydra.exe`; sesuaikan `scripts/hydra-local.sh`.
+
+## 3. Database
+
+Thermis memakai **dua** database: satu untuk Thermis, satu untuk Hydra.
+
+```bash
+createdb -p 5433 thermis && createdb -p 5433 thermis_hydra
+```
+
+Postgres kamu di port default 5432? Pakai `-p 5432`, dan set `PGPORT=5432` di langkah berikutnya.
+Kalau Postgres butuh user/password, tambahkan `-U postgres` dan sesuaikan `DATABASE_URL` / `DSN`
+menjadi `postgresql://postgres:PASSWORD@localhost:5432/...`.
+
+## 4. Environment variable per project
+
+Cara tercepat — generate semua file dengan secret acak yang sudah saling cocok:
+
+```bash
+PGPORT=5433 ./scripts/setup-local.sh
+```
+
+Atau salin template dan isi manual:
+
+| Project | Template → file | Wajib diisi |
+|---|---|---|
+| **Hydra** | `infra/hydra/hydra.env.example` → `.env.local-hydra` | `DSN`, `SECRETS_SYSTEM`, `SECRETS_COOKIE`, `OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE` |
+| **API** (`apps/api`) | `apps/api/.env.example` → `apps/api/.env` | `DATABASE_URL`, `THERMIS_ENCRYPTION_KEYS`, `INTERNAL_SERVICE_TOKEN`, `TOKEN_HOOK_KEY`, `ADMIN_PORTAL_CLIENT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD` |
+| **Login app** (`apps/auth`) | `apps/auth/.env.example` → `apps/auth/.env` | `PUBLIC_URL`, `INTERNAL_SERVICE_TOKEN`, `COOKIE_SECRET` |
+| **Portal** (`apps/portal`) | `apps/portal/.env.example` → `apps/portal/.env.local` | `THERMIS_API_URL` |
+| **Mock IdP** (opsional) | — → `.env.local-mock-idp` | `MOCK_IDP_CLIENT_SECRET` |
+| **App A** (dummy-dashboard) | `ory-app-a/.env.example` → `.env.local` | `VITE_OIDC_CLIENT_ID` (dari portal) |
+| **App B** (dummy-dashboard) | `ory-app-b/.env.example` → `.env.local` | `VITE_OIDC_CLIENT_ID` (dari portal) |
+
+Nilai yang **harus sama** antar file:
+
+| Nilai | File 1 | File 2 |
+|---|---|---|
+| Service token login app ↔ API | `apps/api/.env` `INTERNAL_SERVICE_TOKEN` | `apps/auth/.env` `INTERNAL_SERVICE_TOKEN` |
+| Kunci token hook Hydra ↔ API | `.env.local-hydra` `OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE` | `apps/api/.env` `TOKEN_HOOK_KEY` |
+
+**Tidak ada kredensial Azure di env.** Tenant ID, client ID, dan client secret Azure AD/B2C diisi
+di portal (menu *Identity providers*) dan disimpan terenkripsi dengan `THERMIS_ENCRYPTION_KEYS`.
+Kehilangan kunci itu = semua secret provider harus diisi ulang.
+
+## 5. Jalankan stack
+
+```bash
+pnpm install
+```
+
+Hydra (migrasi + serve; port 4444 publik, 4445 admin):
+
+```bash
+./scripts/hydra-local.sh
+```
+
+Migrasi DB Thermis, generate Prisma client, seed admin + client portal:
+
+```bash
+pnpm --filter @thermis/api exec prisma migrate deploy && pnpm --filter @thermis/api exec prisma generate && pnpm --filter @thermis/api seed
+```
+
+Masing-masing di terminal sendiri:
+
+```bash
+pnpm dev:api
+```
+
+```bash
+pnpm dev:auth
+```
+
+```bash
+pnpm dev:portal
+```
+
+Cek kesehatan: `curl localhost:4000/health/ready` → `{"status":"ok","checks":{"database":true,"hydra":true}}`.
+Buka http://localhost:3000 → *Sign in with single sign-on* → `admin@thermis.local`, password =
+`BOOTSTRAP_ADMIN_PASSWORD` di `apps/api/.env`.
+
+| Port | Service |
+|---|---|
+| 3000 | Portal admin |
+| 3001 | Login & consent (halaman login user) |
+| 4000 / 4001 | Management API / internal API (127.0.0.1) |
+| 4444 / 4445 | Hydra publik / admin (127.0.0.1) |
+| 5556 | Mock IdP (opsional) |
+| 5174 / 5175 | App A / App B |
+
+---
+
+## Skenario 1 — tanpa Azure (mock IdP, 5 menit)
+
+Untuk memastikan seluruh rantai berjalan sebelum menyentuh Azure.
+
+```bash
+echo "MOCK_IDP_CLIENT_SECRET=$(openssl rand -hex 24)" > .env.local-mock-idp
+```
+
+```bash
+(set -a; . ./.env.local-mock-idp; set +a; node tools/mock-idp/server.mjs)
+```
+
+Skrip berikut mendaftarkan provider mock (`slug mock-corp`), domain `mock-corp.test` (grup
+AIHO-SO) dan `retired.test` (nonaktif), serta **Test App A / Test App B** sebagai SPA, lalu menguji
+setiap cabang login. Di akhir ia mencetak `client_id` kedua app:
+
+```bash
+python3 -I scripts/e2e/home_realm.py
+```
+
+Isi `client_id` itu ke `ory-app-a/.env.local` dan `ory-app-b/.env.local`, jalankan kedua app
+(`npm install && npm run dev`), lalu login dengan e-mail `alice@mock-corp.test` (mock menerima
+username apa saja, mis. `alice`).
+
+## Skenario 2 — Azure AD (user `@ai.astra.co.id`)
+
+### 2a. Azure portal (Entra ID tenant kantor)
+
+1. *App registrations → New registration* — nama mis. `Thermis Local`, *Single tenant*.
+2. *Redirect URI* platform **Web**: `http://localhost:3001/federation/callback/astra-ad`
+   (`astra-ad` = slug provider yang akan dibuat di portal; portal menampilkan URL persisnya).
+3. *Certificates & secrets* → *New client secret*. Catat **Value**, Application (client) ID, Directory (tenant) ID.
+4. *Token configuration* → *Add optional claim* → ID token → `email` (agar claim e-mail selalu ada).
+5. Opsional, untuk cek "user ada?" seperti Duende: *API permissions* → Microsoft Graph →
+   **Application permissions** → `User.Read.All` → **Grant admin consent** (perlu admin tenant).
+
+> Boleh memakai app registration yang sama dengan `Authentication:AAD` di Duende, cukup tambahkan
+> redirect URI Thermis di atas.
+
+### 2b. Portal Thermis
+
+1. **Identity providers → New → Microsoft Entra ID**: nama, slug `astra-ad`, tenant ID, client ID,
+   client secret → *Discover metadata* → *Test* → status **Active**.
+   - *Check that the account exists before redirecting*: aktifkan jika langkah 2a-5 dilakukan.
+   - *Password reset URL*: nilai `ADUrl:ForgotPasswordPolicy` dari Duende, atau
+     `https://passwordreset.microsoftonline.com/`.
+2. **E-mail domains → Add domain**: `ai.astra.co.id` → provider `astra-ad`, group `AIHO-SO`.
+   Tambahkan domain HO/SO lain dengan cara yang sama (satu baris per domain; subdomain tidak ikut).
+3. **Applications → New → Single-page application** untuk App A (dan ulangi untuk App B):
+
+| Field | App A | App B |
+|---|---|---|
+| Redirect URI | `http://localhost:5174/callback` | `http://localhost:5175/callback` |
+| Post-logout redirect URI | `http://localhost:5174/` | `http://localhost:5175/` |
+| Allowed CORS origin | `http://localhost:5174` | `http://localhost:5175` |
+| Grant type | `authorization_code` | sama |
+| Token endpoint auth | `none` (public client) | sama |
+| Scopes | `openid profile email` | sama |
+| Require PKCE | ya | ya |
+| Identity providers | `astra-ad` (+ B2C jika perlu) | sama |
+
+   Salin **client_id** ke `VITE_OIDC_CLIENT_ID` di `.env.local` masing-masing app, lalu restart `npm run dev`.
+
+## Skenario 3 — Azure AD B2C (AFFCO)
+
+1. Di tenant B2C: app registration (redirect URI `http://localhost:3001/federation/callback/astra-b2c`,
+   client secret), dan user flow sign-in yang dipakai Duende (mis. `B2C_1_signin`).
+2. Opsional cek user: Microsoft Graph **Application** `User.Read.All` + admin consent di tenant B2C.
+3. Password reset: buat/ambil URL authorize user flow reset (nilai `ADB2CUrl:ForgotPasswordPolicy` di
+   Duende) dengan `redirect_uri=http://localhost:3001/login/password-reset/return`, dan daftarkan
+   redirect URI itu juga di app registration B2C. Thermis menambahkan `login_hint` sendiri.
+4. Portal: provider **Azure AD B2C** (tenant name, tenant ID, policy, client ID/secret, slug
+   `astra-b2c`, password reset URL), lalu **E-mail domains** untuk tiap domain AFFCO → `astra-b2c`,
+   group `AFFCO`, dan assign provider ke App A/B.
+
+---
+
+## 6. Checklist uji
+
+| # | Langkah | Hasil yang diharapkan |
+|---|---|---|
+| 1 | App A → *Login dengan Thermis* | Halaman Thermis "Sign in — Use your company e-mail address" |
+| 2 | E-mail `budi` | "Enter a valid e-mail address." |
+| 3 | E-mail domain tidak terdaftar | "Invalid e-mail domain…" (atau langkah password jika app mengizinkan akun lokal) |
+| 4 | E-mail domain nonaktif | "Invalid e-mail domain…" (selalu, walau akun lokal diizinkan) |
+| 5 | E-mail yang tidak ada di directory (cek user aktif) | "We could not sign you in with this e-mail address…" |
+| 6 | `budi@ai.astra.co.id` → Enter | Halaman Microsoft, e-mail sudah terisi (`login_hint`) |
+| 7 | Login di Microsoft | Kembali ke App A: email, nama, `sub`, "ID token terverifikasi ✓", `/userinfo` |
+| 8 | *Buka App B* → *Login dengan Thermis* | Langsung masuk tanpa form (SSO), `sub` sama dengan App A |
+| 9 | *Forgot password?* | Diarahkan ke halaman reset provider; setelah selesai kembali ke login yang sama |
+| 10 | App B → *Logout (SSO)* → *Sign out* | Kembali ke App B, belum login; login berikutnya meminta e-mail lagi |
+| 11 | Nonaktifkan App A di portal → login | "Access denied — disabled" |
+
+Portal → *Audit logs* / *Dashboard* mencatat `LOGIN_SUCCESS`, `LOGIN_FAILURE` (dengan alasan seperti
+`unknown_email_domain`, `user_not_found`, `password_reset_started`).
+
+## 7. Troubleshooting
+
+| Gejala | Penyebab & solusi |
+|---|---|
+| App: "Request to http://localhost:4444/... failed" | CORS. Origin app harus ada di `serve.public.cors.allowed_origins` (`infra/hydra/hydra.yml`) **dan** *Allowed CORS origins* aplikasi di portal. Restart Hydra setelah mengubah YAML. |
+| App: `invalid_client` saat tukar token | Aplikasi tidak didaftarkan sebagai SPA / auth method bukan `none`. |
+| Hydra error `redirect_uri ... does not match` | Redirect URI di portal harus persis `http://localhost:5174/callback` (tanpa slash di akhir). |
+| Login page: "This application is not registered" | `client_id` di `.env.local` salah, atau aplikasi dibuat di Hydra lain. |
+| Login page: "No sign-in method is configured" | Belum ada provider *Active* yang di-assign ke aplikasi. |
+| Microsoft: `AADSTS50011` (reply URL) | Redirect URI di app registration Azure ≠ callback yang ditampilkan portal (`/federation/callback/{slug}`). |
+| Cek user selalu lolos meskipun user tidak ada | Graph mengembalikan 403 (izin `User.Read.All` belum di-consent) → Thermis *fail-open*. Cek log API: `directory lookup: Microsoft Graph refused the user query`. |
+| Halaman login lama (tombol per provider), bukan e-mail first | Belum ada domain **aktif** yang dipetakan ke provider yang di-assign ke aplikasi. |
+
+---
+
+## 8. Keputusan desain & catatan kritis
+
+- **Pemeriksaan user via Graph membuka user enumeration** (siapa pun bisa menebak e-mail mana yang
+  terdaftar). Duende punya risiko yang sama. Di Thermis fitur ini **opt-in per provider**, endpoint
+  `/login/identify` dibatasi 30 percobaan / 5 menit per IP, dan pesan errornya generik.
+- **Fail-open** bila Graph tidak bisa dihubungi: Microsoft tetap memeriksa password, jadi cek ini
+  murni kenyamanan, bukan kontrol keamanan. Ketersediaan login tidak bergantung pada Graph.
+- **Cacat di kode Duende yang tidak dibawa:**
+  - Cabang Azure AD tidak pernah mendeteksi user yang tidak ada: `GET /users?$filter=…` mengembalikan
+    HTTP 200 dengan `{"value":[]}`, sehingga `GetStringAsync` tidak melempar exception.
+  - E-mail dimasukkan mentah ke `$filter` (OData injection, mis. `x' or …`). Thermis meng-escape
+    tanda kutip dan menolak e-mail yang tidak valid sebelum query.
+  - `.Result` pada HTTP call (blocking) dan token Graph diminta ulang di setiap login; Thermis
+    meng-cache token per kredensial sampai kedaluwarsa.
+  - Cookie `ReturnUrlResetPassword` tanpa `HttpOnly`/`Secure`; Thermis memakai cookie HttpOnly,
+    SameSite=Lax, 30 menit, `__Host-` di HTTPS.
+- **CORS Hydra sebelumnya mati** (`cors.enabled: false`). Teruji di Hydra v26: tanpa itu Hydra tidak
+  mengirim header CORS sama sekali, sehingga SPA mana pun gagal di discovery/token. Sekarang aktif
+  dengan allow-list eksplisit (bukan `*`). Konsekuensinya, origin SPA dicatat di dua tempat (YAML
+  Hydra + portal); allow-list global hanya bisa diubah dengan restart Hydra.
+- **Logout**: *Logout (SSO)* mengakhiri sesi Thermis, tetapi token yang sudah dipegang app lain tetap
+  berlaku sampai kedaluwarsa (1 jam). Langkah berikutnya bila diperlukan: front/back-channel logout
+  di Hydra + handler di aplikasi.
+- **Cutover dari Duende**: `sub` yang diterbitkan Thermis berbeda dari `sub` Duende. Aplikasi yang
+  menyimpan relasi user berdasarkan `sub` lama perlu memetakan ulang (mis. lewat e-mail atau
+  `oid` Azure).

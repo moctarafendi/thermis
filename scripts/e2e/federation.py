@@ -53,6 +53,9 @@ ok(f"draft test detects a wrong secret: {creds['detail']}")
 
 existing = [p for p in call("GET", "/identity-providers")[1] if p["slug"] == "mock-corp"]
 for p in existing:
+    for d in call("GET", "/email-domains")[1]:
+        if d["providerId"] == p["id"]:
+            call("DELETE", f"/email-domains/{d['id']}")
     for a in call("GET", f"/identity-providers/{p['id']}")[1]["applications"]:
         call("DELETE", f"/applications/{a['id']}")
     call("DELETE", f"/identity-providers/{p['id']}")

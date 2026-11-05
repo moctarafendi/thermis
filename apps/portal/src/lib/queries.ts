@@ -9,6 +9,7 @@ import type {
   ConfigHistoryDto,
   CurrentAdmin,
   DashboardDto,
+  EmailDomainDto,
   IdentityProviderDetail,
   IdentityProviderSummary,
   IssuedCredentials,
@@ -30,6 +31,7 @@ export const qk = {
   endpoints: ["endpoints"] as const,
   providers: ["identity-providers"] as const,
   provider: (id: string) => ["identity-provider", id] as const,
+  emailDomains: ["email-domains"] as const,
   scopes: ["scopes"] as const,
   resources: ["api-resources"] as const,
   policies: ["token-policies"] as const,
@@ -64,6 +66,8 @@ export const useEndpoints = () => useQuery({ queryKey: qk.endpoints, queryFn: ()
 
 export const useProviders = () => useQuery({ queryKey: qk.providers, queryFn: () => api<IdentityProviderSummary[]>("/identity-providers") });
 export const useProvider = (id: string) => useQuery({ queryKey: qk.provider(id), queryFn: () => api<IdentityProviderDetail>(`/identity-providers/${id}`) });
+
+export const useEmailDomains = () => useQuery({ queryKey: qk.emailDomains, queryFn: () => api<EmailDomainDto[]>("/email-domains") });
 
 export const useScopes = () => useQuery({ queryKey: qk.scopes, queryFn: () => api<ScopeDto[]>("/scopes") });
 export const useApiResources = () => useQuery({ queryKey: qk.resources, queryFn: () => api<ApiResourceDto[]>("/api-resources") });

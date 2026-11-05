@@ -2,6 +2,13 @@
 
 Enterprise identity management platform on **Ory Hydra**. Thermis registers and governs OAuth 2.0 / OpenID Connect applications, federates with Microsoft Entra ID, Azure AD B2C, Entra External ID and any OpenID Provider, and provides a centralized login and consent experience. Hydra issues every token; Thermis does not implement OAuth or OIDC itself.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/thermis-architecture-dark.png">
+  <img alt="Thermis architecture: users and client apps sign in through Ory Hydra and the Thermis login app, which routes by e-mail domain to Microsoft Entra ID or Azure AD B2C" src="docs/images/thermis-architecture.png">
+</picture>
+
+User data stays in Microsoft Entra ID / Azure AD B2C. Thermis routes each sign-in by e-mail domain and issues the tokens; client apps only trust Thermis. See [SETUP-LOCAL.md](SETUP-LOCAL.md) for the full flow.
+
 | Document | Contents |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Component diagram, capability classification (Hydra vs Thermis), flows, consistency model, Hydra limitations |
@@ -9,6 +16,7 @@ Enterprise identity management platform on **Ory Hydra**. Thermis registers and 
 | [docs/api.md](docs/api.md) | REST API specification, permissions, profile rules |
 | [docs/security-checklist.md](docs/security-checklist.md) | Security controls and where they live |
 | [docs/roadmap.md](docs/roadmap.md) | Phase status and next increments |
+| [SETUP-LOCAL.md](SETUP-LOCAL.md) | Local setup, env per project, Azure AD / B2C, e-mail-first sign-in, SSO test with the dummy-dashboard apps (Bahasa Indonesia) |
 
 ## Project structure
 

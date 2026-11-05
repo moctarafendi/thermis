@@ -6,6 +6,8 @@ import type { OAuth2Api, OAuth2LoginRequest } from "@ory/hydra-client-fetch";
 import type { Logger } from "pino";
 import type { AuthEnv } from "../env.js";
 import { mapProfile, relyingParty, tenantAllowed, upstreamSubject, type Profile } from "../federation.js";
+import { normaliseEmail } from "@thermis/shared";
+import { decideHomeRealm, isB2cForgotPassword, usesHomeRealmDiscovery } from "../home-realm.js";
 import { isGone } from "../hydra.js";
 import type { ConsentContext, InternalApi, LoginContext } from "../internal-api.js";
 import { Csrf, TransactionStore } from "../state.js";
@@ -111,25 +113,80 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     return { lr, ctx: ctx as Required<LoginContext> };
   }
 
-  function renderLogin(res: Response, req: Request, challenge: string, ctx: Required<LoginContext>, error?: string, email = "") {
+  const TYPE_LABEL: Record<string, string> = {
+    ENTRA_ID: "Microsoft Entra ID",
+    AZURE_AD_B2C: "Azure AD B2C",
+    ENTRA_EXTERNAL_ID: "Microsoft Entra External ID",
+    GENERIC_OIDC: "OpenID Connect",
+  };
+  const federateHref = (challenge: string, slug: string) => `/login/federate?login_challenge=${encodeURIComponent(challenge)}&provider=${encodeURIComponent(slug)}`;
+
+  /**
+   * Sign-in page. Two layouts:
+   *  - e-mail first (home-realm discovery) when a provider of the application owns an e-mail
+   *    domain: one e-mail field with "Continue" and "Forgot password?", like the Duende page;
+   *    `step: "password"` is its second step for local accounts;
+   *  - otherwise one button per provider plus the local e-mail/password form.
+   */
+  function renderLogin(res: Response, req: Request, challenge: string, ctx: Required<LoginContext>, opts: { error?: string; email?: string; step?: "password" } = {}) {
+    const { error, email = "" } = opts;
     const token = csrf.issue(req, res);
     const local = ctx.providers.find((p) => p.type === "LOCAL");
     const external = ctx.providers.filter((p) => p.type !== "LOCAL");
-    const TYPE_LABEL: Record<string, string> = {
-      ENTRA_ID: "Microsoft Entra ID",
-      AZURE_AD_B2C: "Azure AD B2C",
-      ENTRA_EXTERNAL_ID: "Microsoft Entra External ID",
-      GENERIC_OIDC: "OpenID Connect",
-    };
+    const hrd = usesHomeRealmDiscovery(ctx.providers);
+    const app = { name: ctx.application.name, logoUrl: ctx.application.logoUrl };
+    const alert = error ? html`<div class="alert" role="alert">${error}</div>` : "";
+    const providerButtons = (list: typeof external) =>
+      list.length
+        ? html`<div class="stack">${list.map(
+            (p) => html`<a class="btn ${p.isDefault && !hrd ? "btn-primary" : ""}" href="${federateHref(challenge, p.slug)}">${p.label} <span class="provider-type">${TYPE_LABEL[p.type] ?? ""}</span></a>`,
+          )}</div>`
+        : "";
+
+    if (hrd && opts.step === "password" && local) {
+      const body = html`
+        <h1>Sign in</h1>
+        <p class="muted">Enter the password for <strong>${email}</strong>.</p>
+        ${alert}
+        <form method="post" action="/login/local" autocomplete="on">
+          <input type="hidden" name="_csrf" value="${token}">
+          <input type="hidden" name="login_challenge" value="${challenge}">
+          <input type="hidden" name="step" value="password">
+          <input type="hidden" name="email" value="${email}" autocomplete="username">
+          <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" required autocomplete="current-password" autofocus></div>
+          <label class="check"><input type="checkbox" name="remember" value="1"> Keep me signed in on this device</label>
+          <button class="btn btn-primary" type="submit">${local.label}</button>
+        </form>
+        <p class="small"><a href="/login?login_challenge=${encodeURIComponent(challenge)}">Use a different e-mail address</a></p>`;
+      return page(res, error ? 401 : 200, "Sign in", body, app);
+    }
+
+    if (hrd) {
+      const others = external.filter((p) => !p.hasEmailDomains);
+      // "Continue" comes first in the form so that pressing Enter signs in (the first
+      // submit button is the implicit one), never "Forgot password".
+      const body = html`
+        <h1>Sign in</h1>
+        <p class="muted">Use your company e-mail address.</p>
+        ${alert}
+        <form method="post" action="/login/identify" autocomplete="on">
+          <input type="hidden" name="_csrf" value="${token}">
+          <input type="hidden" name="login_challenge" value="${challenge}">
+          <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" required autocomplete="username" inputmode="email" value="${email}" autofocus placeholder="name@company.co.id"></div>
+          <div class="stack">
+            <button class="btn btn-primary" type="submit" name="action" value="login">Continue</button>
+            <button class="btn" type="submit" name="action" value="forgot">Forgot password?</button>
+          </div>
+        </form>
+        ${others.length ? html`<div class="divider">or</div>${providerButtons(others)}` : ""}`;
+      return page(res, error ? 401 : 200, "Sign in", body, app);
+    }
+
     const body = html`
       <h1>Sign in</h1>
       <p class="muted">Choose how you want to sign in.</p>
-      ${error ? html`<div class="alert" role="alert">${error}</div>` : ""}
-      ${external.length
-        ? html`<div class="stack">${external.map(
-            (p) => html`<a class="btn ${p.isDefault ? "btn-primary" : ""}" href="/login/federate?login_challenge=${encodeURIComponent(challenge)}&amp;provider=${encodeURIComponent(p.slug)}">${p.label} <span class="provider-type">${TYPE_LABEL[p.type] ?? ""}</span></a>`,
-          )}</div>`
-        : ""}
+      ${alert}
+      ${providerButtons(external)}
       ${local && external.length ? html`<div class="divider">or</div>` : ""}
       ${local
         ? html`<form method="post" action="/login/local" autocomplete="on">
@@ -141,7 +198,14 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
             <button class="btn ${external.length ? "" : "btn-primary"}" type="submit">${local.label}</button>
           </form>`
         : ""}`;
-    return page(res, error ? 401 : 200, "Sign in", body, { name: ctx.application.name, logoUrl: ctx.application.logoUrl });
+    return page(res, error ? 401 : 200, "Sign in", body, app);
+  }
+
+  /** Remembers the login challenge while the user resets a password at Microsoft. */
+  const resetCookie = `${env.secureCookies ? "__Host-" : ""}thermis_pwreset`;
+  function startPasswordReset(res: Response, challenge: string, url: string) {
+    res.cookie(resetCookie, challenge, { httpOnly: true, secure: env.secureCookies, sameSite: "lax", path: "/", maxAge: 30 * 60_000 });
+    return res.redirect(303, url);
   }
 
   // ───────────────────────────── login ─────────────────────────────
@@ -171,7 +235,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
       return deny(res, challenge, clientId, "no_identity_provider", "No sign-in method is configured for this application.", ctx.application);
     }
     const only = ctx.providers.length === 1 ? ctx.providers[0]! : null;
-    if (only && only.type !== "LOCAL") {
+    if (only && only.type !== "LOCAL" && !only.hasEmailDomains) {
       return res.redirect(303, `/login/federate?login_challenge=${encodeURIComponent(challenge)}&provider=${encodeURIComponent(only.slug)}`);
     }
     return renderLogin(res, req, challenge, ctx);
@@ -202,11 +266,61 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     if (!result.ok || !result.account) {
       api.event("LOGIN_FAILURE", { clientId, providerId: local.id, reason: result.reason ?? "invalid_credentials" });
       const message = result.reason === "locked" ? "This account is temporarily locked after repeated failed attempts. Try again later." : "Incorrect e-mail or password.";
-      return renderLogin(res, req, challenge, ctx, message, email);
+      return renderLogin(res, req, challenge, ctx, { error: message, email, ...(req.body?.step === "password" ? { step: "password" as const } : {}) });
     }
     const { subject } = await api.resolveIdentity({ providerId: local.id, upstreamSubject: result.account.id, email: result.account.email, displayName: result.account.displayName });
     const profile: Profile = { email: result.account.email, email_verified: true, name: result.account.displayName, preferred_username: result.account.email };
     return acceptLogin(res, challenge, subject, { providerId: local.id, providerType: "LOCAL", profile }, req.body?.remember === "1", ["pwd"], clientId);
+  });
+
+  // ─────────────────── home-realm discovery (e-mail first) ───────────────────
+
+  // Each attempt can query Microsoft Graph and reveals whether a domain is registered:
+  // throttle per client address.
+  const identifyLimiter = rateLimit({
+    windowMs: 5 * 60_000,
+    limit: 30,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),
+    handler: (_req, res) => errorPage(res, 429, "Too many attempts", "Too many sign-in attempts from this network. Wait a few minutes and try again."),
+  });
+
+  r.post("/login/identify", identifyLimiter, async (req, res) => {
+    const challenge = challengeOf(req.body?.login_challenge);
+    if (!challenge || !csrf.verify(req)) return errorPage(res, 403, "Request rejected", "Your session expired or the form was tampered with. Return to the application and try again.");
+    const gate = await loginGate(req, res, challenge);
+    if (!gate) return;
+    const { lr, ctx } = gate;
+    const clientId = lr.client.client_id ?? null;
+    const typed = String(req.body?.email ?? "").slice(0, 320);
+    const action = req.body?.action === "forgot" ? "forgot" : "login";
+
+    const decision = decideHomeRealm(await api.homeRealm(typed), ctx.providers, action, typed);
+    switch (decision.kind) {
+      case "error":
+        api.event("LOGIN_FAILURE", { clientId, reason: decision.reason });
+        return renderLogin(res, req, challenge, ctx, { error: decision.message, email: typed.trim() });
+      case "local":
+        return renderLogin(res, req, challenge, ctx, { email: decision.email, step: "password" });
+      case "reset":
+        api.event("LOGIN_FAILURE", { clientId, providerId: decision.providerId, reason: "password_reset_started" });
+        return startPasswordReset(res, challenge, decision.url);
+      case "federate":
+        return res.redirect(303, `${federateHref(challenge, decision.slug)}&login_hint=${encodeURIComponent(decision.loginHint)}`);
+    }
+  });
+
+  /**
+   * Register this URL (http://localhost:3001/login/password-reset/return) as the redirect
+   * URI of the password reset flow. It resumes the sign-in that was in progress, like the
+   * Duende `ReturnUrlResetPassword` cookie did.
+   */
+  r.get("/login/password-reset/return", (req, res) => {
+    const challenge = challengeOf(req.cookies?.[resetCookie]);
+    res.clearCookie(resetCookie, { httpOnly: true, secure: env.secureCookies, sameSite: "lax", path: "/" });
+    if (challenge) return res.redirect(303, `/login?login_challenge=${encodeURIComponent(challenge)}`);
+    return page(res, 200, "Password updated", html`<h1>Password reset finished</h1><p class="muted">Return to the application and sign in with your new password.</p>`);
   });
 
   // ───────────────────────────── federation ─────────────────────────────
@@ -244,7 +358,8 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     if (original.get("prompt")?.split(" ").includes("login")) params.prompt = "login";
     const maxAge = original.get("max_age");
     if (maxAge && /^\d{1,9}$/.test(maxAge)) params.max_age = maxAge;
-    const hint = lr.oidc_context?.login_hint;
+    // The address typed on the e-mail-first page wins over the client's login_hint.
+    const hint = normaliseEmail(req.query.login_hint) ?? lr.oidc_context?.login_hint;
     if (hint && hint.length < 320) params.login_hint = hint;
     return res.redirect(303, oidc.buildAuthorizationUrl(config, params).href);
   });
@@ -262,6 +377,9 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
 
     if (typeof req.query.error === "string") {
       const desc = typeof req.query.error_description === "string" ? req.query.error_description.slice(0, 200) : "";
+      if (isB2cForgotPassword(provider.type, desc) && provider.passwordResetUrl) {
+        return startPasswordReset(res, tx.challenge, provider.passwordResetUrl);
+      }
       api.event("LOGIN_FAILURE", { providerId: provider.id, reason: `upstream:${req.query.error.slice(0, 50)}` });
       logger.info({ provider: slug, error: req.query.error, desc }, "upstream identity provider returned an error");
       return errorPage(res, 401, "Authentication error", req.query.error === "access_denied" ? "Sign-in was cancelled or denied by the identity provider." : `${provider.name} could not complete the sign-in.`, retry);
