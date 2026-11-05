@@ -8,7 +8,7 @@ from browser import Browser, form_fields, text
 ROOT = os.path.join(os.path.dirname(__file__), "../..")
 def envfile(p):
     return dict(l.strip().split("=", 1) for l in open(os.path.join(ROOT, p)) if "=" in l and not l.startswith("#"))
-api_env, idp_env = envfile("apps/api/.env"), envfile(".env.local-mock-idp")
+api_env, idp_env = envfile("apps/backend-api/.env"), envfile(".env.local-mock-idp")
 API = "http://localhost:4000/api"
 HYDRA = "http://localhost:4444"
 APP_REDIRECT = "http://localhost:8765/callback"

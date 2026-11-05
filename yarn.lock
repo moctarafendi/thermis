@@ -3485,9 +3485,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@thermis/api@workspace:apps/api":
+"@thermis/api@workspace:apps/backend-api":
   version: 0.0.0-use.local
-  resolution: "@thermis/api@workspace:apps/api"
+  resolution: "@thermis/api@workspace:apps/backend-api"
   dependencies:
     "@ory/hydra-client-fetch": "npm:26.2.0"
     "@prisma/adapter-pg": "npm:7.10.1"
@@ -3522,9 +3522,9 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@thermis/auth@workspace:apps/auth":
+"@thermis/auth@workspace:apps/backend-auth":
   version: 0.0.0-use.local
-  resolution: "@thermis/auth@workspace:apps/auth"
+  resolution: "@thermis/auth@workspace:apps/backend-auth"
   dependencies:
     "@ory/hydra-client-fetch": "npm:26.2.0"
     "@thermis/server-kit": "workspace:*"
@@ -3560,9 +3560,9 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@thermis/portal@workspace:apps/portal":
+"@thermis/portal@workspace:apps/frontend-portal":
   version: 0.0.0-use.local
-  resolution: "@thermis/portal@workspace:apps/portal"
+  resolution: "@thermis/portal@workspace:apps/frontend-portal"
   dependencies:
     "@hookform/resolvers": "npm:7.0.2"
     "@tailwindcss/turbopack": "npm:4.3.4"

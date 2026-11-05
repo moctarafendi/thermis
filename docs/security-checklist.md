@@ -6,7 +6,7 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 
 | Control | Status | Where |
 |---|---|---|
-| Hydra issues every token. Upstream tokens are validated, then discarded; they are never forwarded. | ✅ | `apps/auth/src/routes/flows.ts`; `scripts/e2e/federation.py` |
+| Hydra issues every token. Upstream tokens are validated, then discarded; they are never forwarded. | ✅ | `apps/backend-auth/src/routes/flows.ts`; `scripts/e2e/federation.py` |
 | No custom token signing or crypto for tokens. Keys are generated and held by Hydra. | ✅ | `security/keys/rotate` → `createJsonWebKeySet` |
 | Authorization Code + PKCE (S256), forced for public clients by Hydra config | ✅ | `infra/hydra/hydra.yml` (`pkce.enforced_for_public_clients`) |
 | Per-application PKCE for confidential clients | ✅ | Login app inspects `request_url` |
@@ -21,7 +21,7 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 | Control | Status | Where |
 |---|---|---|
 | State, nonce, PKCE, issuer, signature (JWKS), audience, azp, expiry validation | ✅ | `openid-client` `authorizationCodeGrant` |
-| Federation transaction stored in an encrypted, authenticated, state-bound, 10-minute cookie (JWE `dir`/A256GCM) | ☑️ | `apps/auth/src/state.ts` |
+| Federation transaction stored in an encrypted, authenticated, state-bound, 10-minute cookie (JWE `dir`/A256GCM) | ☑️ | `apps/backend-auth/src/state.ts` |
 | Entra multi-tenant: `{tenantid}` issuer resolved per token plus an explicit tenant allow-list | ✅ | `federation.ts` `tenantAllowed` + unit test |
 | Stable subject: Entra `tid:oid` instead of the pairwise `sub`; no cross-provider e-mail auto-linking | ✅ | `upstreamSubject`, `FederatedIdentity` unique key |
 | `email_verified` only from the IdP, or when the admin marks the directory as trusted | ✅ | `mapProfile` + unit test |
@@ -49,7 +49,7 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 | No CORS on the API (same-origin proxy) | ☑️ | `app.ts` |
 | Input validation with Zod on every body and query | ☑️ | `parse()` |
 | Rate limiting (global, auth, outbound, sensitive token ops, local login) | ☑️ | `express-rate-limit` |
-| Security headers (helmet, CSP on the API and login app, frame denial, no-store) | ☑️ | `app.ts`, `apps/auth/src/app.ts`, `next.config.ts` |
+| Security headers (helmet, CSP on the API and login app, frame denial, no-store) | ☑️ | `app.ts`, `apps/backend-auth/src/app.ts`, `next.config.ts` |
 | Optimistic concurrency on mutable configuration | ✅ | `version` + integration test |
 | Internal listener on a separate port with bearer / hook-key auth (constant-time compare) | ☑️ | `internal.routes.ts` |
 

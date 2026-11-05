@@ -3,9 +3,9 @@
 Two PostgreSQL databases:
 
 * **`hydra`** is owned and migrated exclusively by Ory Hydra (`hydra migrate sql up`). Thermis never reads or writes it directly. All access goes through the Hydra Admin API.
-* **`thermis`** is owned by the management API and migrated by Prisma (`apps/api/prisma/migrations`).
+* **`thermis`** is owned by the management API and migrated by Prisma (`apps/backend-api/prisma/migrations`).
 
-The schema source of truth is [`apps/api/prisma/schema.prisma`](../apps/api/prisma/schema.prisma). The diagram below is generated from it by `python3 scripts/gen-erd.py`.
+The schema source of truth is [`apps/backend-api/prisma/schema.prisma`](../apps/backend-api/prisma/schema.prisma). The diagram below is generated from it by `python3 scripts/gen-erd.py`.
 
 ## Entity groups
 

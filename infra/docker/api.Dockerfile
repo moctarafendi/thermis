@@ -10,9 +10,9 @@ FROM base AS manifests
 COPY package.json yarn.lock .yarnrc.yml ./
 COPY .yarn/releases .yarn/releases
 # Every workspace manifest, so the lockfile resolves exactly as in development.
-COPY apps/api/package.json apps/api/
-COPY apps/auth/package.json apps/auth/
-COPY apps/portal/package.json apps/portal/
+COPY apps/backend-api/package.json apps/backend-api/
+COPY apps/backend-auth/package.json apps/backend-auth/
+COPY apps/frontend-portal/package.json apps/frontend-portal/
 COPY packages/shared/package.json packages/shared/
 COPY packages/server-kit/package.json packages/server-kit/
 COPY tools/mock-idp/package.json tools/mock-idp/
@@ -20,7 +20,7 @@ COPY tools/mock-idp/package.json tools/mock-idp/
 FROM manifests AS build
 RUN $YARN workspaces focus @thermis/api
 COPY packages packages
-COPY apps/api apps/api
+COPY apps/backend-api apps/backend-api
 RUN $YARN workspace @thermis/api prisma generate && $YARN workspace @thermis/api build
 
 # Production dependencies only (the workspace packages are bundled into dist by tsup).
@@ -31,10 +31,10 @@ FROM base AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=deps --chown=node:node /repo/node_modules ./node_modules
-COPY --from=build --chown=node:node /repo/apps/api/package.json ./package.json
-COPY --from=build --chown=node:node /repo/apps/api/dist ./dist
-COPY --from=build --chown=node:node /repo/apps/api/prisma ./prisma
-COPY --from=build --chown=node:node /repo/apps/api/prisma.config.ts ./prisma.config.ts
+COPY --from=build --chown=node:node /repo/apps/backend-api/package.json ./package.json
+COPY --from=build --chown=node:node /repo/apps/backend-api/dist ./dist
+COPY --from=build --chown=node:node /repo/apps/backend-api/prisma ./prisma
+COPY --from=build --chown=node:node /repo/apps/backend-api/prisma.config.ts ./prisma.config.ts
 USER node
 EXPOSE 4000 4001
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 CMD wget -qO- http://127.0.0.1:4000/health/live || exit 1
