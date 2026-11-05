@@ -11,6 +11,10 @@ sebagai pengganti Azure (lihat [Skenario 1](#skenario-1--tanpa-azure-mock-idp-5-
 
 ## 1. Flow: dari diagram Duende ke Thermis
 
+![Arsitektur Thermis SSO: Azure Entra ID / B2C ↔ Thermis ↔ client app](docs/images/thermis-architecture.png)
+
+*Versi tema gelap: [`docs/images/thermis-architecture-dark.png`](docs/images/thermis-architecture-dark.png).*
+
 | Diagram Duende | Di Thermis |
 |---|---|
 | Client App (2) → *Get Token* | App A/B → `GET http://localhost:4444/oauth2/auth` (Ory Hydra) |
