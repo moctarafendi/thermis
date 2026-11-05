@@ -220,7 +220,43 @@ username apa saja, mis. `alice`).
 > Boleh memakai app registration yang sama dengan `Authentication:AAD` di Duende, cukup tambahkan
 > redirect URI Thermis di atas.
 
-### 2b. Portal Thermis
+### 2b. Isi credential Azure
+
+Pilih **salah satu** cara.
+
+**Cara A — file `.env` (seperti `appsettings.json` Duende).** Isi di `apps/backend-api/.env`:
+
+```
+# Authentication:AAD
+AZURE_AD_TENANT_ID=<Directory (tenant) ID>
+AZURE_AD_CLIENT_ID=<Application (client) ID>
+AZURE_AD_CLIENT_SECRET=<client secret value>
+AZURE_AD_PASSWORD_RESET_URL=<ADUrl:ForgotPasswordPolicy>
+AZURE_AD_USER_LOOKUP=true        # cek user via Graph, perlu User.Read.All
+
+# Authentication:ADB2C
+AZURE_B2C_TENANT_ID=<tenant GUID>
+AZURE_B2C_TENANT_NAME=<xxx dari xxx.onmicrosoft.com>
+AZURE_B2C_POLICY=B2C_1_signin
+AZURE_B2C_CLIENT_ID=<client id>
+AZURE_B2C_CLIENT_SECRET=<client secret>
+AZURE_B2C_PASSWORD_RESET_URL=<ADB2CUrl:ForgotPasswordPolicy>
+```
+
+Lalu jalankan:
+
+```bash
+yarn workspace @thermis/api seed
+```
+
+Seed membuat provider `astra-ad` dan `astra-b2c` (atau memperbaruinya kalau sudah ada). Secret
+disimpan terenkripsi di DB dan tercatat di audit log. Jalankan seed lagi setiap kali nilai di
+`.env` berubah, misalnya saat client secret Azure diperpanjang.
+
+**Cara B — portal.** Langkah di bawah. Hasilnya sama; nilai yang diisi lewat `.env` akan
+menimpa perubahan di portal pada seed berikutnya.
+
+### 2c. Portal Thermis
 
 1. **Identity providers → New → Microsoft Entra ID**: nama, slug `astra-ad`, tenant ID, client ID,
    client secret → *Discover metadata* → *Test* → status **Active**.
