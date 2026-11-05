@@ -4,13 +4,17 @@
  *   - built-in OIDC scopes, sample API resources, default token policies
  *   - Local Identity provider + bootstrap Super Administrator (local account)
  *   - the Thermis Admin Portal as a Hydra client managed like any other application
+ *   - optional Azure AD / Azure AD B2C providers from AZURE_AD_* / AZURE_B2C_* env vars
  */
 import { randomBytes } from "node:crypto";
 import { PERMISSIONS, ROLE_DEFINITIONS, type ApplicationData } from "@thermis/shared";
 import { loadEnv } from "../config/env.js";
 import { buildHydraClient, buildLifespans, canonicalClient, hashClient } from "../hydra/client-mapper.js";
 import { HydraAdmin } from "../hydra/hydra-admin.js";
+import { createLogger } from "../lib/logger.js";
 import { createPrisma } from "../lib/prisma.js";
+import { AesGcmVault } from "../security/vault.js";
+import { seedAzureProviders } from "./azure-providers.js";
 import { hashPassword } from "../security/password.js";
 
 const env = loadEnv();
@@ -144,6 +148,7 @@ try {
   await catalog();
   const local = await bootstrapAdmin();
   await adminPortalClient(local.id);
+  await seedAzureProviders({ env, db, hydra, vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS), logger: createLogger("warn") }, process.env, log);
   log("done");
 } finally {
   await db.$disconnect();
