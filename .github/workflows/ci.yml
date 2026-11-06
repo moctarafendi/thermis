@@ -34,7 +34,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://thermis:thermis@localhost:5432/thermis?schema=public
       HYDRA_ADMIN_URL: http://127.0.0.1:4445
-      HYDRA_PUBLIC_URL: http://localhost:4444
+      HYDRA_PUBLIC_URL: http://localhost:4446
       THERMIS_ENCRYPTION_KEYS: k1:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
       INTERNAL_SERVICE_TOKEN: ci-internal-service-token-0123456789abcdef
       TOKEN_HOOK_KEY: ci-token-hook-key-0123456789abcdef0123456789

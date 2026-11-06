@@ -158,10 +158,18 @@ kunci itu = semua secret provider harus diisi ulang, jadi simpan kunci itu di pa
 yarn install
 ```
 
-Hydra (migrasi + serve; port 4444 publik, 4445 admin):
+Hydra (migrasi + serve; port 4446 publik internal, 4445 admin):
 
 ```bash
 ./scripts/hydra-local.sh
+```
+
+Gateway OIDC (port 4444 = URL issuer). Klien memakai path `/connect/authorize`, `/connect/token`,
+`/connect/userinfo`, `/connect/endsession`, `/connect/revocation`, `/connect/introspect`, dan
+`/.well-known/openid-configuration/jwks`. Path asli Hydra (`/oauth2/auth`, dst.) tetap berfungsi:
+
+```bash
+yarn dev:gateway
 ```
 
 Isi credential Azure di `apps/backend-api/.env` (tabel di langkah 4) bila sudah ada. Lalu migrasi DB
@@ -205,7 +213,8 @@ Buka http://localhost:3000 → *Sign in with single sign-on* → `admin@thermis.
 | 3000 | Portal admin |
 | 3001 | Login & consent (halaman login user) |
 | 4000 / 4001 | Management API / internal API (127.0.0.1) |
-| 4444 / 4445 | Hydra publik / admin (127.0.0.1) |
+| 4444 | Gateway OIDC (URL issuer, path `/connect/*`) |
+| 4445 / 4446 | Hydra admin / publik (internal) |
 | 5556 | Mock IdP (opsional) |
 | 5174 / 5175 | App A / App B |
 

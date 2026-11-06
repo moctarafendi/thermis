@@ -1,0 +1,14 @@
+{
+  "name": "@thermis/oidc-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reverse proxy in front of Ory Hydra's public port that exposes the /connect/* endpoint layout (Duende-compatible) and /connect/introspect.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}

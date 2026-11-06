@@ -14,7 +14,8 @@ flowchart LR
   subgraph Public["Public entry points (TLS via ingress)"]
     P["Identity Management Portal<br/>Next.js :3000"]
     L["Login & Consent app<br/>Express :3001"]
-    HP["Ory Hydra public<br/>:4444"]
+    GW["OIDC gateway<br/>:4444"]
+    HP["Ory Hydra public<br/>:4446"]
   end
 
   subgraph Private["Private network only"]
@@ -38,7 +39,9 @@ flowchart LR
   API --> DB
   API -->|"SSRF-guarded discovery + tests"| Upstream
 
-  U -->|authorize / token| HP
+  U -->|"authorize / token (/connect/*)"| GW
+  GW -->|"path rewrite + proxy"| HP
+  GW -.->|"/connect/introspect"| HA
   HP -->|login_challenge / consent_challenge| L
   L -->|accept / reject challenges| HA
   L -->|"provider config, identities, events"| INT
@@ -54,7 +57,8 @@ flowchart LR
 | **Management API** (`apps/backend-api`, :4000) | Orchestrates all admin operations: RBAC, validation, Hydra Admin API via a single adapter, PostgreSQL, audit, configuration history, reconciliation. | Private; only the portal calls it |
 | **Internal listener** (`apps/backend-api`, :4001) | Login-app support (login context, provider runtime config, identity resolution, local-account verification, auth events) and Hydra's **token hook**. Bearer service token / hook key. | Private; login app + Hydra only |
 | **Login & Consent app** (`apps/backend-auth`) | Implements Hydra's login, consent and logout challenge flows, provider selection, upstream OIDC federation, local login. | Public |
-| **Ory Hydra v26.2** | OAuth 2.0 / OIDC authorization server: clients, tokens, signing keys, sessions. | Public port public; admin port private |
+| **OIDC gateway** (`tools/oidc-gateway`, :4444) | Reverse proxy in front of Hydra's public port. Serves the `/connect/*` endpoint paths, rewrites the discovery document and implements `/connect/introspect`. No dependencies. | Public (this is the issuer URL) |
+| **Ory Hydra v26.2** | OAuth 2.0 / OIDC authorization server: clients, tokens, signing keys, sessions. | Public port (:4446) reachable only by the gateway; admin port private |
 | **PostgreSQL** | `thermis` (Prisma) and `hydra` (Hydra migrations) databases. | Private |
 | **Ory Kratos** | Optional local-identity backend, not deployed in Phase 1–4; see roadmap. Bootstrap/break-glass local accounts use the built-in store. | — |
 | **Ory Polis** | Evaluated for SAML→OIDC federation; it would plug in as a Generic OIDC provider. | — |
@@ -87,6 +91,26 @@ Every feature was classified before implementation, so nothing assumes a Duende 
 | RBAC, audit, configuration history | | ● | | | |
 | Secret encryption at rest | | ● AES-256-GCM vault | | | KMS / Key Vault for the key ring |
 | Network isolation of admin endpoints | | | | | ● NetworkPolicy / private Services |
+
+## OIDC gateway (`/connect/*` endpoints)
+
+Hydra's endpoint paths are compiled into its binary and cannot be configured. To keep existing clients working unchanged (the Duende-style layout), `tools/oidc-gateway` sits on the issuer URL and rewrites paths before proxying to Hydra's public port:
+
+| Client path | Hydra path |
+|---|---|
+| `/connect/authorize` | `/oauth2/auth` |
+| `/connect/token` | `/oauth2/token` |
+| `/connect/userinfo` | `/userinfo` |
+| `/.well-known/openid-configuration/jwks` | `/.well-known/jwks.json` |
+| `/connect/endsession` | `/oauth2/sessions/logout` |
+| `/connect/revocation` | `/oauth2/revoke` |
+| `/connect/introspect` | handled by the gateway (Hydra's admin `introspect`) |
+
+- `/.well-known/openid-configuration` is rewritten, so discovery-based clients pick up the new paths. Native Hydra paths keep working.
+- `/connect/introspect` follows RFC 7662: `POST`, `application/x-www-form-urlencoded` with `token`. The caller must authenticate with an **active access token** from this Hydra as `Authorization: Bearer`; set `INTROSPECT_REQUIRED_SCOPE` on the gateway to also require a scope. Unknown or expired tokens return `{"active": false}`. Client-secret Basic authentication is not supported, because Hydra cannot verify a client secret without issuing a token.
+- The Hydra admin API is never proxied (`/admin/*` returns 404). The gateway reaches the admin API only for introspection, over the private network.
+- Hydra still builds some redirects itself (for example the post-login redirect back to `/oauth2/auth?login_verifier=…`); those keep using the native path and work through the gateway.
+- Tests: `yarn workspace @thermis/oidc-gateway test`.
 
 ## Key flows
 

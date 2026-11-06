@@ -78,10 +78,16 @@ Generate local secrets into gitignored `.env` files:
 ./scripts/setup-local.sh
 ```
 
-Download Ory Hydra v26.2.0 for your platform from the [releases page](https://github.com/ory/hydra/releases/tag/v26.2.0) into `.tools/hydra` and verify it against `checksums.txt`. Then start it (it migrates and serves 4444 public, 4445 admin on 127.0.0.1):
+Download Ory Hydra v26.2.0 for your platform from the [releases page](https://github.com/ory/hydra/releases/tag/v26.2.0) into `.tools/hydra` and verify it against `checksums.txt`. Then start it (it migrates and serves 4446 public, 4445 admin on 127.0.0.1):
 
 ```bash
 ./scripts/hydra-local.sh
+```
+
+Clients reach Hydra through the OIDC gateway on 4444 (the issuer URL), which serves the `/connect/*` endpoint paths and `/connect/introspect`; see [docs/architecture.md](docs/architecture.md#oidc-gateway-connect-endpoints). Start it in its own terminal:
+
+```bash
+yarn dev:gateway
 ```
 
 Optionally put the Azure credentials in `apps/backend-api/.env` (the equivalent of Duende's `appsettings.json` → `Authentication:AAD` / `ADB2C`): `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`, and `AZURE_B2C_TENANT_ID`, `AZURE_B2C_TENANT_NAME`, `AZURE_B2C_POLICY`, `AZURE_B2C_CLIENT_ID`, `AZURE_B2C_CLIENT_SECRET` (full list in `apps/backend-api/.env.example`). The seed turns them into the `astra-ad` / `astra-b2c` identity providers, with the secrets encrypted in the database. Leave them empty to configure providers in the portal instead.
@@ -112,7 +118,8 @@ Open http://localhost:3000 and sign in as `admin@thermis.local`. The password is
 | 3001 | Login & consent app |
 | 4000 | Management API (portal proxies `/api`) |
 | 4001 | Internal API (127.0.0.1) |
-| 4444 / 4445 | Hydra public / admin (127.0.0.1) |
+| 4444 | OIDC gateway (issuer URL, `/connect/*`) |
+| 4445 / 4446 | Hydra admin / public (internal) |
 | 5556 | Mock upstream IdP (optional) |
 
 ## Run with Docker Compose
