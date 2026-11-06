@@ -26,7 +26,7 @@ NODE_ENV=development
 LOG_LEVEL=info
 DATABASE_URL=postgresql://${PGUSER}@localhost:${PGPORT}/thermis?schema=public
 HYDRA_ADMIN_URL=http://127.0.0.1:4445
-HYDRA_PUBLIC_URL=http://localhost:4444
+HYDRA_PUBLIC_URL=http://localhost:4446
 THERMIS_ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)
 INTERNAL_SERVICE_TOKEN=${SERVICE_TOKEN}
 TOKEN_HOOK_KEY=${HOOK_KEY}

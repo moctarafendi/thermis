@@ -20,7 +20,7 @@ const schema = z
 
     HYDRA_ADMIN_URL: z.string().url().default("http://127.0.0.1:4445"),
     /** URL the API uses to reach Hydra's public port (may be cluster-internal). */
-    HYDRA_PUBLIC_URL: z.string().url().default("http://localhost:4444"),
+    HYDRA_PUBLIC_URL: z.string().url().default("http://localhost:4446"),
 
     /** Comma-separated `keyId:base64(32 bytes)` list. The first key encrypts; all decrypt. */
     THERMIS_ENCRYPTION_KEYS: z.string().min(10),

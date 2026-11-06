@@ -1,0 +1,682 @@
+{
+  "info": {
+    "name": "Thermis OIDC (/connect endpoints)",
+    "description": "Endpoints exposed by the Thermis OIDC gateway in front of Ory Hydra. Select the 'Thermis Local' environment, fill in the credentials (client_id, client_secret, ...) and run the folders in order.\n\nFolders: 0 Discovery, 1 Client credentials (M2M), 2 Authorization code + PKCE (user login), 3 Token management (introspect / revoke), 4 Legacy Hydra paths.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Discovery and keys",
+      "item": [
+        {
+          "name": "Discovery document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/.well-known/openid-configuration",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                ".well-known",
+                "openid-configuration"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"endpoints use the /connect paths\", () => {",
+                  "  pm.expect(d.authorization_endpoint).to.match(/\\/connect\\/authorize$/);",
+                  "  pm.expect(d.token_endpoint).to.match(/\\/connect\\/token$/);",
+                  "  pm.expect(d.userinfo_endpoint).to.match(/\\/connect\\/userinfo$/);",
+                  "  pm.expect(d.end_session_endpoint).to.match(/\\/connect\\/endsession$/);",
+                  "  pm.expect(d.revocation_endpoint).to.match(/\\/connect\\/revocation$/);",
+                  "  pm.expect(d.introspection_endpoint).to.match(/\\/connect\\/introspect$/);",
+                  "  pm.expect(d.jwks_uri).to.match(/\\/\\.well-known\\/openid-configuration\\/jwks$/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "JWKS (signing keys)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/.well-known/openid-configuration/jwks",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                ".well-known",
+                "openid-configuration",
+                "jwks"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"has at least one key\", () => pm.expect(pm.response.json().keys.length).to.be.above(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Client credentials (M2M)",
+      "item": [
+        {
+          "name": "Token - client_credentials",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{client_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{client_secret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "{{scope_m2m}}",
+                  "type": "text"
+                },
+                {
+                  "key": "audience",
+                  "value": "{{audience}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/connect/token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "token"
+              ]
+            },
+            "description": "Uses HTTP Basic client authentication (client_secret_basic). If the application is registered with client_secret_post, move client_id/client_secret into the body and set Auth to 'No Auth'. Leave `audience` / `scope_m2m` empty if the application does not use them."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"bearer access token\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.token_type.toLowerCase()).to.eql(\"bearer\");",
+                  "  pm.expect(b.access_token).to.be.a(\"string\");",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (body.access_token) pm.environment.set(\"access_token\", body.access_token);",
+                  "if (body.refresh_token) pm.environment.set(\"refresh_token\", body.refresh_token);",
+                  "if (body.id_token) pm.environment.set(\"id_token\", body.id_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Authorization code + PKCE (user login)",
+      "auth": {
+        "type": "oauth2",
+        "oauth2": [
+          {
+            "key": "grant_type",
+            "value": "authorization_code_with_pkce",
+            "type": "string"
+          },
+          {
+            "key": "authUrl",
+            "value": "{{base_url}}/connect/authorize",
+            "type": "string"
+          },
+          {
+            "key": "accessTokenUrl",
+            "value": "{{base_url}}/connect/token",
+            "type": "string"
+          },
+          {
+            "key": "clientId",
+            "value": "{{client_id_user}}",
+            "type": "string"
+          },
+          {
+            "key": "clientSecret",
+            "value": "{{client_secret_user}}",
+            "type": "string"
+          },
+          {
+            "key": "scope",
+            "value": "{{scope_user}}",
+            "type": "string"
+          },
+          {
+            "key": "redirect_uri",
+            "value": "{{redirect_uri}}",
+            "type": "string"
+          },
+          {
+            "key": "challengeAlgorithm",
+            "value": "S256",
+            "type": "string"
+          },
+          {
+            "key": "client_authentication",
+            "value": "body",
+            "type": "string"
+          },
+          {
+            "key": "tokenName",
+            "value": "Thermis user token",
+            "type": "string"
+          },
+          {
+            "key": "addTokenTo",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "UserInfo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/connect/userinfo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "userinfo"
+              ]
+            },
+            "description": "Select this folder's Auth tab and click 'Get New Access Token' first (browser login through Thermis). Postman then sends the token as a Bearer header."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"has sub\", () => pm.expect(pm.response.json().sub).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Token - refresh_token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "refresh_token",
+                  "type": "text"
+                },
+                {
+                  "key": "refresh_token",
+                  "value": "{{refresh_token}}",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{client_id_user}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/connect/token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "token"
+              ]
+            },
+            "description": "Needs the `offline_access` scope in `scope_user` and a refresh token saved in `refresh_token` (copy it from the Postman token manager). Confidential applications must also send client_secret."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.access_token) pm.environment.set(\"access_token\", body.access_token);",
+                  "if (body.refresh_token) pm.environment.set(\"refresh_token\", body.refresh_token);",
+                  "if (body.id_token) pm.environment.set(\"id_token\", body.id_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "End session (logout)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{base_url}}/connect/endsession?id_token_hint={{id_token}}&post_logout_redirect_uri={{post_logout_redirect_uri}}&state=postman",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "endsession"
+              ],
+              "query": [
+                {
+                  "key": "id_token_hint",
+                  "value": "{{id_token}}"
+                },
+                {
+                  "key": "post_logout_redirect_uri",
+                  "value": "{{post_logout_redirect_uri}}"
+                },
+                {
+                  "key": "state",
+                  "value": "postman"
+                }
+              ]
+            },
+            "description": "Hydra answers 302 to the Thermis logout page. Disable 'Automatically follow redirects' to see the Location header."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"redirects\", () => pm.expect(pm.response.code).to.be.oneOf([200, 302, 303]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Token management",
+      "item": [
+        {
+          "name": "Introspect (/connect/introspect)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{token_to_introspect}}",
+                  "type": "text"
+                },
+                {
+                  "key": "token_type_hint",
+                  "value": "access_token",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/connect/introspect",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "introspect"
+              ]
+            },
+            "description": "RFC 7662. The caller authenticates with an ACTIVE access token (Bearer {{access_token}}); the token being inspected is {{token_to_introspect}} (defaults to {{access_token}}). If the gateway sets INTROSPECT_REQUIRED_SCOPE, the caller token must carry that scope."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"token_to_introspect\")) {",
+                  "  pm.variables.set(\"token_to_introspect\", pm.environment.get(\"access_token\"));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"no-store\", () => pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"));",
+                  "pm.test(\"active token\", () => pm.expect(pm.response.json().active).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Introspect - unknown token (expects active:false)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "not-a-real-token",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/connect/introspect",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "introspect"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"inactive\", () => pm.expect(pm.response.json()).to.eql({ active: false }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Introspect - caller not authenticated (expects 401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/connect/introspect",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "introspect"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revocation (/connect/revocation)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{client_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{client_secret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "text"
+                },
+                {
+                  "key": "token_type_hint",
+                  "value": "access_token",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/connect/revocation",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "revocation"
+              ]
+            },
+            "description": "Revokes {{access_token}}. Run 'Introspect' afterwards: it must return active:false."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Legacy Hydra paths",
+      "item": [
+        {
+          "name": "Token - native /oauth2/token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{client_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{client_secret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                },
+                {
+                  "key": "scope",
+                  "value": "{{scope_m2m}}",
+                  "type": "text"
+                },
+                {
+                  "key": "audience",
+                  "value": "{{audience}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/oauth2/token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "oauth2",
+                "token"
+              ]
+            },
+            "description": "Proves the native Hydra paths are still reachable through the gateway."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -16,6 +16,7 @@
     "dev:api": "yarn workspace @thermis/api dev",
     "dev:auth": "yarn workspace @thermis/auth dev",
     "dev:portal": "yarn workspace @thermis/portal dev",
+    "dev:gateway": "yarn workspace @thermis/oidc-gateway start",
     "build": "yarn workspaces foreach --all --exclude thermis --topological-dev run build",
     "typecheck": "yarn workspaces foreach --all --exclude thermis --topological-dev run typecheck",
     "test": "yarn workspaces foreach --all --exclude thermis run test",

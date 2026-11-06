@@ -1,0 +1,274 @@
+// Thermis OIDC gateway.
+//
+// A small reverse proxy in front of Ory Hydra's *public* port. Hydra's endpoint paths are
+// compiled into its binary and cannot be configured, so this gateway exposes the path layout
+// that existing clients (migrated from Duende IdentityServer) already use:
+//
+//   /connect/authorize                         -> /oauth2/auth
+//   /connect/token                             -> /oauth2/token
+//   /connect/userinfo                          -> /userinfo
+//   /.well-known/openid-configuration/jwks     -> /.well-known/jwks.json
+//   /connect/endsession                        -> /oauth2/sessions/logout
+//   /connect/revocation                        -> /oauth2/revoke
+//   /connect/introspect                        -> handled here (Hydra only has it on the admin API)
+//
+// Everything else (including the native Hydra paths) is passed through unchanged, so existing
+// Hydra-based flows keep working. The discovery document is rewritten so clients that use
+// discovery pick up the new paths automatically. The Hydra admin API is never proxied.
+//
+// No dependencies; Node >= 22.
+import http from "node:http";
+import { pathToFileURL } from "node:url";
+
+export const ROUTES = Object.freeze({
+  "/connect/authorize": "/oauth2/auth",
+  "/connect/token": "/oauth2/token",
+  "/connect/userinfo": "/userinfo",
+  "/.well-known/openid-configuration/jwks": "/.well-known/jwks.json",
+  "/connect/endsession": "/oauth2/sessions/logout",
+  "/connect/revocation": "/oauth2/revoke",
+});
+
+const DISCOVERY_PATH = "/.well-known/openid-configuration";
+const INTROSPECT_PATH = "/connect/introspect";
+const MAX_BODY_BYTES = 16 * 1024;
+const UPSTREAM_TIMEOUT_MS = 10_000;
+
+// Hop-by-hop headers must not be forwarded (RFC 9110 §7.6.1).
+const HOP_BY_HOP = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+const json = (res, status, body, extra = {}) => {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(payload),
+    "cache-control": "no-store",
+    pragma: "no-cache",
+    ...extra,
+  });
+  res.end(payload);
+};
+
+const readBody = (req) =>
+  new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
+    req.on("data", (chunk) => {
+      if (tooLarge) return; // keep draining so the 413 can still be delivered
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        tooLarge = true;
+        chunks.length = 0;
+        reject(Object.assign(new Error("body too large"), { status: 413 }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+
+const forwardHeaders = (req) => {
+  const headers = {};
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (!HOP_BY_HOP.has(name)) headers[name] = value;
+  }
+  const remote = req.socket.remoteAddress ?? "";
+  headers["x-forwarded-for"] = [req.headers["x-forwarded-for"], remote].filter(Boolean).join(", ");
+  headers["x-forwarded-proto"] ??= "http";
+  headers["x-forwarded-host"] ??= req.headers.host ?? "";
+  return headers;
+};
+
+/** Collects a full upstream response (used for small JSON documents). */
+const fetchBuffered = async (url, init) => {
+  const res = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  return { status: res.status, headers: res.headers, body: Buffer.from(await res.arrayBuffer()) };
+};
+
+export function createGateway(config) {
+  const upstream = new URL(config.upstreamUrl);
+  const adminUrl = config.adminUrl.replace(/\/$/, "");
+  const requiredScope = config.introspectRequiredScope?.trim() || "";
+  const log = config.log ?? ((entry) => console.log(JSON.stringify(entry)));
+
+  /** Streams the request to Hydra's public port under `targetPath` and streams the response back. */
+  const proxy = (req, res, targetPath, search) => {
+    const upstreamReq = http.request(
+      {
+        protocol: upstream.protocol,
+        hostname: upstream.hostname,
+        port: upstream.port,
+        method: req.method,
+        path: `${targetPath}${search}`,
+        headers: { ...forwardHeaders(req), host: upstream.host },
+        timeout: UPSTREAM_TIMEOUT_MS,
+      },
+      (upstreamRes) => {
+        const headers = {};
+        for (const [name, value] of Object.entries(upstreamRes.headers)) {
+          if (!HOP_BY_HOP.has(name)) headers[name] = value;
+        }
+        res.writeHead(upstreamRes.statusCode ?? 502, headers);
+        upstreamRes.pipe(res);
+      },
+    );
+    upstreamReq.on("timeout", () => upstreamReq.destroy(new Error("upstream timeout")));
+    upstreamReq.on("error", (err) => {
+      log({ level: "error", msg: "upstream request failed", path: targetPath, error: err.message });
+      if (!res.headersSent) json(res, 502, { error: "server_error", error_description: "Upstream unavailable" });
+      else res.destroy();
+    });
+    req.pipe(upstreamReq);
+  };
+
+  /** Fetches Hydra's discovery document and rewrites the endpoint paths. */
+  const discovery = async (req, res) => {
+    let doc;
+    try {
+      const upstreamRes = await fetchBuffered(new URL(DISCOVERY_PATH, upstream), {
+        headers: { accept: "application/json" },
+      });
+      if (upstreamRes.status !== 200) throw new Error(`discovery returned ${upstreamRes.status}`);
+      doc = JSON.parse(upstreamRes.body.toString("utf8"));
+    } catch (err) {
+      log({ level: "error", msg: "discovery fetch failed", error: err.message });
+      return json(res, 502, { error: "server_error", error_description: "Upstream unavailable" });
+    }
+
+    const issuer = String(doc.issuer ?? "").replace(/\/$/, "");
+    const at = (path) => `${issuer}${path}`;
+    doc.authorization_endpoint = at("/connect/authorize");
+    doc.token_endpoint = at("/connect/token");
+    doc.userinfo_endpoint = at("/connect/userinfo");
+    doc.jwks_uri = at("/.well-known/openid-configuration/jwks");
+    doc.end_session_endpoint = at("/connect/endsession");
+    doc.revocation_endpoint = at("/connect/revocation");
+    doc.introspection_endpoint = at(INTROSPECT_PATH);
+    doc.introspection_endpoint_auth_methods_supported = ["bearer"];
+    // Hydra advertises these on its own paths; keep the document self-consistent.
+    delete doc.device_authorization_endpoint;
+
+    const payload = JSON.stringify(doc);
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(payload),
+      "cache-control": "public, max-age=60",
+    });
+    res.end(req.method === "HEAD" ? undefined : payload);
+  };
+
+  /** Asks Hydra's admin API whether `token` is active. Returns the RFC 7662 response body. */
+  const adminIntrospect = async (token, scope) => {
+    const form = new URLSearchParams({ token });
+    if (scope) form.set("scope", scope);
+    const adminRes = await fetchBuffered(`${adminUrl}/admin/oauth2/introspect`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: form,
+    });
+    if (adminRes.status !== 200) throw new Error(`admin introspect returned ${adminRes.status}`);
+    return JSON.parse(adminRes.body.toString("utf8"));
+  };
+
+  /**
+   * RFC 7662 token introspection. The endpoint is protected (RFC 7662 §2.1): the caller must
+   * present an active access token issued by this Hydra as a Bearer token, optionally with a
+   * required scope (INTROSPECT_REQUIRED_SCOPE). Hydra never exposes introspection publicly,
+   * so this is the only way resource servers can validate opaque access tokens.
+   */
+  const introspect = async (req, res) => {
+    if (req.method !== "POST") {
+      return json(res, 405, { error: "invalid_request", error_description: "Use POST" }, { allow: "POST" });
+    }
+    const authz = req.headers.authorization ?? "";
+    const match = /^Bearer\s+(\S+)$/i.exec(authz);
+    if (!match) {
+      return json(
+        res,
+        401,
+        { error: "invalid_client", error_description: "Bearer access token required" },
+        { "www-authenticate": 'Bearer realm="introspection"' },
+      );
+    }
+
+    let form;
+    try {
+      const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+      if (contentType !== "application/x-www-form-urlencoded") {
+        return json(res, 415, { error: "invalid_request", error_description: "Use application/x-www-form-urlencoded" });
+      }
+      form = new URLSearchParams((await readBody(req)).toString("utf8"));
+    } catch (err) {
+      return json(res, err.status ?? 400, { error: "invalid_request", error_description: err.message });
+    }
+    const token = form.get("token");
+    if (!token) return json(res, 400, { error: "invalid_request", error_description: "token is required" });
+
+    try {
+      const caller = await adminIntrospect(match[1], requiredScope);
+      if (!caller.active) {
+        return json(
+          res,
+          401,
+          { error: "invalid_token", error_description: "Caller token is not active" },
+          { "www-authenticate": 'Bearer realm="introspection", error="invalid_token"' },
+        );
+      }
+      const result = await adminIntrospect(token, form.get("scope") ?? "");
+      log({ level: "info", msg: "token introspected", caller: caller.client_id ?? null, active: result.active === true });
+      return json(res, 200, result);
+    } catch (err) {
+      log({ level: "error", msg: "introspection failed", error: err.message });
+      return json(res, 502, { error: "server_error", error_description: "Introspection unavailable" });
+    }
+  };
+
+  return http.createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://gateway.local");
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    if (path === INTROSPECT_PATH) {
+      introspect(req, res).catch((err) => {
+        log({ level: "error", msg: "introspection crashed", error: err.message });
+        if (!res.headersSent) json(res, 500, { error: "server_error" });
+      });
+      return;
+    }
+    if ((req.method === "GET" || req.method === "HEAD") && path === DISCOVERY_PATH) {
+      discovery(req, res).catch(() => {
+        if (!res.headersSent) json(res, 500, { error: "server_error" });
+      });
+      return;
+    }
+    // Hydra's admin API lives on another port, but never forward its prefix even by mistake.
+    if (path === "/admin" || path.startsWith("/admin/")) {
+      return json(res, 404, { error: "not_found" });
+    }
+    proxy(req, res, ROUTES[path] ?? url.pathname, url.search);
+  });
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  const config = {
+    upstreamUrl: process.env.UPSTREAM_URL ?? "http://127.0.0.1:4446",
+    adminUrl: process.env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:4445",
+    introspectRequiredScope: process.env.INTROSPECT_REQUIRED_SCOPE ?? "",
+  };
+  const port = Number(process.env.PORT ?? 4444);
+  const host = process.env.HOST ?? "0.0.0.0";
+  createGateway(config).listen(port, host, () => {
+    console.log(JSON.stringify({ level: "info", msg: "oidc-gateway listening", host, port, upstream: config.upstreamUrl }));
+  });
+}

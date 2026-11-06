@@ -5,7 +5,9 @@
 # Environment-specific URLs are overridden the same way (URLS_SELF_ISSUER, URLS_LOGIN, ...).
 serve:
   public:
-    port: 4444
+    # Hydra's public port is internal: tools/oidc-gateway listens on 4444 (the issuer URL
+    # below), exposes the /connect/* paths and proxies everything else to this port.
+    port: 4446
     cors:
       # Required by browser apps (SPA public clients). Verified behaviour of Hydra v26:
       #  - with CORS disabled Hydra sends no CORS headers at all, so no SPA can sign in;
