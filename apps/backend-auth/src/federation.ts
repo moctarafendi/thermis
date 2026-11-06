@@ -1,6 +1,7 @@
 import * as oidc from "openid-client";
 import { safeFetch, type SafeFetchOptions } from "@thermis/server-kit";
 import type { ProviderRuntime } from "./internal-api.js";
+import { fillMissingAccessToken } from "./b2c-token-response.js";
 
 export type Profile = {
   email?: string;
@@ -39,8 +40,12 @@ export function relyingParty(p: ProviderRuntime): oidc.Configuration {
         ? oidc.ClientSecretBasic(o.clientSecret)
         : oidc.ClientSecretPost(o.clientSecret);
   const config = new oidc.Configuration(server, o.clientId, undefined, auth);
-  config[oidc.customFetch] = ((url: string, options: oidc.CustomFetchOptions) =>
-    safeFetch(url, { method: options.method, headers: options.headers as Record<string, string>, body: options.body as string | undefined, redirect: "manual" }, fetchOpts)) as unknown as oidc.CustomFetch;
+  // B2C answers with an ID token only unless a resource scope is requested; see b2c-token-response.ts.
+  const idTokenOnly = p.type === "AZURE_AD_B2C";
+  config[oidc.customFetch] = (async (url: string, options: oidc.CustomFetchOptions) => {
+    const res = await safeFetch(url, { method: options.method, headers: options.headers as Record<string, string>, body: options.body as string | undefined, redirect: "manual" }, fetchOpts);
+    return idTokenOnly && String(url) === o.tokenEndpoint ? fillMissingAccessToken(res) : res;
+  }) as unknown as oidc.CustomFetch;
   if (p.allowInsecure) oidc.allowInsecureRequests(config);
   return config;
 }
