@@ -9,6 +9,7 @@ import { mapProfile, relyingParty, tenantAllowed, upstreamSubject, type Profile 
 import { normaliseEmail } from "@thermis/shared";
 import { decideHomeRealm, isB2cForgotPassword, usesHomeRealmDiscovery } from "../home-realm.js";
 import { isGone } from "../hydra.js";
+import { reauthenticationUrl } from "../reauth.js";
 import type { ConsentContext, InternalApi, LoginContext } from "../internal-api.js";
 import { Csrf, TransactionStore } from "../state.js";
 import { html, layout, type Raw } from "../views.js";
@@ -225,6 +226,15 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
       const known = await api.identity(lr.subject);
       const identityProvider = known?.providerId ?? null;
       if (identityProvider && !allowed.has(identityProvider)) {
+        // The session belongs to a sign-in method this application does not accept (for example a
+        // B2C user opening the admin portal). Do not dead-end: have Hydra authenticate again, which
+        // shows this application's own sign-in options. Asked only once; a request that already
+        // forces login falls through to the denial below.
+        const again = reauthenticationUrl(lr.request_url);
+        if (again) {
+          api.event("LOGIN_REJECTED", { clientId, providerId: identityProvider, reason: "session_provider_not_allowed_reauth" });
+          return res.redirect(303, again);
+        }
         return deny(res, challenge, clientId, "provider_not_allowed", "Your current session was established with a sign-in method that this application does not accept. Sign out and sign in again.", ctx.application);
       }
       // Carry the profile over so this application's id_token gets the same claims as the first one.
