@@ -16,6 +16,10 @@ serve:
       #    (the "Allowed CORS origins" of the application in the Thermis portal).
       # Leaving allowed_origins empty means "*". List every SPA origin explicitly
       # (env: SERVE_PUBLIC_CORS_ALLOWED_ORIGINS=https://a.example,https://b.example).
+      # Clients normally reach Hydra through tools/oidc-gateway (the issuer URL), which allows
+      # every origin listed in a registered application's "Allowed CORS origins" for all
+      # endpoints. A new SPA therefore only needs to be registered in the portal; this list
+      # matters only when Hydra's public port is exposed without the gateway.
       enabled: true
       allowed_origins:
         - http://localhost:5174 # dummy-dashboard/ory-app-a

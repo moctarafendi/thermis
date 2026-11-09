@@ -5,7 +5,7 @@ import * as oidc from "openid-client";
 import type { OAuth2Api, OAuth2LoginRequest } from "@ory/hydra-client-fetch";
 import type { Logger } from "pino";
 import type { AuthEnv } from "../env.js";
-import { mapProfile, relyingParty, tenantAllowed, upstreamSubject, type Profile } from "../federation.js";
+import { mapProfile, relyingParty, tenantAllowed, upstreamAddresses, upstreamSubject, type Profile } from "../federation.js";
 import { normaliseEmail } from "@thermis/shared";
 import { decideHomeRealm, isB2cForgotPassword, usesHomeRealmDiscovery } from "../home-realm.js";
 import { isGone } from "../hydra.js";
@@ -432,7 +432,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     const profile = mapProfile(provider, claims as Record<string, unknown>);
     // The provider may answer with a different account than the one typed (for example it reused a
     // browser session left over from someone else). Ask it to re-authenticate once, then give up.
-    if (tx.expectedEmail && profile.email && profile.email !== tx.expectedEmail) {
+    if (tx.expectedEmail && profile.email && !upstreamAddresses(provider, claims as Record<string, unknown>, profile.email).has(tx.expectedEmail)) {
       api.event("LOGIN_REJECTED", { clientId, providerId: provider.id, reason: tx.forced ? "account_mismatch" : "account_mismatch_retry" });
       if (!tx.forced) {
         return res.redirect(303, `${federateHref(tx.challenge, slug)}&login_hint=${encodeURIComponent(tx.expectedEmail)}&force=1`);

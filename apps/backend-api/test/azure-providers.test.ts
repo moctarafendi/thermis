@@ -32,4 +32,20 @@ describe("azureProvidersFromEnv (Duende appsettings Authentication:AAD / ADB2C)"
     const [p] = azureProvidersFromEnv({ AZURE_AD_CLIENT_ID: AAD.AZURE_AD_CLIENT_ID });
     expect(identityProviderInputSchema.safeParse(p!.input).success).toBe(false);
   });
+
+  it("routes the configured e-mail domains (Duende RegisteredDomains) and defaults to every application", () => {
+    const [ad, b2c] = azureProvidersFromEnv({ ...AAD, ...B2C, AZURE_AD_EMAIL_DOMAINS: "ai.astra.co.id, @Astra.co.id", AZURE_B2C_EMAIL_DOMAINS: "affco.co.id", AZURE_B2C_APPLICATIONS: "app-a,App B" });
+    expect(ad!.emailDomains).toEqual([
+      { domain: "ai.astra.co.id", groupLabel: "AIHO-SO" },
+      { domain: "astra.co.id", groupLabel: "AIHO-SO" },
+    ]);
+    expect(ad!.applications).toBe("*");
+    expect(b2c!.emailDomains).toEqual([{ domain: "affco.co.id", groupLabel: "AFFCO" }]);
+    expect(b2c!.applications).toEqual(["app-a", "App B"]);
+  });
+
+  it("can opt out of application assignment", () => {
+    const [ad] = azureProvidersFromEnv({ ...AAD, AZURE_AD_APPLICATIONS: "none" });
+    expect(ad!.applications).toEqual([]);
+  });
 });

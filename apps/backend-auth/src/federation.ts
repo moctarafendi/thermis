@@ -78,6 +78,35 @@ const DEFAULT_MAPPINGS: Record<ProviderRuntime["type"], Record<string, string>> 
   LOCAL: {},
 };
 
+/**
+ * Real Microsoft tokens do not always carry the configured e-mail claim:
+ *  - Entra ID only sends `email` when the user has a mailbox / the optional claim is enabled;
+ *    `preferred_username` (the UPN) is then the address the user signs in with.
+ *  - B2C sends `emails` only when the user flow returns "Email Addresses"; custom policies
+ *    usually send `email` instead.
+ * These are tried, in order, when the mapped claim is empty and the admin did not map `email`.
+ */
+const EMAIL_FALLBACKS: Partial<Record<ProviderRuntime["type"], string[]>> = {
+  ENTRA_ID: ["email", "preferred_username", "upn", "unique_name"],
+  ENTRA_EXTERNAL_ID: ["email", "preferred_username", "emails.0"],
+  AZURE_AD_B2C: ["emails.0", "email", "signInNames.emailAddress"],
+};
+const looksLikeEmail = (v: unknown): v is string => typeof v === "string" && v.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
+/**
+ * Every address the upstream account is known by (mapped e-mail plus the fallback claims). The
+ * typed address only has to match one of them: an Entra user's UPN and mail can differ.
+ */
+export function upstreamAddresses(p: ProviderRuntime, claims: Record<string, unknown>, mapped?: string): Set<string> {
+  const out = new Set<string>();
+  if (mapped) out.add(mapped.toLowerCase());
+  for (const source of EMAIL_FALLBACKS[p.type] ?? []) {
+    const value = readPath(claims, source);
+    if (looksLikeEmail(value)) out.add(value.toLowerCase());
+  }
+  return out;
+}
+
 /** Maps upstream claims to the Thermis profile using defaults + admin-configured mappings. */
 export function mapProfile(p: ProviderRuntime, claims: Record<string, unknown>): Profile {
   const mapping = { ...DEFAULT_MAPPINGS[p.type] };
@@ -95,6 +124,15 @@ export function mapProfile(p: ProviderRuntime, claims: Record<string, unknown>):
     } else {
       const s = str(value);
       if (s) (profile as Record<string, unknown>)[target] = s;
+    }
+  }
+  if (!profile.email && !p.claimMappings.some((m) => m.targetClaim === "email")) {
+    for (const source of EMAIL_FALLBACKS[p.type] ?? []) {
+      const value = readPath(claims, source);
+      if (looksLikeEmail(value)) {
+        profile.email = value;
+        break;
+      }
     }
   }
   if (profile.email) {
