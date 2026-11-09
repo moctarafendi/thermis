@@ -14,6 +14,6 @@ EOT
   echo "Created $ENV_FILE with fresh secrets"
 fi
 set -a; source $ENV_FILE; set +a
-./.tools/hydra migrate sql up -e --yes
+./.tools/hydra/hydra.exe migrate sql up -e --yes
 # --dev permits the http:// issuer on localhost. Never use --dev outside local development.
-exec ./.tools/hydra serve all --config infra/hydra/hydra.yml --dev
+exec ./.tools/hydra/hydra.exe serve all --config infra/hydra/hydra.yml --dev

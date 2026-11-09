@@ -18,6 +18,7 @@ COPY tools/mock-idp/package.json tools/mock-idp/
 
 FROM manifests AS build
 RUN $YARN workspaces focus @thermis/auth
+COPY tsconfig.base.json ./
 COPY packages packages
 COPY apps/backend-auth apps/backend-auth
 RUN $YARN workspace @thermis/auth build

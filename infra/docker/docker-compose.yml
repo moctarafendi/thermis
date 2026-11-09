@@ -10,7 +10,7 @@
 name: thermis
 
 x-api-env: &api-env
-  NODE_ENV: production
+  NODE_ENV: test
   DATABASE_URL: postgresql://thermis:${POSTGRES_PASSWORD}@postgres:5432/thermis?schema=public
   HYDRA_ADMIN_URL: http://hydra:4445
   HYDRA_PUBLIC_URL: http://hydra:4446

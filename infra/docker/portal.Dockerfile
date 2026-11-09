@@ -15,6 +15,7 @@ COPY packages/shared/package.json packages/shared/
 COPY packages/server-kit/package.json packages/server-kit/
 COPY tools/mock-idp/package.json tools/mock-idp/
 RUN $YARN workspaces focus @thermis/portal
+COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY apps/frontend-portal apps/frontend-portal
 # THERMIS_API_URL is read by the /api rewrite at build time and at runtime.

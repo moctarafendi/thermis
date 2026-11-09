@@ -19,9 +19,14 @@ COPY tools/mock-idp/package.json tools/mock-idp/
 
 FROM manifests AS build
 RUN $YARN workspaces focus @thermis/api
+COPY tsconfig.base.json ./
 COPY packages packages
 COPY apps/backend-api apps/backend-api
-RUN $YARN workspace @thermis/api prisma generate && $YARN workspace @thermis/api build
+# prisma.config.ts needs DATABASE_URL just to load, but `prisma generate` and the build never connect to
+# a database. A throwaway value is exported for this single step only; it is not part of the runtime image.
+RUN export DATABASE_URL="postgresql://build:build@localhost:5432/build" \
+ && $YARN workspace @thermis/api prisma generate \
+ && $YARN workspace @thermis/api build
 
 # Production dependencies only (the workspace packages are bundled into dist by tsup).
 FROM manifests AS deps
