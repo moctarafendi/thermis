@@ -51,6 +51,10 @@ describe("oidc-gateway", () => {
 
     // Fake Hydra admin: "good" is a valid caller, "live" is a live token, everything else inactive.
     hydraAdmin = http.createServer(async (req, res) => {
+      if (req.url.startsWith("/admin/clients")) {
+        res.setHeader("content-type", "application/json");
+        return res.end(JSON.stringify([{ client_id: "app-c", allowed_cors_origins: ["https://app-c.example.com/"] }, { client_id: "m2m" }]));
+      }
       assert.equal(req.url, "/admin/oauth2/introspect");
       const form = new URLSearchParams(await readText(req));
       const token = form.get("token");
@@ -119,6 +123,34 @@ describe("oidc-gateway", () => {
     assert.equal(doc.revocation_endpoint, "http://localhost:4444/connect/revocation");
     assert.equal(doc.introspection_endpoint, "http://localhost:4444/connect/introspect");
     assert.equal(doc.issuer, "http://localhost:4444");
+  });
+
+  describe("CORS from registered clients", () => {
+    const allowed = "https://app-c.example.com";
+
+    it("answers the preflight for an origin registered on a client", async () => {
+      const res = await fetch(`${base}/connect/userinfo`, {
+        method: "OPTIONS",
+        headers: { origin: allowed, "access-control-request-method": "GET", "access-control-request-headers": "authorization" },
+      });
+      assert.equal(res.status, 204);
+      assert.equal(res.headers.get("access-control-allow-origin"), allowed);
+      assert.match(res.headers.get("access-control-allow-headers"), /Authorization/);
+      assert.equal(res.headers.get("access-control-allow-credentials"), null);
+    });
+
+    it("adds CORS headers to discovery, JWKS and proxied responses", async () => {
+      for (const path of ["/.well-known/openid-configuration", "/.well-known/openid-configuration/jwks", "/connect/token"]) {
+        const res = await fetch(base + path, path === "/connect/token" ? { method: "POST", headers: { origin: allowed, "content-type": "application/x-www-form-urlencoded" }, body: "a=1" } : { headers: { origin: allowed } });
+        assert.equal(res.headers.get("access-control-allow-origin"), allowed, path);
+        assert.match(res.headers.get("vary") ?? "", /Origin/, path);
+      }
+    });
+
+    it("does not allow an origin no client registered", async () => {
+      const res = await fetch(`${base}/.well-known/openid-configuration`, { headers: { origin: "https://evil.example" } });
+      assert.equal(res.headers.get("access-control-allow-origin"), null);
+    });
   });
 
   it("never proxies the admin API", async () => {

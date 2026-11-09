@@ -16,6 +16,11 @@
 // Hydra-based flows keep working. The discovery document is rewritten so clients that use
 // discovery pick up the new paths automatically. The Hydra admin API is never proxied.
 //
+// CORS: browser apps (SPAs) are allowed when their origin is listed in the "Allowed CORS origins"
+// of any registered client (Hydra admin API, cached for CORS_CACHE_SECONDS) or in the static
+// CORS_ALLOWED_ORIGINS list. Registering an application in the Thermis portal is therefore enough;
+// hydra.yml does not have to be edited per application. Credentials (cookies) are never allowed.
+//
 // No dependencies; Node >= 22.
 import http from "node:http";
 import { pathToFileURL } from "node:url";
@@ -96,14 +101,89 @@ const fetchBuffered = async (url, init) => {
   return { status: res.status, headers: res.headers, body: Buffer.from(await res.arrayBuffer()) };
 };
 
+const CORS_RESPONSE_HEADERS = [
+  "access-control-allow-origin",
+  "access-control-allow-credentials",
+  "access-control-allow-methods",
+  "access-control-allow-headers",
+  "access-control-expose-headers",
+  "access-control-max-age",
+];
+
+const normaliseOrigin = (o) => {
+  try {
+    const u = new URL(o);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.origin : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Origins listed by registered clients (`allowed_cors_origins`), refreshed in the background. */
+export function clientOrigins({ adminUrl, ttlMs = 30_000, log = () => {}, fetchImpl = fetch }) {
+  let cache = { at: 0, origins: new Set() };
+  let inflight = null;
+  const load = async () => {
+    const origins = new Set();
+    let next = `${adminUrl}/admin/clients?page_size=500`;
+    for (let page = 0; next && page < 50; page++) {
+      const res = await fetchImpl(next, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) });
+      if (res.status !== 200) throw new Error(`admin clients returned ${res.status}`);
+      for (const c of await res.json()) for (const o of c.allowed_cors_origins ?? []) {
+        const n = normaliseOrigin(o);
+        if (n) origins.add(n);
+      }
+      // Hydra paginates with RFC 8288 Link headers (page_token).
+      const link = res.headers.get("link") ?? "";
+      const m = /<([^>]+)>;\s*rel="next"/.exec(link);
+      next = m ? new URL(m[1], adminUrl).href : null;
+    }
+    return origins;
+  };
+  return async () => {
+    if (Date.now() - cache.at < ttlMs) return cache.origins;
+    inflight ??= load()
+      .then((origins) => (cache = { at: Date.now(), origins }))
+      .catch((err) => {
+        // Keep serving the last known list; retry soon.
+        log({ level: "warn", msg: "could not load client CORS origins", error: err.message });
+        cache = { at: Date.now() - ttlMs + 5_000, origins: cache.origins };
+      })
+      .finally(() => (inflight = null));
+    await inflight;
+    return cache.origins;
+  };
+}
+
 export function createGateway(config) {
   const upstream = new URL(config.upstreamUrl);
   const adminUrl = config.adminUrl.replace(/\/$/, "");
   const requiredScope = config.introspectRequiredScope?.trim() || "";
   const log = config.log ?? ((entry) => console.log(JSON.stringify(entry)));
+  const staticOrigins = new Set((config.corsAllowedOrigins ?? []).map(normaliseOrigin).filter(Boolean));
+  const dynamicOrigins = config.dynamicCors === false ? async () => new Set() : clientOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000, log });
+
+  /** The request's Origin when it is allowed, otherwise null (Hydra's own CORS config then applies). */
+  const allowedOrigin = async (req) => {
+    const origin = normaliseOrigin(String(req.headers.origin ?? ""));
+    if (!origin) return null;
+    if (staticOrigins.has("*") || staticOrigins.has(origin)) return origin;
+    return (await dynamicOrigins()).has(origin) ? origin : null;
+  };
+
+  /** Replaces whatever CORS headers a response carries with the gateway's decision. */
+  const corsHeaders = (headers, origin) => {
+    if (!origin) return headers;
+    for (const h of CORS_RESPONSE_HEADERS) delete headers[h];
+    headers["access-control-allow-origin"] = origin;
+    headers["access-control-expose-headers"] = "WWW-Authenticate";
+    const vary = String(headers.vary ?? "");
+    headers.vary = vary ? (/\borigin\b/i.test(vary) ? vary : `${vary}, Origin`) : "Origin";
+    return headers;
+  };
 
   /** Streams the request to Hydra's public port under `targetPath` and streams the response back. */
-  const proxy = (req, res, targetPath, search) => {
+  const proxy = (req, res, targetPath, search, origin = null) => {
     const upstreamReq = http.request(
       {
         protocol: upstream.protocol,
@@ -119,7 +199,7 @@ export function createGateway(config) {
         for (const [name, value] of Object.entries(upstreamRes.headers)) {
           if (!HOP_BY_HOP.has(name)) headers[name] = value;
         }
-        res.writeHead(upstreamRes.statusCode ?? 502, headers);
+        res.writeHead(upstreamRes.statusCode ?? 502, corsHeaders(headers, origin));
         upstreamRes.pipe(res);
       },
     );
@@ -133,7 +213,7 @@ export function createGateway(config) {
   };
 
   /** Fetches Hydra's discovery document and rewrites the endpoint paths. */
-  const discovery = async (req, res) => {
+  const discovery = async (req, res, origin = null) => {
     let doc;
     try {
       const upstreamRes = await fetchBuffered(new URL(DISCOVERY_PATH, upstream), {
@@ -160,11 +240,17 @@ export function createGateway(config) {
     delete doc.device_authorization_endpoint;
 
     const payload = JSON.stringify(doc);
-    res.writeHead(200, {
-      "content-type": "application/json",
-      "content-length": Buffer.byteLength(payload),
-      "cache-control": "public, max-age=60",
-    });
+    res.writeHead(
+      200,
+      corsHeaders(
+        {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(payload),
+          "cache-control": "public, max-age=60",
+        },
+        origin,
+      ),
+    );
     res.end(req.method === "HEAD" ? undefined : payload);
   };
 
@@ -234,9 +320,37 @@ export function createGateway(config) {
     }
   };
 
-  return http.createServer((req, res) => {
+  const handle = async (req, res) => {
     const url = new URL(req.url ?? "/", "http://gateway.local");
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    const origin = req.headers.origin ? await allowedOrigin(req).catch(() => null) : null;
+
+    // CORS preflight for an allowed origin is answered here (Hydra only knows its static list).
+    if (req.method === "OPTIONS" && origin && req.headers["access-control-request-method"]) {
+      res.writeHead(204, {
+        ...corsHeaders({}, origin),
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-headers": "Authorization, Content-Type",
+        "access-control-max-age": "600",
+        "content-length": "0",
+      });
+      res.end();
+      return;
+    }
+    if (origin) {
+      const writeHead = res.writeHead.bind(res);
+      res.writeHead = (status, ...rest) => {
+        const hdrs = typeof rest[0] === "object" ? rest[0] : rest[1];
+        if (hdrs && typeof hdrs === "object") {
+          corsHeaders(hdrs, origin);
+        } else {
+          for (const h of CORS_RESPONSE_HEADERS) res.removeHeader(h);
+          res.setHeader("access-control-allow-origin", origin);
+          res.setHeader("vary", "Origin");
+        }
+        return writeHead(status, ...rest);
+      };
+    }
 
     if (path === INTROSPECT_PATH) {
       introspect(req, res).catch((err) => {
@@ -246,7 +360,7 @@ export function createGateway(config) {
       return;
     }
     if ((req.method === "GET" || req.method === "HEAD") && path === DISCOVERY_PATH) {
-      discovery(req, res).catch(() => {
+      discovery(req, res, origin).catch(() => {
         if (!res.headersSent) json(res, 500, { error: "server_error" });
       });
       return;
@@ -255,7 +369,14 @@ export function createGateway(config) {
     if (path === "/admin" || path.startsWith("/admin/")) {
       return json(res, 404, { error: "not_found" });
     }
-    proxy(req, res, ROUTES[path] ?? url.pathname, url.search);
+    proxy(req, res, ROUTES[path] ?? url.pathname, url.search, origin);
+  };
+
+  return http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      log({ level: "error", msg: "request failed", error: err.message });
+      if (!res.headersSent) json(res, 500, { error: "server_error" });
+    });
   });
 }
 
@@ -265,6 +386,9 @@ if (isMain) {
     upstreamUrl: process.env.UPSTREAM_URL ?? "http://127.0.0.1:4446",
     adminUrl: process.env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:4445",
     introspectRequiredScope: process.env.INTROSPECT_REQUIRED_SCOPE ?? "",
+    corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean),
+    corsCacheMs: Number(process.env.CORS_CACHE_SECONDS ?? 30) * 1000,
+    dynamicCors: process.env.CORS_FROM_CLIENTS !== "false",
   };
   const port = Number(process.env.PORT ?? 4444);
   const host = process.env.HOST ?? "0.0.0.0";

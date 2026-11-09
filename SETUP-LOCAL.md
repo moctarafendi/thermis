@@ -148,6 +148,9 @@ Diisi di **`apps/backend-api/.env`**, lalu diterapkan dengan `yarn workspace @th
 | *(baru)* user flow sign-in B2C, mis. `B2C_1_signin` | `AZURE_B2C_POLICY` |
 | `ADB2CUrl:ForgotPasswordPolicy` | `AZURE_B2C_PASSWORD_RESET_URL` |
 | Cek user via Graph (selalu aktif di Duende) | `AZURE_AD_USER_LOOKUP` / `AZURE_B2C_USER_LOOKUP` = `true` |
+| `RegisteredDomains` (Group `AIHO-SO`) | `AZURE_AD_EMAIL_DOMAINS=ai.astra.co.id,…` |
+| `RegisteredDomains` (Group `AFFCO`) | `AZURE_B2C_EMAIL_DOMAINS=…` |
+| *(baru)* aplikasi yang boleh login lewat provider ini | `AZURE_AD_APPLICATIONS` / `AZURE_B2C_APPLICATIONS` = `*` (default, semua app kecuali portal admin), daftar client ID / nama app dipisah koma, atau `none` |
 
 Seed menyimpan client secret **terenkripsi** di DB dengan `THERMIS_ENCRYPTION_KEYS`. Kehilangan
 kunci itu = semua secret provider harus diisi ulang, jadi simpan kunci itu di password manager/vault.
@@ -198,8 +201,18 @@ Output seed yang diharapkan bila credential Azure diisi:
 
 ```
 [seed] azure provider 'astra-ad' (ENTRA_ID) created from env
+[seed]   e-mail domain ai.astra.co.id (AIHO-SO) -> astra-ad (was maya-workforce)
+[seed]   'astra-ad' allowed for App A, App B, Test C (3 newly assigned)
 [seed] azure provider 'astra-b2c' (AZURE_AD_B2C) created from env
+[seed]   e-mail domain affco.co.id (AFFCO) -> astra-b2c
+[seed]   'astra-b2c' allowed for App A, App B, Test C (3 newly assigned)
 ```
+
+> **Dari mock ke Azure asli.** Provider saja tidak cukup: halaman e-mail-first memilih provider
+> dari **domain e-mail**, dan aplikasi hanya boleh memakai provider yang **di-assign** ke aplikasi
+> itu. Tanpa `AZURE_*_EMAIL_DOMAINS`, user `@ai.astra.co.id` mendapat "Invalid e-mail domain";
+> tanpa assignment, "Accounts from this e-mail domain cannot sign in to this application". Seed
+> sekarang mengurus keduanya, dan memindahkan domain yang sebelumnya menunjuk ke provider mock.
 
 Setiap kali nilai Azure di `.env` berubah (mis. client secret diperpanjang), jalankan lagi
 `yarn workspace @thermis/api seed`. Dev server tidak perlu di-restart.
@@ -272,6 +285,8 @@ AZURE_AD_CLIENT_ID=<Application (client) ID>
 AZURE_AD_CLIENT_SECRET=<client secret value>
 AZURE_AD_PASSWORD_RESET_URL=<ADUrl:ForgotPasswordPolicy>
 AZURE_AD_USER_LOOKUP=true        # cek user via Graph, perlu User.Read.All
+AZURE_AD_EMAIL_DOMAINS=ai.astra.co.id   # RegisteredDomains grup AIHO-SO, pisahkan dengan koma
+# AZURE_AD_APPLICATIONS=*        # default: semua app user-facing (App A, App B, …)
 
 # Authentication:ADB2C
 AZURE_B2C_TENANT_ID=<tenant GUID>
@@ -280,6 +295,7 @@ AZURE_B2C_POLICY=B2C_1_signin
 AZURE_B2C_CLIENT_ID=<client id>
 AZURE_B2C_CLIENT_SECRET=<client secret>
 AZURE_B2C_PASSWORD_RESET_URL=<ADB2CUrl:ForgotPasswordPolicy>
+AZURE_B2C_EMAIL_DOMAINS=<domain AFFCO, pisahkan dengan koma>
 ```
 
 Lalu jalankan:
@@ -359,7 +375,8 @@ Portal → *Audit logs* / *Dashboard* mencatat `LOGIN_SUCCESS`, `LOGIN_FAILURE` 
 
 | Gejala | Penyebab & solusi |
 |---|---|
-| App: "Request to http://localhost:4444/... failed" | CORS. Origin app harus ada di `serve.public.cors.allowed_origins` (`infra/hydra/hydra.yml`) **dan** *Allowed CORS origins* aplikasi di portal. Restart Hydra setelah mengubah YAML. |
+| App: "Request to http://localhost:4444/... failed" | CORS. Isi *Allowed CORS origins* aplikasi di portal (mis. `https://app-c.example.com`). Gateway `:4444` mengizinkan origin itu otomatis (cache ±30 detik) — `hydra.yml` tidak perlu diubah per aplikasi. Origin tambahan tanpa aplikasi: env gateway `CORS_ALLOWED_ORIGINS`. |
+| Login Microsoft sukses tapi e-mail kosong / "signed in as a different account" | Token Entra tidak membawa `email` → Thermis memakai `preferred_username` (UPN). Bila UPN ≠ alamat mail, tambahkan optional claim `email` (langkah 2a-4). B2C: user flow harus mengembalikan claim **Email Addresses**. |
 | App: `invalid_client` saat tukar token | Aplikasi tidak didaftarkan sebagai SPA / auth method bukan `none`. |
 | Hydra error `redirect_uri ... does not match` | Redirect URI di portal harus persis `http://localhost:5174/callback` (tanpa slash di akhir). |
 | Login page: "This application is not registered" | `client_id` di `.env.local` salah, atau aplikasi dibuat di Hydra lain. |
