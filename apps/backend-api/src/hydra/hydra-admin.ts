@@ -36,6 +36,8 @@ export interface HydraDiscovery {
   jwks_uri: string;
   end_session_endpoint: string;
   revocation_endpoint: string;
+  /** Only present in the discovery document served by the OIDC gateway, never by Hydra itself. */
+  introspection_endpoint?: string;
 }
 
 /**

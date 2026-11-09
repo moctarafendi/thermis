@@ -29,18 +29,41 @@ export function SecretOnce({ clientId, clientSecret }: { clientId: string; clien
 }
 
 export function EndpointList({ endpoints }: { endpoints: OidcEndpoints }) {
+  const row = (label: string, value: string) => ({ label, value, copy: value, mono: true });
+  const legacy = endpoints.legacy;
   return (
-    <KeyValue
-      items={[
-        { label: "Issuer URL", value: endpoints.issuer, copy: endpoints.issuer, mono: true },
-        { label: "OIDC discovery", value: endpoints.discoveryUrl, copy: endpoints.discoveryUrl, mono: true },
-        { label: "Authorization endpoint", value: endpoints.authorizationEndpoint, copy: endpoints.authorizationEndpoint, mono: true },
-        { label: "Token endpoint", value: endpoints.tokenEndpoint, copy: endpoints.tokenEndpoint, mono: true },
-        { label: "UserInfo endpoint", value: endpoints.userinfoEndpoint, copy: endpoints.userinfoEndpoint, mono: true },
-        { label: "JWKS URI", value: endpoints.jwksUri, copy: endpoints.jwksUri, mono: true },
-        { label: "End session endpoint", value: endpoints.endSessionEndpoint, copy: endpoints.endSessionEndpoint, mono: true },
-        { label: "Revocation endpoint", value: endpoints.revocationEndpoint, copy: endpoints.revocationEndpoint, mono: true },
-      ]}
-    />
+    <div className="space-y-6">
+      <KeyValue
+        items={[
+          row("Issuer URL", endpoints.issuer),
+          row("OIDC discovery", endpoints.discoveryUrl),
+          row("Authorization endpoint", endpoints.authorizationEndpoint),
+          row("Token endpoint", endpoints.tokenEndpoint),
+          row("UserInfo endpoint", endpoints.userinfoEndpoint),
+          row("JWKS URI", endpoints.jwksUri),
+          row("End session endpoint", endpoints.endSessionEndpoint),
+          row("Revocation endpoint", endpoints.revocationEndpoint),
+          ...(endpoints.introspectionEndpoint ? [row("Introspection endpoint", endpoints.introspectionEndpoint)] : []),
+        ]}
+      />
+      {legacy && (
+        <div>
+          {/* TEMPORARY: remove this block (and `legacy` in the DTO/API) once clients use /connect/*. */}
+          <p className="mb-2 text-sm text-muted-foreground">
+            Hydra-generated paths. Still work for now, but will be removed. Use the endpoints above.
+          </p>
+          <KeyValue
+            items={[
+              row("Authorization (legacy)", legacy.authorizationEndpoint),
+              row("Token (legacy)", legacy.tokenEndpoint),
+              row("UserInfo (legacy)", legacy.userinfoEndpoint),
+              row("JWKS (legacy)", legacy.jwksUri),
+              row("End session (legacy)", legacy.endSessionEndpoint),
+              row("Revocation (legacy)", legacy.revocationEndpoint),
+            ]}
+          />
+        </div>
+      )}
+    </div>
   );
 }

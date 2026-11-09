@@ -59,6 +59,17 @@ export interface OidcEndpoints {
   jwksUri: string;
   endSessionEndpoint: string;
   revocationEndpoint: string;
+  /** Present when the OIDC gateway is in front of Hydra. */
+  introspectionEndpoint?: string;
+  /** TEMPORARY: Hydra-generated native paths, shown during the transition to /connect/*. Remove later. */
+  legacy?: {
+    authorizationEndpoint: string;
+    tokenEndpoint: string;
+    userinfoEndpoint: string;
+    jwksUri: string;
+    endSessionEndpoint: string;
+    revocationEndpoint: string;
+  };
   introspectionNote: string;
   discoveryUrl: string;
 }
