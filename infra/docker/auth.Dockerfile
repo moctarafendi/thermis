@@ -1,5 +1,10 @@
 # Thermis login & consent app. Build from the repository root.
 FROM node:24.14-alpine AS base
+
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG NO_PROXY
+
 RUN apk add --no-cache tini
 WORKDIR /repo
 # Yarn 4 is committed in .yarn/releases: no download from repo.yarnpkg.com at build time.
