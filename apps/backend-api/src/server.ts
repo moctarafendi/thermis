@@ -2,6 +2,7 @@ import { loadEnv } from "./config/env.js";
 import type { AppContext } from "./context.js";
 import { createApiApp, createInternalApp } from "./app.js";
 import { HydraAdmin } from "./hydra/hydra-admin.js";
+import { proxySettings, setOutboundTrace } from "@thermis/server-kit";
 import { createLogger } from "./lib/logger.js";
 import { createPrisma } from "./lib/prisma.js";
 import { ReconciliationService } from "./modules/reconciliation/reconciliation.service.js";
@@ -9,6 +10,15 @@ import { AesGcmVault } from "./security/vault.js";
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, env.NODE_ENV === "development");
+
+// Every outbound request (discovery, JWKS, token endpoint probes, directory lookups): host, path, direct or via proxy, status, time.
+setOutboundTrace((e) => (e.error ? logger.warn({ outbound: e }, "outbound request failed") : logger.info({ outbound: e }, "outbound request")));
+try {
+  const proxy = proxySettings();
+  logger.info(proxy ? { proxy: new URL(proxy.uri).host, noProxy: proxy.noProxy, allowedHosts: proxy.allowedHosts } : { proxy: null }, "outbound proxy configuration");
+} catch (err) {
+  logger.error({ err: (err as Error).message }, "invalid outbound proxy configuration");
+}
 const ctx: AppContext = {
   env,
   logger,

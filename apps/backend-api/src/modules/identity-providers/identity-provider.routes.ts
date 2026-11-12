@@ -13,11 +13,16 @@ export function identityProviderRouter(ctx: AppContext): Router {
 
   r.get("/", requirePermission("identity-providers:read"), async (_req, res) => res.json(await svc.list()));
 
+  const requested = (what: string, req: { id?: unknown; admin?: { id?: string }; body?: Record<string, unknown> }) =>
+    ctx.logger.info({ reqId: req.id, adminId: req.admin?.id, type: req.body?.type, name: req.body?.name, slug: req.body?.slug ?? null }, `identity provider ${what} requested`);
+
   r.post("/discover", requirePermission("identity-providers:write"), outbound, async (req, res) => {
+    requested("discovery", req);
     res.json(await svc.discover(parse(discoveryRequestSchema, req.body)));
   });
 
   r.post("/test", requirePermission("identity-providers:write"), outbound, async (req, res) => {
+    requested("test (unsaved)", req);
     res.json(await svc.testDraft(parse(identityProviderInputSchema, req.body)));
   });
 
@@ -38,6 +43,7 @@ export function identityProviderRouter(ctx: AppContext): Router {
   });
 
   r.post("/:id/test", requirePermission("identity-providers:read"), outbound, async (req, res) => {
+    ctx.logger.info({ reqId: req.id, adminId: req.admin?.id, providerId: req.params.id }, "identity provider test (saved) requested");
     res.json(await svc.test(uuidParam(req), actorOf(req)));
   });
 

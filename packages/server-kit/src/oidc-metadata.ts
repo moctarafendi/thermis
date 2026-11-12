@@ -1,7 +1,7 @@
-import { connect as tlsConnect } from "node:tls";
+import { connect as tlsConnect, type ConnectionOptions } from "node:tls";
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { DiscoveredMetadata, ProviderCheck } from "@thermis/shared";
-import { assertFetchableUrl, isPublicAddress, safeFetch, safeFetchJson, SafeFetchError, type SafeFetchOptions } from "./safe-fetch";
+import { assertFetchableUrl, assertProxiedHost, connectViaProxy, isPublicAddress, proxyFor, safeFetch, safeFetchJson, SafeFetchError, type SafeFetchOptions } from "./safe-fetch";
 
 /**
  * What the provider adapter expects the discovered metadata to look like.
@@ -167,7 +167,8 @@ export async function checkJwks(jwksUri: string, fetchOpts: SafeFetchOptions): P
 }
 
 /** Opens a TLS connection (with SSRF-guarded resolution) and inspects the certificate. */
-export async function checkTls(url: string, fetchOpts: SafeFetchOptions): Promise<ProviderCheck> {
+/** `tlsOptions.ca` exists for tests; production callers use the platform trust store (plus NODE_EXTRA_CA_CERTS). */
+export async function checkTls(url: string, fetchOpts: SafeFetchOptions, tlsOptions: { ca?: string } = {}): Promise<ProviderCheck> {
   const label = "TLS certificate";
   let target: URL;
   try {
@@ -176,12 +177,25 @@ export async function checkTls(url: string, fetchOpts: SafeFetchOptions): Promis
     return fail("tls", label, describe(err));
   }
   if (target.protocol !== "https:") return warn("tls", label, "Plain HTTP endpoint (development only)");
+  let viaProxy = false;
   try {
-    const addrs = await dnsLookup(target.hostname, { all: true });
-    const addr = addrs.find((a) => isPublicAddress(a.address));
-    if (!addr || addrs.some((a) => !isPublicAddress(a.address))) return fail("tls", label, "Host resolves to a non-public address");
+    const port = Number(target.port || 443);
+    const proxy = proxyFor(target, fetchOpts);
+    viaProxy = !!proxy;
+    let connectOpts: ConnectionOptions;
+    if (proxy) {
+      // The proxy resolves DNS, so the address check below cannot run; assertProxiedHost applies the host policy instead.
+      assertProxiedHost(target, fetchOpts, proxy);
+      connectOpts = { socket: await connectViaProxy(proxy.uri, target.hostname, port), servername: target.hostname, timeout: 5_000 };
+    } else {
+      const addrs = await dnsLookup(target.hostname, { all: true });
+      const addr = addrs.find((a) => isPublicAddress(a.address));
+      if (!addr || addrs.some((a) => !isPublicAddress(a.address))) return fail("tls", label, "Host resolves to a non-public address");
+      connectOpts = { host: addr.address, port, servername: target.hostname, timeout: 5_000 };
+    }
+    if (tlsOptions.ca) connectOpts.ca = tlsOptions.ca;
     const cert = await new Promise<{ validTo: Date; issuer: string; subject: string }>((resolve, reject) => {
-      const socket = tlsConnect({ host: addr.address, port: Number(target.port || 443), servername: target.hostname, timeout: 5_000 }, () => {
+      const socket = tlsConnect(connectOpts, () => {
         const c = socket.getPeerCertificate();
         socket.end();
         if (!socket.authorized) return reject(new Error(`Certificate not trusted: ${socket.authorizationError}`));
@@ -191,12 +205,14 @@ export async function checkTls(url: string, fetchOpts: SafeFetchOptions): Promis
       socket.on("error", reject);
     });
     const days = Math.floor((cert.validTo.getTime() - Date.now()) / 86_400_000);
-    const detail = `${cert.subject}, issued by ${cert.issuer}, expires in ${days} day(s)`;
+    const detail = `${cert.subject}, issued by ${cert.issuer}, expires in ${days} day(s)${proxy ? `, checked through proxy ${new URL(proxy.uri).host}` : ""}`;
     if (days < 0) return fail("tls", label, `Expired: ${detail}`);
     if (days < 14) return warn("tls", label, detail);
     return pass("tls", label, detail);
   } catch (err) {
-    return fail("tls", label, describe(err));
+    const msg = describe(err);
+    const hint = viaProxy && /certificate|self[- ]signed/i.test(msg) ? " (if the proxy inspects TLS, trust its CA with NODE_EXTRA_CA_CERTS)" : "";
+    return fail("tls", label, msg + hint);
   }
 }
 

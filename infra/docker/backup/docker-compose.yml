@@ -1,0 +1,147 @@
+# Thermis local stack.
+name: thermis
+
+x-build-proxy: &build-proxy
+  HTTP_PROXY: ${HTTP_PROXY:-}
+  HTTPS_PROXY: ${HTTPS_PROXY:-}
+  NO_PROXY: ${NO_PROXY:-}
+
+x-api-env: &api-env
+  NODE_ENV: test
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/${POSTGRES_DB_NAME}?schema=public
+  HYDRA_ADMIN_URL: http://hydra:4445
+  HYDRA_PUBLIC_URL: http://hydra:4446
+  INTERNAL_HOST: 0.0.0.0
+  THERMIS_ENCRYPTION_KEYS: ${THERMIS_ENCRYPTION_KEYS}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+  TOKEN_HOOK_KEY: ${TOKEN_HOOK_KEY}
+  PORTAL_ORIGIN: http://localhost:3000
+  AUTH_APP_PUBLIC_URL: http://localhost:3001
+  ADMIN_PORTAL_CLIENT_SECRET: ${ADMIN_PORTAL_CLIENT_SECRET}
+  COOKIE_SECURE: "false"
+  TRUST_PROXY: uniquelocal
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@thermis.local}
+  BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
+
+services:
+
+  hydra-migrate:
+    image: oryd/hydra:v26.2.0
+    command: migrate sql up -e --yes
+    environment:
+      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/hydra?sslmode=disable
+    restart: on-failure
+
+  hydra:
+    image: oryd/hydra:v26.2.0
+    command: serve all --config /etc/config/hydra/hydra.yml --dev
+    volumes:
+      - ../hydra/hydra.yml:/etc/config/hydra/hydra.yml:ro
+    environment:
+      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/hydra?sslmode=disable
+      SERVE_ADMIN_HOST: 0.0.0.0
+      SECRETS_SYSTEM: ${HYDRA_SECRETS_SYSTEM:?Required}
+      SECRETS_COOKIE: ${HYDRA_SECRETS_COOKIE:?Required}
+
+      URLS_SELF_ISSUER: ${HYDRA_ISSUER:?Required}
+      URLS_LOGIN: ${HYDRA_LOGIN_URL:?Required}
+      URLS_CONSENT: ${HYDRA_CONSENT_URL:?Required}
+      URLS_LOGOUT: ${HYDRA_LOGOUT_URL:?Required}
+      URLS_ERROR: ${HYDRA_ERROR_URL:?Required}
+      URLS_POST_LOGOUT_REDIRECT: ${HYDRA_POST_LOGOUT_URL:?Required}
+
+      SERVE_PUBLIC_CORS_ALLOWED_ORIGINS: ${HYDRA_CORS_ORIGINS:?Required}
+
+      OAUTH2_TOKEN_HOOK_URL: http://api:4001/internal/v1/hooks/token
+      OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE: ${TOKEN_HOOK_KEY:?Required}
+
+    depends_on:
+      hydra-migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test: ["CMD", "hydra", "version"]
+      interval: 10s
+
+  gateway:
+    image: node:22-alpine
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    volumes:
+      - ../../tools/oidc-gateway/server.mjs:/app/server.mjs:ro
+    environment:
+      PORT: "4444"
+      HOST: 0.0.0.0
+      UPSTREAM_URL: http://hydra:4446
+      HYDRA_ADMIN_URL: http://hydra:4445
+    ports:
+      - "4444:4444"
+    depends_on:
+      hydra:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4444/.well-known/openid-configuration"]
+      interval: 10s
+      retries: 12
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/api.Dockerfile
+      args: *build-proxy
+
+    environment: *api-env
+
+    command:
+      - sh
+      - -c
+      - node_modules/.bin/prisma migrate deploy && node dist/scripts/seed.js && exec node dist/server.js
+
+    depends_on:
+      hydra:
+        condition: service_started
+
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health/ready"]
+      interval: 10s
+      retries: 12
+
+  auth:
+    build:
+      context: ../..
+      dockerfile: infra/docker/auth.Dockerfile
+      args: *build-proxy
+
+    environment:
+      NODE_ENV: production
+      PUBLIC_URL: http://localhost:3001
+      HYDRA_ADMIN_URL: http://hydra:4445
+      INTERNAL_API_URL: http://api:4001
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+      COOKIE_SECRET: ${AUTH_COOKIE_SECRET}
+      TRUST_PROXY: uniquelocal
+
+    ports:
+      - "3001:3001"
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+  portal:
+    build:
+      context: ../..
+      dockerfile: infra/docker/portal.Dockerfile
+      args:
+        <<: *build-proxy
+        THERMIS_API_URL: http://api:4000
+
+    environment:
+      THERMIS_API_URL: http://api:4000
+
+    ports:
+      - "3000:3000"
+
+    depends_on:
+      api:
+        condition: service_healthy

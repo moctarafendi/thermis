@@ -15,8 +15,11 @@ import {
   checkScopes,
   checkTls,
   discoverMetadata,
+  proxyFor,
+  proxySettings,
   validateMetadata,
   type DiscoveryResult,
+  type SafeFetchOptions,
 } from "@thermis/server-kit";
 import type { Actor, AppContext } from "../../context.js";
 import { AppError } from "../../lib/errors.js";
@@ -135,23 +138,66 @@ export class IdentityProviderService {
     rp: { clientId: string; clientSecret: string | null; authMethod: string; scopes: string[]; callbackUrl: string },
   ): Promise<ProviderHealthResult> {
     const started = Date.now();
-    const checks: ProviderCheck[] = [];
-    const discovery = manualRaw
-      ? validateMetadata(manualRaw, adapter.discoveryUrl, adapter.expectation, adapter.fetchOptions, [
-          { id: "discovery", label: "Discovery metadata", status: "warn", detail: "Manual configuration: discovery not used, provider capabilities not verified" },
-        ])
-      : await discoverMetadata(adapter.discoveryUrl, adapter.expectation, adapter.fetchOptions);
-    checks.push(...discovery.checks);
-    const md = discovery.metadata;
-    if (md) {
-      const [tls, jwks, creds] = await Promise.all([
-        checkTls(md.issuer.startsWith("https:") ? md.tokenEndpoint : md.issuer, adapter.fetchOptions),
-        checkJwks(md.jwksUri, adapter.fetchOptions),
-        checkClientCredentials(md.tokenEndpoint, rp.clientId, rp.clientSecret, rp.authMethod, rp.callbackUrl, adapter.fetchOptions),
-      ]);
-      checks.push(tls, jwks, creds, manualRaw ? { id: "scopes", label: "Required OIDC scopes", status: rp.scopes.includes("openid") ? "pass" : "fail", detail: rp.scopes.join(" ") } : checkScopes(rp.scopes, md.scopesSupported));
+    // Everything logged here is safe to share: no client secret, no query strings; only whether a secret exists.
+    const log = this.ctx.logger.child({ component: "provider-test", testId: randomUUID().slice(0, 8) });
+    log.info(
+      {
+        discoveryUrl: adapter.discoveryUrl,
+        authority: adapter.authority,
+        manualMetadata: !!manualRaw,
+        clientId: rp.clientId,
+        hasClientSecret: !!rp.clientSecret,
+        authMethod: rp.authMethod,
+        scopes: rp.scopes,
+        callbackUrl: rp.callbackUrl,
+        hostAllowList: adapter.fetchOptions.allowedHostSuffixes ?? null,
+        outbound: outboundInfo(adapter.discoveryUrl, adapter.fetchOptions),
+      },
+      "provider test started",
+    );
+    const note = (c: ProviderCheck, ms: number) => {
+      const fields = { check: c.id, status: c.status, ms, detail: c.detail };
+      if (c.status === "fail") log.warn(fields, `provider test check ${c.id}: ${c.status}`);
+      else log.info(fields, `provider test check ${c.id}: ${c.status}`);
+    };
+    const timed = async (p: Promise<ProviderCheck>): Promise<ProviderCheck> => {
+      const t = Date.now();
+      const c = await p;
+      note(c, Date.now() - t);
+      return c;
+    };
+    try {
+      const checks: ProviderCheck[] = [];
+      const t0 = Date.now();
+      const discovery = manualRaw
+        ? validateMetadata(manualRaw, adapter.discoveryUrl, adapter.expectation, adapter.fetchOptions, [
+            { id: "discovery", label: "Discovery metadata", status: "warn", detail: "Manual configuration: discovery not used, provider capabilities not verified" },
+          ])
+        : await discoverMetadata(adapter.discoveryUrl, adapter.expectation, adapter.fetchOptions);
+      for (const c of discovery.checks) note(c, Date.now() - t0);
+      checks.push(...discovery.checks);
+      const md = discovery.metadata;
+      if (md) {
+        const [tls, jwks, creds] = await Promise.all([
+          timed(checkTls(md.issuer.startsWith("https:") ? md.tokenEndpoint : md.issuer, adapter.fetchOptions)),
+          timed(checkJwks(md.jwksUri, adapter.fetchOptions)),
+          timed(checkClientCredentials(md.tokenEndpoint, rp.clientId, rp.clientSecret, rp.authMethod, rp.callbackUrl, adapter.fetchOptions)),
+        ]);
+        const scopes: ProviderCheck = manualRaw ? { id: "scopes", label: "Required OIDC scopes", status: rp.scopes.includes("openid") ? "pass" : "fail", detail: rp.scopes.join(" ") } : checkScopes(rp.scopes, md.scopesSupported);
+        note(scopes, 0);
+        checks.push(tls, jwks, creds, scopes);
+      } else {
+        log.warn({ reason: "discovery produced no usable metadata; the remaining checks were skipped" }, "provider test stopped early");
+      }
+      const status = overall(checks);
+      const summary = { status, durationMs: Date.now() - started, failed: checks.filter((c) => c.status === "fail").map((c) => c.id) };
+      if (status === "UNHEALTHY") log.warn(summary, "provider test finished");
+      else log.info(summary, "provider test finished");
+      return { status, checks, durationMs: Date.now() - started, checkedAt: new Date().toISOString() };
+    } catch (err) {
+      log.error({ err, durationMs: Date.now() - started }, "provider test crashed");
+      throw err;
     }
-    return { status: overall(checks), checks, durationMs: Date.now() - started, checkedAt: new Date().toISOString() };
   }
 
   private async testLocal(): Promise<ProviderHealthResult> {
@@ -419,6 +465,24 @@ export class IdentityProviderService {
         checkedAt: h.checkedAt.toISOString(),
       })),
     };
+  }
+}
+
+/** What the outbound policy will do for this URL, for logs. Never includes proxy credentials. */
+function outboundInfo(url: string, fetchOptions: SafeFetchOptions): Record<string, unknown> {
+  const env = { OUTBOUND_PROXY_URL: !!process.env.OUTBOUND_PROXY_URL, HTTPS_PROXY: !!process.env.HTTPS_PROXY, NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS ?? null };
+  try {
+    const settings = proxySettings();
+    if (!settings) return { proxy: null, env };
+    return {
+      proxy: new URL(settings.uri).host,
+      viaProxyForThisHost: proxyFor(new URL(url), fetchOptions) !== null,
+      noProxy: settings.noProxy,
+      allowedHosts: settings.allowedHosts,
+      env,
+    };
+  } catch (err) {
+    return { proxyConfigError: (err as Error).message, env };
   }
 }
 
