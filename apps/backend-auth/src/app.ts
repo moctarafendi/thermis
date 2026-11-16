@@ -51,10 +51,10 @@ export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: Inter
   app.use(cookieParser());
   app.get("/health/live", (_req, res) => res.json({ status: "ok" }));
   app.use(flowRouter(deps));
-  app.use((_req, res) => res.status(404).type("html").send(layout("Not found", html`<h1>Page not found</h1>`)));
+  app.use((_req, res) => res.status(404).type("html").send(layout("Not found", html`<h1>Page not found</h1>`, { basePath: deps.env.basePath })));
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     deps.logger.error({ err }, "unhandled error in login app");
-    res.status(500).type("html").send(layout("Error", html`<h1>Something went wrong</h1><p class="muted">The sign-in service could not complete your request. Return to the application and try again.</p>`));
+    res.status(500).type("html").send(layout("Error", html`<h1>Something went wrong</h1><p class="muted">The sign-in service could not complete your request. Return to the application and try again.</p>`, { basePath: deps.env.basePath }));
   });
   return app;
 }

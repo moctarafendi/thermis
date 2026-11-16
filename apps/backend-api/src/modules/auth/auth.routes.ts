@@ -6,6 +6,7 @@ import type { AppContext } from "../../context.js";
 import { newSessionToken, sha256 } from "../../http/middleware.js";
 import { AppError } from "../../lib/errors.js";
 import { audit } from "../audit/audit.service.js";
+import { backchannelUrl } from "./backchannel.js";
 
 /**
  * Administrator sign-in. The portal is itself an OAuth client of Hydra (dogfooding):
@@ -23,14 +24,9 @@ export function authRouter(ctx: AppContext): Router {
     const meta = await ctx.hydra.discovery();
     // Browsers use the public issuer; this service may reach Hydra on a different
     // (cluster-internal) address. Back-channel endpoints are rewritten to HYDRA_PUBLIC_URL
-    // while the issuer used for ID token validation stays unchanged.
-    const internal = new URL(ctx.env.HYDRA_PUBLIC_URL);
-    const backchannel = (u: string) => {
-      const url = new URL(u);
-      url.protocol = internal.protocol;
-      url.host = internal.host;
-      return url.href;
-    };
+    // (dropping the issuer's public path prefix, e.g. /oidc) while the issuer used for
+    // ID token validation stays unchanged.
+    const backchannel = (u: string) => backchannelUrl(u, meta.issuer, ctx.env.HYDRA_PUBLIC_URL);
     const value = new oidc.Configuration(
       { ...(meta as unknown as oidc.ServerMetadata), token_endpoint: backchannel(meta.token_endpoint), jwks_uri: backchannel(meta.jwks_uri) },
       ctx.env.ADMIN_PORTAL_CLIENT_ID,

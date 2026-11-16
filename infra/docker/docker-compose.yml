@@ -6,7 +6,18 @@ x-build-proxy: &build-proxy
   HTTPS_PROXY: ${HTTPS_PROXY:-}
   NO_PROXY: ${NO_PROXY:-}
 
+# Outbound proxy for the containers that call Azure AD / B2C (api: provider tests and directory lookups,
+# auth: federated sign-in). Used by safeFetch; empty OUTBOUND_PROXY_URL = direct connections.
+# Hydra, gateway and portal only talk to other containers, so they do not get it.
+x-proxy-env: &proxy-env
+  OUTBOUND_PROXY_URL: ${OUTBOUND_PROXY_URL:-}
+  OUTBOUND_PROXY_ALLOWED_HOSTS: ${OUTBOUND_PROXY_ALLOWED_HOSTS:-}
+  NO_PROXY: localhost,127.0.0.1,hydra,api,auth,gateway,portal,${NO_PROXY:-}
+  # Proxy that inspects TLS: mount its CA certificate into api and auth and uncomment:
+  # NODE_EXTRA_CA_CERTS: /etc/ssl/proxy-ca.pem
+
 x-api-env: &api-env
+  <<: *proxy-env
   NODE_ENV: test
   DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/${POSTGRES_DB_NAME}?schema=public
   HYDRA_ADMIN_URL: http://hydra:4445
@@ -18,7 +29,8 @@ x-api-env: &api-env
   PORTAL_ORIGIN: ${PORTAL_ORIGIN}
   AUTH_APP_PUBLIC_URL: ${AUTH_APP_PUBLIC_URL}
   ADMIN_PORTAL_CLIENT_SECRET: ${ADMIN_PORTAL_CLIENT_SECRET}
-  COOKIE_SECURE: "false"
+  # "true" when the portal is served over HTTPS (staging: infra/nginx/staging.env.example).
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
   TRUST_PROXY: uniquelocal
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@thermis.local}
   BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
@@ -91,8 +103,7 @@ services:
       dockerfile: infra/docker/api.Dockerfile
       args: *build-proxy
 
-    environment: 
-      <<: [*api-env, *build-proxy]
+    environment: *api-env
 
     command:
       - sh
@@ -115,6 +126,7 @@ services:
       args: *build-proxy
 
     environment:
+      <<: *proxy-env
       NODE_ENV: production
       PUBLIC_URL: ${AUTH_APP_PUBLIC_URL}
       HYDRA_ADMIN_URL: http://hydra:4445

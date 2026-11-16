@@ -1,0 +1,369 @@
+# Thermis staging: dedicated Nginx reverse proxy
+
+Public URL: **https://stg-thermis.astra.co.id** (one domain, one Nginx server block).
+
+| Application | Public URL | Upstream | Prefix handling |
+|---|---|---|---|
+| Thermis Portal | `/` | `ORY_UPSTREAM_HOST:3000` | none |
+| Management API | `/api/` | `ORY_UPSTREAM_HOST:3000` (Portal) → `api:4000` (Docker network) | `/api` kept, Next.js rewrite forwards it |
+| Backend Auth | `/auth/` | `ORY_UPSTREAM_HOST:3001` | `/auth` stripped by Nginx; the app puts it back in every URL it emits |
+| OIDC Gateway | `/oidc/` | `ORY_UPSTREAM_HOST:4444` | `/oidc` stripped by Nginx; issuer is `https://stg-thermis.astra.co.id/oidc` |
+
+Files in this directory:
+
+| File | Purpose |
+|---|---|
+| `stg-thermis.conf.template` | Nginx config for the staging server (placeholder `ORY_UPSTREAM_HOST`) |
+| `staging.env.example` | The variables to set in `infra/docker/.env` (no secrets) |
+| `smoke-test-staging.sh` | Read-only post-deployment checks |
+
+## 1. Architecture
+
+```text
+Browser
+   |
+   v
+https://stg-thermis.astra.co.id
+   |
+   v
+Nginx (staging server) :443      <- TLS terminates here
+   |
+   +-- /          -> Portal        ORY_UPSTREAM_HOST:3000
+   +-- /api/      -> Portal        ORY_UPSTREAM_HOST:3000
+   |                  |-- Next.js rewrite --> api:4000          (Docker network only)
+   +-- /auth/     -> Backend Auth  ORY_UPSTREAM_HOST:3001      (strip /auth)
+   |                  |-- api:4001 (internal API), hydra:4445 (admin)
+   +-- /oidc/     -> OIDC Gateway  ORY_UPSTREAM_HOST:4444      (strip /oidc)
+                      |-- hydra:4446 (public)
+                      |-- hydra:4445 (admin, introspection only; never proxied)
+```
+
+Never published through Nginx and never opened on the Ory server: Management API `4000`, internal API
+`4001`, Hydra admin `4445`, Hydra public `4446`. In `docker-compose.yml` only `3000`, `3001` and `4444`
+have `ports:` entries, and that is unchanged.
+
+Nginx and Ory may be on the same server (`ORY_UPSTREAM_HOST=127.0.0.1`) or on two servers
+(`ORY_UPSTREAM_HOST=<private IP of the Ory/Docker server>`).
+
+### What the application code does about the prefixes
+
+- **Backend Auth** (`apps/backend-auth`): Express routes stay `/login`, `/consent`, `/logout`, ...
+  (Nginx strips `/auth`). The prefix is derived from `PUBLIC_URL` (`https://stg-thermis.astra.co.id/auth`)
+  and added back to everything a browser follows: the stylesheet, form actions, links, and redirects
+  (`src/public-path.ts`). The federation callback is rebuilt from the public URL
+  (`/auth/federation/callback/{slug}`) for the code exchange; without that the IdP's `redirect_uri`
+  check fails because Nginx removed `/auth` from `req.originalUrl`.
+- **Management API** (`apps/backend-api`): the admin-portal login called Hydra's token/JWKS endpoints
+  by swapping only host and protocol of the *public* discovery URLs, which gives
+  `http://hydra:4446/oidc/oauth2/token` (HTTP 404: Hydra has no `/oidc`). The issuer path prefix is now
+  removed too (`src/modules/auth/backchannel.ts`).
+- **OIDC Gateway** and **Portal**: unchanged. The gateway forwards native Hydra paths such as
+  `/oauth2/auth` untouched, which Hydra needs because it redirects the browser to
+  `{issuer}/oauth2/auth` after login/consent.
+
+Hydra works with an issuer that has a path (`https://stg-thermis.astra.co.id/oidc`): discovery, the
+`iss` claim of ID tokens, userinfo and introspection all carry exactly that string, so **use it without a
+trailing slash**.
+
+## 2. Nginx installation (staging server)
+
+Ubuntu/Debian:
+
+```bash
+sudo apt-get update && sudo apt-get install -y nginx
+nginx -v                # any maintained 1.18+ works with this config
+```
+
+RHEL/Rocky/Alma: `sudo dnf install -y nginx`, and if SELinux is enforcing (symptom: `502` with
+`Permission denied` in `error.log`):
+
+```bash
+sudo setsebool -P httpd_can_network_connect 1
+```
+
+## 3. Upstream configuration and enabling the site
+
+```bash
+cd infra/nginx
+
+# 127.0.0.1 if Docker runs on this server, otherwise the Ory server's PRIVATE IP.
+ORY_IP=10.248.163.171
+sed "s/ORY_UPSTREAM_HOST/${ORY_IP}/g" stg-thermis.conf.template \
+  | sudo tee /etc/nginx/sites-available/stg-thermis.conf >/dev/null
+
+sudo ln -s /etc/nginx/sites-available/stg-thermis.conf /etc/nginx/sites-enabled/stg-thermis.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+On distributions without `sites-available`/`sites-enabled`, write the rendered file to
+`/etc/nginx/conf.d/stg-thermis.conf` instead. This file only adds its own `upstream thermis_stg_*`
+groups and two `server` blocks for `stg-thermis.astra.co.id`; nothing else on the host changes. If the
+host's default site listens on 80/443 with `default_server`, that is fine (this block matches by
+`server_name`).
+
+Design notes (all in the template's comments):
+
+- `proxy_pass http://thermis_stg_auth/;` and `.../oidc/` **end with `/`**: Nginx replaces the matched
+  prefix, so `/auth/login?x=1` reaches Express as `/login?x=1`. `/api/` and `/` have no URI part, so
+  the path (including `/api`) is forwarded unchanged.
+- `location = /auth` and `/oidc` redirect to the trailing-slash form and keep the query string.
+- `proxy_redirect off`: upstreams already emit absolute public URLs.
+- `X-Forwarded-For` is **overwritten** with `$remote_addr` (not appended with
+  `$proxy_add_x_forwarded_for`). The apps use `TRUST_PROXY=uniquelocal`, which also trusts private
+  addresses; with an appended chain, a client on the corporate network could forge `X-Forwarded-For`
+  and dodge the per-IP rate limits. If another proxy or load balancer sits in front of this Nginx, use
+  the `realip` module instead.
+- Larger header buffers (`large_client_header_buffers 4 16k`, `proxy_buffer_size 16k`): Hydra
+  login/consent challenges are long and travel in the URL; with default buffers you get 414/400 or
+  `502 upstream sent too big header`.
+- Timeouts: connect 5 s; read 60 s for portal, API and auth (the Entra code exchange happens inside the
+  callback request), 30 s for OIDC (the gateway itself gives up on Hydra after 10 s).
+- WebSocket upgrade headers are **not** configured: the production Next.js build does not use them
+  (HMR exists only in `next dev`).
+- `/oidc/health/*` and `/oidc/version` return 404 at Nginx (Hydra's own endpoints, reachable through
+  the gateway's pass-through). The gateway already refuses `/admin/*`.
+- Port 80 only redirects to HTTPS. If certificates are issued over HTTP-01, uncomment the
+  `/.well-known/acme-challenge/` location, or delete the port-80 block if another component owns port 80.
+
+## 4. SSL certificate requirements
+
+The template uses the reference paths, unchanged:
+
+```nginx
+ssl_certificate     /etc/nginx/ssl/tls.crt;
+ssl_certificate_key /etc/nginx/ssl/tls.key;
+ssl_protocols TLSv1.2 TLSv1.3;
+```
+
+- `tls.crt` must contain the leaf certificate **followed by the intermediate chain**.
+- The certificate **must have `stg-thermis.astra.co.id` in its Subject Alternative Names** (an explicit
+  entry or a matching wildcard such as `*.astra.co.id`). Browsers and OIDC/Entra clients ignore the CN.
+  An old certificate of another host will give `ERR_CERT_COMMON_NAME_INVALID`.
+- Browsers and every OAuth client that calls `/oidc/*` must trust the issuing CA.
+
+```bash
+sudo install -d -m 755 /etc/nginx/ssl
+sudo install -m 644 tls.crt /etc/nginx/ssl/tls.crt
+sudo install -m 600 tls.key /etc/nginx/ssl/tls.key
+
+openssl x509 -in /etc/nginx/ssl/tls.crt -noout -subject -enddate -ext subjectAltName
+openssl x509 -in /etc/nginx/ssl/tls.crt -noout -pubkey | openssl sha256   # these two lines
+openssl pkey -in /etc/nginx/ssl/tls.key -pubout        | openssl sha256   # must be equal
+```
+
+## 5. DNS requirements
+
+- `stg-thermis.astra.co.id` (A and/or AAAA; the template listens on IPv4 and IPv6) → the **Nginx**
+  server (or the load balancer in front of it), resolvable by every user of staging.
+- Optional, containers: the `api` container fetches `https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration`
+  to show the `/connect/*` endpoints on the application page. If the container cannot resolve/reach
+  the hostname or does not trust the CA (`NODE_EXTRA_CA_CERTS`), it silently falls back to Hydra's
+  native discovery and the portal lists the `/oauth2/*` paths instead; nothing else breaks.
+
+## 6. Docker port requirements
+
+Keep `infra/docker/docker-compose.yml` exactly as it is for the ports:
+
+```yaml
+gateway: ports: ["4444:4444"]
+auth:    ports: ["3001:3001"]
+portal:  ports: ["3000:3000"]
+```
+
+- Do **not** add ports for `api` (4000/4001) or `hydra` (4445/4446).
+- Do **not** bind them to `127.0.0.1` when Nginx is on another server (remote connections would be refused).
+- Container-to-container URLs stay internal and must not be replaced with the public hostname:
+  `HYDRA_ADMIN_URL=http://hydra:4445`, `HYDRA_PUBLIC_URL=http://hydra:4446`,
+  `INTERNAL_API_URL=http://api:4001`, `THERMIS_API_URL=http://api:4000`, `UPSTREAM_URL=http://hydra:4446`.
+
+## 7. Firewall requirements
+
+Nginx server: inbound `80` and `443` from the users' network; outbound to `ORY_UPSTREAM_HOST` ports
+`3000`, `3001`, `4444`.
+
+Ory/Docker server (two-server layout): allow `3000`, `3001`, `4444` **only from the Nginx server's
+private IP**; nothing else needs to be open for Thermis (SSH aside).
+
+Published Docker ports bypass `ufw` and `firewalld` INPUT rules, because the traffic is DNAT-ed and goes
+through `FORWARD`. Put the restriction in Docker's `DOCKER-USER` chain (or in the cloud security
+group / network firewall in front of the server):
+
+```bash
+NGINX_IP=10.x.x.x          # private IP of the Nginx server
+EXT_IF=eth0                # interface that receives traffic from the network
+
+for port in 3000 3001 4444; do
+  sudo iptables -I DOCKER-USER -i "$EXT_IF" -p tcp \
+       -m conntrack --ctorigdstport "$port" --ctdir ORIGINAL \
+       ! -s "$NGINX_IP" -j DROP
+done
+```
+
+Make the rules persistent (`iptables-persistent`, or a systemd unit that runs after `docker.service`),
+and verify from a third machine (all must fail or time out):
+
+```bash
+nc -zv -w3 ORY_UPSTREAM_HOST 3000; nc -zv -w3 ORY_UPSTREAM_HOST 3001; nc -zv -w3 ORY_UPSTREAM_HOST 4444
+nc -zv -w3 ORY_UPSTREAM_HOST 4000; nc -zv -w3 ORY_UPSTREAM_HOST 4001; nc -zv -w3 ORY_UPSTREAM_HOST 4445; nc -zv -w3 ORY_UPSTREAM_HOST 4446
+```
+
+Applications use `TRUST_PROXY=uniquelocal` (loopback + private ranges): this is correct when the Nginx
+server has a private address. If it connects from a public address, the apps would ignore its forwarded
+headers; fix it by setting `TRUST_PROXY` to that exact IP, never to `true`.
+
+## 8. Environment configuration
+
+Set the values from `staging.env.example` in `infra/docker/.env` on the Docker host. No secret is created or
+changed.
+
+| Variable | Value | Notes |
+|---|---|---|
+| `HYDRA_ISSUER` | `https://stg-thermis.astra.co.id/oidc` | Hydra `URLS_SELF_ISSUER`; no trailing slash |
+| `HYDRA_LOGIN_URL` | `https://stg-thermis.astra.co.id/auth/login` | |
+| `HYDRA_CONSENT_URL` | `https://stg-thermis.astra.co.id/auth/consent` | |
+| `HYDRA_LOGOUT_URL` | `https://stg-thermis.astra.co.id/auth/logout` | |
+| `HYDRA_ERROR_URL` | `https://stg-thermis.astra.co.id/auth/error` | |
+| `HYDRA_POST_LOGOUT_URL` | `https://stg-thermis.astra.co.id/auth/logged-out` | |
+| `AUTH_APP_PUBLIC_URL` | `https://stg-thermis.astra.co.id/auth` | `PUBLIC_URL` of the auth container; source of the `/auth` prefix and of the Entra redirect URI |
+| `PORTAL_ORIGIN` | `https://stg-thermis.astra.co.id` | origin only |
+| `HYDRA_CORS_ORIGINS` | `https://stg-thermis.astra.co.id` | origin only, no path |
+| `COOKIE_SECURE` | `true` | **new** in `docker-compose.yml` (was hard-coded `"false"`; default stays `false`) |
+
+Public URLs (browser-facing) versus internal URLs: only the table above changes. Consequences worth knowing:
+
+- Changing the issuer invalidates tokens issued under the old one, and every client application must use
+  `https://stg-thermis.astra.co.id/oidc` as its issuer/authority.
+- The API seed (run at every `api` start) re-registers the admin-portal OAuth client in Hydra with
+  `https://stg-thermis.astra.co.id/api/auth/callback`, so no manual client edit is needed.
+- Cookie names/paths are unchanged: `__Host-*` cookies require HTTPS, `Path=/`, no `Domain`; they are
+  therefore host-scoped to `stg-thermis.astra.co.id`. Always use the hostname, never the server IP.
+
+Apply:
+
+```bash
+cd infra/docker
+docker compose config -q                       # validates interpolation
+docker compose up -d --build --force-recreate hydra gateway api auth
+```
+
+## 9. Microsoft Entra ID registration
+
+Register this **Web** redirect URI on the Entra app registration used by the Entra provider
+(Authentication → Platform configuration → Web → Redirect URIs):
+
+```text
+https://stg-thermis.astra.co.id/auth/federation/callback/{provider-slug}
+```
+
+`{provider-slug}` is the slug of the provider in Thermis (Portal → Identity providers shows the exact
+URI; the env example defaults are `astra-ad` and `astra-b2c`). Examples:
+
+```text
+https://stg-thermis.astra.co.id/auth/federation/callback/astra-ad
+https://stg-thermis.astra.co.id/auth/federation/callback/astra-b2c
+```
+
+Azure AD B2C password reset: its return URI is
+`https://stg-thermis.astra.co.id/auth/login/password-reset/return`.
+
+Client IDs and secrets are unchanged. Entra requires an exact match, including scheme, host, path and
+case.
+
+## 10. Deployment steps
+
+1. DNS: point `stg-thermis.astra.co.id` to the Nginx server.
+2. Install the certificate (section 4) and Nginx (section 2).
+3. On the Docker host: update `infra/docker/.env` (section 8), deploy this revision of the code
+   (it contains the Backend Auth and Management API fixes), then `docker compose up -d --build`.
+4. Firewall (section 7).
+5. On the Nginx server: render and enable the config (section 3).
+6. Register the Entra redirect URI(s) (section 9).
+7. Run the validation (section 11).
+
+## 11. Validation commands
+
+From the Nginx server (direct to the upstreams):
+
+```bash
+curl -I  http://ORY_UPSTREAM_HOST:3000
+curl -i  http://ORY_UPSTREAM_HOST:3001/health/live
+curl -i  http://ORY_UPSTREAM_HOST:4444/.well-known/openid-configuration
+```
+
+Public:
+
+```bash
+curl -I  https://stg-thermis.astra.co.id/
+curl -i  https://stg-thermis.astra.co.id/auth/login          # 400 "Invalid request" page is expected without a challenge
+curl -i  https://stg-thermis.astra.co.id/auth/static/styles.css   # 200 text/css
+curl -i  https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration
+curl -s  https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration | python3 -m json.tool
+```
+
+Expected discovery values:
+
+```json
+{
+  "issuer": "https://stg-thermis.astra.co.id/oidc",
+  "authorization_endpoint": "https://stg-thermis.astra.co.id/oidc/connect/authorize",
+  "token_endpoint": "https://stg-thermis.astra.co.id/oidc/connect/token",
+  "userinfo_endpoint": "https://stg-thermis.astra.co.id/oidc/connect/userinfo",
+  "jwks_uri": "https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration/jwks"
+}
+```
+
+Automated subset (also checks that admin/health/version are not reachable and, without `CURL_OPTS`, the certificate):
+
+```bash
+./smoke-test-staging.sh
+```
+
+Manual end-to-end (cannot be automated without Entra credentials): open the Portal, sign in through
+Entra ID, and confirm in the browser's network tab the sequence
+
+```text
+/api/auth/login -> /oidc/oauth2/auth -> /auth/login -> /auth/login/federate
+ -> login.microsoftonline.com -> /auth/federation/callback/{slug} -> /oidc/oauth2/auth
+ -> /auth/consent (if required) -> /api/auth/callback -> portal
+```
+
+with no redirect to `localhost`, a Docker hostname or an IP address. Then check consent, sign-out
+(`/auth/logout` → `/auth/logged-out`), a token exchange against `/oidc/connect/token`, and that the `iss`
+claim of the ID token is exactly `https://stg-thermis.astra.co.id/oidc`.
+
+## 12. Troubleshooting
+
+**502 Bad Gateway**
+`sudo tail -f /var/log/nginx/error.log`.
+- `connect() failed (111: Connection refused)`: the container is not up or `ORY_UPSTREAM_HOST` is wrong (`docker compose ps`; `curl` the upstream from the Nginx server).
+- `(110: Connection timed out)`: the firewall *drops* the Nginx server (section 7); check the allowed IP.
+- `(13: Permission denied)`: SELinux, see section 2.
+- `upstream sent too big header`: keep the buffer directives of the template.
+
+**404**
+- The Portal's own 404 for `/auth/...` or `/oidc/...`: the location is not matched; confirm the file is enabled and Nginx reloaded (`nginx -T | grep stg-thermis`).
+- Express "Page not found" for `/auth/...`: a `proxy_pass` without the trailing `/` would forward `/auth/login` instead of `/login`.
+- 404 for `/auth/static/styles.css` in the browser: `AUTH_APP_PUBLIC_URL` has no `/auth`, so the page links `/static/styles.css` (served by the Portal); fix the env and recreate `auth`.
+- `/oidc/health/...` and `/oidc/version` are 404 on purpose.
+
+**Timeout (504)**
+Slow upstream, usually Entra over the outbound proxy during `/auth/federation/callback/...` (`OUTBOUND_PROXY_URL` in `.env`, `docker compose logs auth`). Raise `proxy_read_timeout` only after confirming the upstream is merely slow.
+
+**Redirect mismatch**
+- `AADSTS50011` (Entra): the redirect URI is not registered exactly (section 9). The app sends `{AUTH_APP_PUBLIC_URL}/federation/callback/{slug}`; compare `docker compose exec auth printenv PUBLIC_URL`.
+- Hydra `The 'redirect_uri' parameter does not match ...`: the registered client lacks that URI (admin-portal client: restart `api` to re-seed it with `PORTAL_ORIGIN`).
+- Browser lands on `localhost`/an IP: a variable of section 8 still has an old value (`docker compose exec hydra printenv | grep URLS_`).
+- "Sign-in expired" after returning from Entra: the transaction cookie was set for another host; always start from `https://stg-thermis.astra.co.id`.
+- "Request rejected" on a form: the CSRF cookie (`__Host-thermis_csrf`) was not sent; usually the page was opened over HTTP or via an IP.
+
+**Issuer mismatch**
+- Clients report an `iss` mismatch: the client's authority must be exactly `https://stg-thermis.astra.co.id/oidc` (no trailing slash, no `:4444`).
+- Discovery shows the old issuer: `docker compose exec hydra printenv URLS_SELF_ISSUER`, then recreate `hydra` (and `gateway`, which reads Hydra's discovery; its document is cached for 60 s).
+- Admin portal login fails with `login_failed` and the API log shows a 404 on `.../oidc/oauth2/token`: the API image predates `backchannel.ts`; rebuild `api`.
+
+## 13. Known risks and limits
+
+- `hydra` runs with `serve all ... --dev` in `docker-compose.yml`. In dev mode Hydra sets its login/consent CSRF cookies **without the `Secure` flag**, even over HTTPS (observed with the v26.2.0 binary: `ory_hydra_login_csrf_dev_*`). The whole flow also works without `--dev` against an HTTPS issuer. Removing `--dev` for staging is recommended; it is not changed here because `--dev` also switches off other development-only relaxations and the change should be rolled out and tested deliberately.
+- `NODE_ENV: test` for the `api` container is unchanged (it enables the plain-HTTP back-channel to `http://hydra:4446`).
+- Any other proxy/load balancer placed in front of this Nginx needs the `realip` handling mentioned in section 3.
+- The firewall commands are a template; verify them on the server (section 7) because Docker/firewall versions differ.

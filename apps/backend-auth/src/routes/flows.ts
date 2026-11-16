@@ -11,6 +11,7 @@ import { decideHomeRealm, isB2cForgotPassword, usesHomeRealmDiscovery } from "..
 import { isGone } from "../hydra.js";
 import { reauthenticationUrl } from "../reauth.js";
 import type { ConsentContext, InternalApi, LoginContext } from "../internal-api.js";
+import { incomingCallbackUrl, publicPath, publicUrl } from "../public-path.js";
 import { Csrf, TransactionStore } from "../state.js";
 import { html, layout, type Raw } from "../views.js";
 
@@ -36,10 +37,13 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
   const r = Router();
   const csrf = new Csrf(env.secureCookies);
   const txStore = new TransactionStore(env.COOKIE_SECRET, env.secureCookies);
-  const callbackUrl = (slug: string) => `${env.PUBLIC_URL.replace(/\/$/, "")}/federation/callback/${slug}`;
+  // Routes are mounted at the root (the reverse proxy strips the public prefix), so every URL a browser
+  // follows is built with `pub()`, which puts the prefix back (/auth/login, /auth/consent, ...).
+  const pub = (path: string) => publicPath(env.basePath, path);
+  const callbackUrl = (slug: string) => publicUrl(env.PUBLIC_URL, `/federation/callback/${slug}`);
 
   const page = (res: Response, status: number, title: string, body: Raw, app?: { name?: string | null; logoUrl?: string | null }) =>
-    res.status(status).type("html").send(layout(title, body, { appName: app?.name ?? null, appLogo: app?.logoUrl ?? null }));
+    res.status(status).type("html").send(layout(title, body, { appName: app?.name ?? null, appLogo: app?.logoUrl ?? null, basePath: env.basePath }));
 
   const errorPage = (res: Response, status: number, title: string, message: string, retry?: string | null, app?: { name?: string | null; logoUrl?: string | null }) =>
     page(
@@ -120,7 +124,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     ENTRA_EXTERNAL_ID: "Microsoft Entra External ID",
     GENERIC_OIDC: "OpenID Connect",
   };
-  const federateHref = (challenge: string, slug: string) => `/login/federate?login_challenge=${encodeURIComponent(challenge)}&provider=${encodeURIComponent(slug)}`;
+  const federateHref = (challenge: string, slug: string) => pub(`/login/federate?login_challenge=${encodeURIComponent(challenge)}&provider=${encodeURIComponent(slug)}`);
 
   /**
    * Sign-in page. Two layouts:
@@ -149,7 +153,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
         <h1>Sign in</h1>
         <p class="muted">Enter the password for <strong>${email}</strong>.</p>
         ${alert}
-        <form method="post" action="/login/local" autocomplete="on">
+        <form method="post" action="${pub("/login/local")}" autocomplete="on">
           <input type="hidden" name="_csrf" value="${token}">
           <input type="hidden" name="login_challenge" value="${challenge}">
           <input type="hidden" name="step" value="password">
@@ -158,7 +162,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
           <label class="check"><input type="checkbox" name="remember" value="1"> Keep me signed in on this device</label>
           <button class="btn btn-primary" type="submit">${local.label}</button>
         </form>
-        <p class="small"><a href="/login?login_challenge=${encodeURIComponent(challenge)}">Use a different e-mail address</a></p>`;
+        <p class="small"><a href="${pub(`/login?login_challenge=${encodeURIComponent(challenge)}`)}">Use a different e-mail address</a></p>`;
       return page(res, error ? 401 : 200, "Sign in", body, app);
     }
 
@@ -170,7 +174,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
         <h1>Sign in</h1>
         <p class="muted">Use your company e-mail address.</p>
         ${alert}
-        <form method="post" action="/login/identify" autocomplete="on">
+        <form method="post" action="${pub("/login/identify")}" autocomplete="on">
           <input type="hidden" name="_csrf" value="${token}">
           <input type="hidden" name="login_challenge" value="${challenge}">
           <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" required autocomplete="username" inputmode="email" value="${email}" autofocus placeholder="name@company.co.id"></div>
@@ -190,7 +194,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
       ${providerButtons(external)}
       ${local && external.length ? html`<div class="divider">or</div>` : ""}
       ${local
-        ? html`<form method="post" action="/login/local" autocomplete="on">
+        ? html`<form method="post" action="${pub("/login/local")}" autocomplete="on">
             <input type="hidden" name="_csrf" value="${token}">
             <input type="hidden" name="login_challenge" value="${challenge}">
             <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" required autocomplete="username" value="${email}" ${email ? "" : "autofocus"}></div>
@@ -249,7 +253,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     }
     const only = ctx.providers.length === 1 ? ctx.providers[0]! : null;
     if (only && only.type !== "LOCAL" && !only.hasEmailDomains) {
-      return res.redirect(303, `/login/federate?login_challenge=${encodeURIComponent(challenge)}&provider=${encodeURIComponent(only.slug)}`);
+      return res.redirect(303, federateHref(challenge, only.slug));
     }
     return renderLogin(res, req, challenge, ctx);
   });
@@ -325,14 +329,14 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
   });
 
   /**
-   * Register this URL (http://localhost:3001/login/password-reset/return) as the redirect
+   * Register this URL ({PUBLIC_URL}/login/password-reset/return, e.g. https://stg-thermis.astra.co.id/auth/login/password-reset/return) as the redirect
    * URI of the password reset flow. It resumes the sign-in that was in progress, like the
    * Duende `ReturnUrlResetPassword` cookie did.
    */
   r.get("/login/password-reset/return", (req, res) => {
     const challenge = challengeOf(req.cookies?.[resetCookie]);
     res.clearCookie(resetCookie, { httpOnly: true, secure: env.secureCookies, sameSite: "lax", path: "/" });
-    if (challenge) return res.redirect(303, `/login?login_challenge=${encodeURIComponent(challenge)}`);
+    if (challenge) return res.redirect(303, pub(`/login?login_challenge=${encodeURIComponent(challenge)}`));
     return page(res, 200, "Password updated", html`<h1>Password reset finished</h1><p class="muted">Return to the application and sign in with your new password.</p>`);
   });
 
@@ -387,7 +391,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     if (!tx || tx.provider !== slug) {
       return errorPage(res, 400, "Sign-in expired", "We could not match this response to a sign-in in progress. Return to the application and start again.");
     }
-    const retry = `/login?login_challenge=${encodeURIComponent(tx.challenge)}`;
+    const retry = pub(`/login?login_challenge=${encodeURIComponent(tx.challenge)}`);
     const provider = await api.provider(slug).catch(() => null);
     if (!provider?.oidc) return errorPage(res, 503, "Sign-in unavailable", "This sign-in method is currently unavailable.", retry);
 
@@ -405,7 +409,8 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
     let accessToken: string | undefined;
     try {
       const config = relyingParty(provider);
-      const current = new URL(req.originalUrl, env.PUBLIC_URL);
+      // Public URL incl. prefix (the proxy strips it from req.originalUrl): see incomingCallbackUrl().
+      const current = incomingCallbackUrl(env.PUBLIC_URL, slug, req.originalUrl);
       // openid-client validates: state, issuer, ID token signature (JWKS), audience,
       // azp, expiry, nonce and (when PKCE is used) the code verifier binding.
       const tokens = await oidc.authorizationCodeGrant(config, current, {
@@ -524,7 +529,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
         ${visible.length + unknown.length === 0 ? html`<li><div class="name">Confirm your identity</div></li>` : ""}
       </ul>
       ${login?.profile?.email ? html`<p class="muted small">Signed in as ${login.profile.email}</p>` : ""}
-      <form method="post" action="/consent">
+      <form method="post" action="${pub("/consent")}">
         <input type="hidden" name="_csrf" value="${token}">
         <input type="hidden" name="consent_challenge" value="${challenge}">
         <label class="check"><input type="checkbox" name="remember" value="1" checked> Remember this decision</label>
@@ -588,7 +593,7 @@ export function flowRouter({ env, hydra, api, logger }: Deps): Router {
       "Sign out",
       html`<h1>Sign out?</h1>
         <p class="muted">You will be signed out of all applications that use this sign-in session.</p>
-        <form method="post" action="/logout">
+        <form method="post" action="${pub("/logout")}">
           <input type="hidden" name="_csrf" value="${token}">
           <input type="hidden" name="logout_challenge" value="${challenge}">
           <div class="row">
