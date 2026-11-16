@@ -284,6 +284,52 @@ export interface DashboardDto {
   hydra: { reachable: boolean; version: string | null; issuer: string | null };
 }
 
+/** One sign-in attempt (AuthEvent LOGIN_*), as listed behind the dashboard "Sign-ins" card. */
+export type SignInOutcome = "success" | "failure" | "rejected";
+
+export interface SignInEventDto {
+  id: string;
+  outcome: SignInOutcome;
+  createdAt: string;
+  /** Hydra client id as recorded by the login app. */
+  clientId: string | null;
+  applicationId: string | null;
+  applicationName: string | null;
+  providerId: string | null;
+  providerName: string | null;
+  /** E-mail / subject the user tried to sign in with, when known. */
+  subject: string | null;
+  /** Why the attempt failed or was rejected; null for successful sign-ins. */
+  reason: string | null;
+}
+
+export interface SignInEventsDto extends Paginated<SignInEventDto> {
+  windowHours: number;
+  /** Counts for the whole window (not only the current page), for the outcome tabs. */
+  counts: { success: number; failure: number; rejected: number };
+}
+
+/**
+ * Tokens issued behind the dashboard "Tokens issued" card. Hydra's token hook only records hourly
+ * counters per application and grant type (no per-token records and no token material), so this is
+ * the finest level of detail available.
+ */
+export interface TokenUsageDto {
+  windowHours: number;
+  total: number;
+  denied: number;
+  rows: {
+    clientId: string;
+    applicationId: string | null;
+    applicationName: string | null;
+    grantType: string;
+    count: number;
+    denied: number;
+    lastBucket: string;
+  }[];
+  series: { bucket: string; count: number; denied: number }[];
+}
+
 export interface EmailDomainDto {
   id: string;
   domain: string;

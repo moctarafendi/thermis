@@ -113,3 +113,15 @@ export const auditQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
+
+export const signInEventsQuerySchema = z.object({
+  outcome: z.enum(["all", "success", "failure", "rejected"]).default("all"),
+  q: z.string().trim().max(100).optional(),
+  hours: z.coerce.number().int().min(1).max(168).default(24),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const tokenUsageQuerySchema = z.object({
+  hours: z.coerce.number().int().min(1).max(168).default(24),
+});

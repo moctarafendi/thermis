@@ -46,12 +46,12 @@ export function DashboardView() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Stat label="Registered applications" value={d.applications.total} sub={`${d.applications.active} active · ${d.applications.disabled} disabled${d.applications.failed ? ` · ${d.applications.failed} need attention` : ""}`} href="/applications" icon={AppWindow} />
             <Stat label="Identity providers" value={d.identityProviders.total} sub={`${d.identityProviders.active} active`} href="/identity-providers" icon={Fingerprint} />
-            <Stat label="Sign-ins (24h)" value={d.authentication.last24h.success} sub={`${d.authentication.last24h.failure} failed · ${d.authentication.last24h.rejected} rejected by policy`} icon={CheckCircle2} />
-            <Stat label="Tokens issued (24h)" value={d.tokens.last24h} sub={`${d.tokens.denied24h} denied by policy`} href="/security" icon={KeyRound} />
+            <Stat label="Sign-ins (24h)" value={d.authentication.last24h.success} sub={`${d.authentication.last24h.failure} failed · ${d.authentication.last24h.rejected} rejected by policy`} href="/sign-ins" icon={CheckCircle2} />
+            <Stat label="Tokens issued (24h)" value={d.tokens.last24h} sub={`${d.tokens.denied24h} denied by policy`} href="/tokens" icon={KeyRound} />
           </div>
 
           <div className="grid gap-6 xl:grid-cols-2">
-            <Section title="Sign-in activity" description="Hourly, last 24 hours">
+            <Section title="Sign-in activity" description="Hourly, last 24 hours" actions={<Link className="text-sm text-primary hover:underline" href="/sign-ins">View details</Link>}>
               <HourlyBars
                 title="Sign-ins per hour"
                 data={d.authentication.series}
@@ -61,7 +61,7 @@ export function DashboardView() {
                 ]}
               />
             </Section>
-            <Section title="Token issuance" description="Tokens issued by Hydra per hour (recorded by the token hook)">
+            <Section title="Token issuance" description="Tokens issued by Hydra per hour (recorded by the token hook)" actions={<Link className="text-sm text-primary hover:underline" href="/tokens">View details</Link>}>
               <HourlyBars title="Tokens issued per hour" data={d.tokens.series} series={[{ key: "count", label: "Tokens issued", color: "var(--series-1)" }]} />
               {Object.keys(d.tokens.byGrantType).length > 0 && (
                 <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">

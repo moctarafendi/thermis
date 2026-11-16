@@ -17,7 +17,9 @@ import type {
   Paginated,
   ProviderHealthResult,
   ScopeDto,
+  SignInEventsDto,
   TokenPolicyDto,
+  TokenUsageDto,
 } from "@thermis/shared";
 import { api } from "./api";
 
@@ -36,6 +38,8 @@ export const qk = {
   resources: ["api-resources"] as const,
   policies: ["token-policies"] as const,
   audit: (params: Record<string, unknown>) => ["audit", params] as const,
+  signIns: (params: Record<string, unknown>) => ["dashboard", "sign-ins", params] as const,
+  tokenUsage: (params: Record<string, unknown>) => ["dashboard", "tokens", params] as const,
   auditActions: ["audit-actions"] as const,
   admins: ["administrators"] as const,
   roles: ["roles"] as const,
@@ -52,6 +56,11 @@ const qs = (params: Record<string, unknown>) => {
 
 export const useMe = () => useQuery({ queryKey: qk.me, queryFn: () => api<CurrentAdmin>("/auth/me"), retry: false, staleTime: 60_000 });
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: () => api<DashboardDto>("/dashboard"), refetchInterval: 30_000 });
+
+export const useSignIns = (params: Record<string, unknown>) =>
+  useQuery({ queryKey: qk.signIns(params), queryFn: () => api<SignInEventsDto>(`/dashboard/sign-ins${qs(params)}`), placeholderData: keepPreviousData, refetchInterval: 30_000 });
+export const useTokenUsage = (params: Record<string, unknown>) =>
+  useQuery({ queryKey: qk.tokenUsage(params), queryFn: () => api<TokenUsageDto>(`/dashboard/tokens${qs(params)}`), placeholderData: keepPreviousData, refetchInterval: 30_000 });
 
 export const useApplications = (params: Record<string, unknown>) =>
   useQuery({ queryKey: qk.applications(params), queryFn: () => api<Paginated<ApplicationSummary>>(`/applications${qs(params)}`), placeholderData: keepPreviousData });
