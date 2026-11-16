@@ -93,10 +93,10 @@ describe("oidc-gateway", () => {
   });
 
   it("keeps the query string and does not follow redirects on /connect/authorize", async () => {
-    const res = await fetch(`${base}/connect/authorize?client_id=a&state=1`, { redirect: "manual" });
+    const res = await fetch(`${base}/connect/authorize?client_id=a&state=abcd1234`, { redirect: "manual" });
     assert.equal(res.status, 302);
     assert.match(res.headers.get("location"), /login_challenge=abc/);
-    assert.equal(seen.at(-1).url, "/oauth2/auth?client_id=a&state=1");
+    assert.equal(seen.at(-1).url, "/oauth2/auth?client_id=a&state=abcd1234");
   });
 
   it("forwards POST bodies to /connect/token", async () => {

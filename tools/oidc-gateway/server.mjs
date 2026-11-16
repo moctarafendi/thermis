@@ -16,12 +16,20 @@
 // Hydra-based flows keep working. The discovery document is rewritten so clients that use
 // discovery pick up the new paths automatically. The Hydra admin API is never proxied.
 //
+// state: Duende accepts an authorize request without `state` (optional in RFC 6749), Hydra rejects
+// a `state` shorter than 8 characters with invalid_state and offers no setting for it. So that such
+// clients keep working unchanged, the gateway pads a missing/short `state` before handing the
+// request to Hydra and takes the padding off again in the redirect back to the client: the client
+// gets exactly the `state` it sent (or none). `state` the client sent with >= 8 characters is
+// never touched. Disable with STATE_PADDING=false.
+//
 // CORS: browser apps (SPAs) are allowed when their origin is listed in the "Allowed CORS origins"
 // of any registered client (Hydra admin API, cached for CORS_CACHE_SECONDS) or in the static
 // CORS_ALLOWED_ORIGINS list. Registering an application in the Thermis portal is therefore enough;
 // hydra.yml does not have to be edited per application. Credentials (cookies) are never allowed.
 //
 // No dependencies; Node >= 22.
+import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 
@@ -33,6 +41,50 @@ export const ROUTES = Object.freeze({
   "/connect/endsession": "/oauth2/sessions/logout",
   "/connect/revocation": "/oauth2/revoke",
 });
+
+// Hydra (Fosite) minimum length of the `state` parameter.
+const MIN_STATE_LENGTH = 8;
+// Marks the padding appended to a short/missing state; unlikely to occur in a real state value.
+const STATE_PAD_SEP = ".thermis-pad.";
+const AUTHORIZE_PATHS = new Set(["/connect/authorize", "/oauth2/auth"]);
+
+/** Query string of an authorize request with a missing/short `state` padded up to Hydra's minimum. */
+export const padState = (search) => {
+  const params = new URLSearchParams(search);
+  const state = params.get("state") ?? "";
+  if (state.length >= MIN_STATE_LENGTH) return search;
+  params.set("state", `${state}${STATE_PAD_SEP}${randomBytes(8).toString("hex")}`);
+  return `?${params.toString()}`;
+};
+
+const unpad = (value) => {
+  const i = value.indexOf(STATE_PAD_SEP);
+  return i === -1 ? null : value.slice(0, i);
+};
+
+/** Removes the padding from the `state` of a redirect Location (query and fragment). */
+export const restoreState = (location) => {
+  if (typeof location !== "string" || !location.includes(STATE_PAD_SEP)) return location;
+  let url;
+  try {
+    url = new URL(location);
+  } catch {
+    return location; // relative redirect (e.g. to the login app): carries no client state
+  }
+  const fix = (raw) => {
+    const params = new URLSearchParams(raw);
+    const original = unpad(params.get("state") ?? "");
+    if (original === null) return null;
+    if (original === "") params.delete("state");
+    else params.set("state", original);
+    return params.toString();
+  };
+  const q = fix(url.search);
+  if (q !== null) url.search = q;
+  const h = fix(url.hash.replace(/^#/, ""));
+  if (h !== null) url.hash = h;
+  return url.href;
+};
 
 const DISCOVERY_PATH = "/.well-known/openid-configuration";
 const INTROSPECT_PATH = "/connect/introspect";
@@ -158,6 +210,7 @@ export function clientOrigins({ adminUrl, ttlMs = 30_000, log = () => {}, fetchI
 export function createGateway(config) {
   const upstream = new URL(config.upstreamUrl);
   const adminUrl = config.adminUrl.replace(/\/$/, "");
+  const padStates = config.statePadding !== false;
   const requiredScope = config.introspectRequiredScope?.trim() || "";
   const log = config.log ?? ((entry) => console.log(JSON.stringify(entry)));
   const staticOrigins = new Set((config.corsAllowedOrigins ?? []).map(normaliseOrigin).filter(Boolean));
@@ -184,6 +237,7 @@ export function createGateway(config) {
 
   /** Streams the request to Hydra's public port under `targetPath` and streams the response back. */
   const proxy = (req, res, targetPath, search, origin = null) => {
+    if (padStates && req.method === "GET" && AUTHORIZE_PATHS.has(targetPath)) search = padState(search);
     const upstreamReq = http.request(
       {
         protocol: upstream.protocol,
@@ -199,6 +253,7 @@ export function createGateway(config) {
         for (const [name, value] of Object.entries(upstreamRes.headers)) {
           if (!HOP_BY_HOP.has(name)) headers[name] = value;
         }
+        if (padStates && headers.location) headers.location = restoreState(headers.location);
         res.writeHead(upstreamRes.statusCode ?? 502, corsHeaders(headers, origin));
         upstreamRes.pipe(res);
       },
@@ -389,6 +444,7 @@ if (isMain) {
     corsAllowedOrigins: (process.env.CORS_ALLOWED_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean),
     corsCacheMs: Number(process.env.CORS_CACHE_SECONDS ?? 30) * 1000,
     dynamicCors: process.env.CORS_FROM_CLIENTS !== "false",
+    statePadding: process.env.STATE_PADDING !== "false",
   };
   const port = Number(process.env.PORT ?? 4444);
   const host = process.env.HOST ?? "0.0.0.0";

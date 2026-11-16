@@ -362,6 +362,18 @@ Slow upstream, usually Entra over the outbound proxy during `/auth/federation/ca
 - Discovery shows the old issuer: `docker compose exec hydra printenv URLS_SELF_ISSUER`, then recreate `hydra` (and `gateway`, which reads Hydra's discovery; its document is cached for 60 s).
 - Old clients still using `https://stg-thermis.astra.co.id/oidc`: that path no longer exists (404); switch them to the root issuer.
 
+### Duende compatibility notes (OIDC gateway)
+
+- **`state`:** Duende accepts an authorize request without `state` (optional in RFC 6749); Hydra answers
+  `invalid_state` for a `state` shorter than 8 characters and has no setting for it. The gateway pads a
+  missing or short `state` before calling Hydra and removes the padding in the redirect back to the
+  client, so the client receives exactly the `state` it sent (or none). A `state` of 8+ characters is never
+  touched. Set `STATE_PADDING=false` on the gateway container to get Hydra's strict behaviour back.
+  Limits: `response_mode=form_post` is not rewritten, and a clientless request without `state` has no CSRF
+  protection on the client side (the same as with Duende).
+- **`nonce`:** Hydra rejects a `nonce` shorter than 8 characters. It cannot be padded, because the client
+  compares it with the signed `nonce` claim of the ID token.
+
 ## 13. Known risks and limits
 
 - `hydra` runs with `serve all ... --dev` in `docker-compose.yml`. In dev mode Hydra sets its login/consent CSRF cookies **without the `Secure` flag**, even over HTTPS (observed with the v26.2.0 binary: `ory_hydra_login_csrf_dev_*`). The whole flow also works without `--dev` against an HTTPS issuer. Removing `--dev` for staging is recommended; it is not changed here because `--dev` also switches off other development-only relaxations and the change should be rolled out and tested deliberately.
