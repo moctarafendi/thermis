@@ -34,8 +34,8 @@ if printf '%s' "$body" | grep -q 'href="/auth/static/styles.css"'; then ok "logi
 check "GET /auth/static/styles.css" 200 "$(code "$BASE_URL/auth/static/styles.css")"
 check "GET /auth/health/live" 200 "$(code "$BASE_URL/auth/health/live")"
 
-echo "OIDC gateway (/oidc)"
-doc=$("${CURL[@]}" "$BASE_URL/oidc/.well-known/openid-configuration" 2>/dev/null || true)
+echo "OIDC gateway (root: /.well-known, /connect, /oauth2, /userinfo)"
+doc=$("${CURL[@]}" "$BASE_URL/.well-known/openid-configuration" 2>/dev/null || true)
 python3 - "$BASE_URL" "$doc" <<'PY' && ok "discovery document is consistent" || bad "discovery document is wrong (see above)"
 import json, sys
 base, raw = sys.argv[1], sys.argv[2]
@@ -43,7 +43,7 @@ try:
     d = json.loads(raw)
 except Exception:
     print("    not JSON:", raw[:120]); sys.exit(1)
-iss = base + "/oidc"
+iss = base
 want = {
     "issuer": iss,
     "authorization_endpoint": iss + "/connect/authorize",
@@ -56,14 +56,13 @@ for k, got in bad.items():
     print(f"    {k}: expected {want[k]}, got {got}")
 sys.exit(1 if bad else 0)
 PY
-check "GET jwks_uri" 200 "$(code "$BASE_URL/oidc/.well-known/openid-configuration/jwks")"
-check "GET /oidc redirects to /oidc/ (query kept)" "301 $BASE_URL/oidc/?x=1" "$("${CURL[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE_URL/oidc?x=1")"
-check "introspect rejects GET (gateway reached, 405)" 405 "$(code "$BASE_URL/oidc/connect/introspect")"
+check "GET jwks_uri" 200 "$(code "$BASE_URL/.well-known/openid-configuration/jwks")"
+check "introspect rejects GET (gateway reached, 405)" 405 "$(code "$BASE_URL/connect/introspect")"
 
 echo "Must NOT be exposed"
-check "Hydra admin through the gateway" 404 "$(code "$BASE_URL/oidc/admin/clients")"
-check "Hydra health through the gateway" 404 "$(code "$BASE_URL/oidc/health/alive")"
-check "Hydra version through the gateway" 404 "$(code "$BASE_URL/oidc/version")"
+check "Hydra admin API" 404 "$(code "$BASE_URL/admin/clients")"
+check "Hydra health" 404 "$(code "$BASE_URL/health/alive")"
+check "Hydra version" 404 "$(code "$BASE_URL/version")"
 
 echo "TLS"
 host=${BASE_URL#https://}; host=${host%%/*}

@@ -7,7 +7,7 @@ Public URL: **https://stg-thermis.astra.co.id** (one domain, one Nginx server bl
 | Thermis Portal | `/` | `ORY_UPSTREAM_HOST:3000` | none |
 | Management API | `/api/` | `ORY_UPSTREAM_HOST:3000` (Portal) → `api:4000` (Docker network) | `/api` kept, Next.js rewrite forwards it |
 | Backend Auth | `/auth/` | `ORY_UPSTREAM_HOST:3001` | `/auth` stripped by Nginx; the app puts it back in every URL it emits |
-| OIDC Gateway | `/oidc/` | `ORY_UPSTREAM_HOST:4444` | `/oidc` stripped by Nginx; issuer is `https://stg-thermis.astra.co.id/oidc` |
+| OIDC Gateway | `/.well-known/`, `/connect/`, `/oauth2/`, `/userinfo` | `ORY_UPSTREAM_HOST:4444` | none (forwarded unchanged); issuer is `https://stg-thermis.astra.co.id` (no path) |
 
 Files in this directory:
 
@@ -33,7 +33,8 @@ Nginx (staging server) :443      <- TLS terminates here
    |                  |-- Next.js rewrite --> api:4000          (Docker network only)
    +-- /auth/     -> Backend Auth  ORY_UPSTREAM_HOST:3001      (strip /auth)
    |                  |-- api:4001 (internal API), hydra:4445 (admin)
-   +-- /oidc/     -> OIDC Gateway  ORY_UPSTREAM_HOST:4444      (strip /oidc)
+   +-- /connect/ /oauth2/ /.well-known/ /userinfo
+   |              -> OIDC Gateway  ORY_UPSTREAM_HOST:4444      (nothing stripped)
                       |-- hydra:4446 (public)
                       |-- hydra:4445 (admin, introspection only; never proxied)
 ```
@@ -53,17 +54,17 @@ Nginx and Ory may be on the same server (`ORY_UPSTREAM_HOST=127.0.0.1`) or on tw
   (`src/public-path.ts`). The federation callback is rebuilt from the public URL
   (`/auth/federation/callback/{slug}`) for the code exchange; without that the IdP's `redirect_uri`
   check fails because Nginx removed `/auth` from `req.originalUrl`.
-- **Management API** (`apps/backend-api`): the admin-portal login called Hydra's token/JWKS endpoints
-  by swapping only host and protocol of the *public* discovery URLs, which gives
-  `http://hydra:4446/oidc/oauth2/token` (HTTP 404: Hydra has no `/oidc`). The issuer path prefix is now
-  removed too (`src/modules/auth/backchannel.ts`).
-- **OIDC Gateway** and **Portal**: unchanged. The gateway forwards native Hydra paths such as
-  `/oauth2/auth` untouched, which Hydra needs because it redirects the browser to
-  `{issuer}/oauth2/auth` after login/consent.
+- **Management API** (`apps/backend-api`): the admin-portal login rewrites Hydra's public discovery URLs
+  to the internal address. With a path-less issuer (current setup) this is a plain host swap. The helper
+  (`src/modules/auth/backchannel.ts`) also strips an issuer path prefix, so an issuer such as
+  `https://host/oidc` would keep working.
+- **OIDC Gateway** and **Portal**: unchanged. The OIDC endpoints are published at the root of the domain
+  (`/connect/*`, `/oauth2/*`, `/.well-known/*`, `/userinfo`); the Portal has no routes with those names.
+  The gateway forwards native Hydra paths such as `/oauth2/auth` untouched, which Hydra needs because it
+  redirects the browser to `{issuer}/oauth2/auth` after login/consent.
 
-Hydra works with an issuer that has a path (`https://stg-thermis.astra.co.id/oidc`): discovery, the
-`iss` claim of ID tokens, userinfo and introspection all carry exactly that string, so **use it without a
-trailing slash**.
+The issuer is `https://stg-thermis.astra.co.id`: discovery, the `iss` claim of ID tokens, userinfo and
+introspection all carry exactly that string, so **use it without a path and without a trailing slash**.
 
 ## 2. Nginx installation (staging server)
 
@@ -87,7 +88,7 @@ sudo setsebool -P httpd_can_network_connect 1
 cd infra/nginx
 
 # 127.0.0.1 if Docker runs on this server, otherwise the Ory server's PRIVATE IP.
-ORY_IP=10.248.163.171
+ORY_IP=10.x.x.x
 sed "s/ORY_UPSTREAM_HOST/${ORY_IP}/g" stg-thermis.conf.template \
   | sudo tee /etc/nginx/sites-available/stg-thermis.conf >/dev/null
 
@@ -103,10 +104,10 @@ host's default site listens on 80/443 with `default_server`, that is fine (this 
 
 Design notes (all in the template's comments):
 
-- `proxy_pass http://thermis_stg_auth/;` and `.../oidc/` **end with `/`**: Nginx replaces the matched
-  prefix, so `/auth/login?x=1` reaches Express as `/login?x=1`. `/api/` and `/` have no URI part, so
-  the path (including `/api`) is forwarded unchanged.
-- `location = /auth` and `/oidc` redirect to the trailing-slash form and keep the query string.
+- `proxy_pass http://thermis_stg_auth/;` **ends with `/`**: Nginx replaces the matched prefix, so
+  `/auth/login?x=1` reaches Express as `/login?x=1`. Every other `proxy_pass` (`/`, `/api/`, `/connect/`,
+  `/oauth2/`, `/.well-known/`, `/userinfo`) has no URI part, so the path is forwarded unchanged.
+- `location = /auth` redirects to `/auth/` and keeps the query string.
 - `proxy_redirect off`: upstreams already emit absolute public URLs.
 - `X-Forwarded-For` is **overwritten** with `$remote_addr` (not appended with
   `$proxy_add_x_forwarded_for`). The apps use `TRUST_PROXY=uniquelocal`, which also trusts private
@@ -120,8 +121,8 @@ Design notes (all in the template's comments):
   callback request), 30 s for OIDC (the gateway itself gives up on Hydra after 10 s).
 - WebSocket upgrade headers are **not** configured: the production Next.js build does not use them
   (HMR exists only in `next dev`).
-- `/oidc/health/*` and `/oidc/version` return 404 at Nginx (Hydra's own endpoints, reachable through
-  the gateway's pass-through). The gateway already refuses `/admin/*`.
+- Hydra's `/health/*` and `/version`, and any `/admin/*`, are simply not routed to the gateway (they hit
+  the Portal and return its 404).
 - Port 80 only redirects to HTTPS. If certificates are issued over HTTP-01, uncomment the
   `/.well-known/acme-challenge/` location, or delete the port-80 block if another component owns port 80.
 
@@ -139,7 +140,7 @@ ssl_protocols TLSv1.2 TLSv1.3;
 - The certificate **must have `stg-thermis.astra.co.id` in its Subject Alternative Names** (an explicit
   entry or a matching wildcard such as `*.astra.co.id`). Browsers and OIDC/Entra clients ignore the CN.
   An old certificate of another host will give `ERR_CERT_COMMON_NAME_INVALID`.
-- Browsers and every OAuth client that calls `/oidc/*` must trust the issuing CA.
+- Browsers and every OAuth client that calls the OIDC endpoints must trust the issuing CA.
 
 ```bash
 sudo install -d -m 755 /etc/nginx/ssl
@@ -155,7 +156,7 @@ openssl pkey -in /etc/nginx/ssl/tls.key -pubout        | openssl sha256   # must
 
 - `stg-thermis.astra.co.id` (A and/or AAAA; the template listens on IPv4 and IPv6) → the **Nginx**
   server (or the load balancer in front of it), resolvable by every user of staging.
-- Optional, containers: the `api` container fetches `https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration`
+- Optional, containers: the `api` container fetches `https://stg-thermis.astra.co.id/.well-known/openid-configuration`
   to show the `/connect/*` endpoints on the application page. If the container cannot resolve/reach
   the hostname or does not trust the CA (`NODE_EXTRA_CA_CERTS`), it silently falls back to Hydra's
   native discovery and the portal lists the `/oauth2/*` paths instead; nothing else breaks.
@@ -218,7 +219,7 @@ changed.
 
 | Variable | Value | Notes |
 |---|---|---|
-| `HYDRA_ISSUER` | `https://stg-thermis.astra.co.id/oidc` | Hydra `URLS_SELF_ISSUER`; no trailing slash |
+| `HYDRA_ISSUER` | `https://stg-thermis.astra.co.id` | Hydra `URLS_SELF_ISSUER`; no path, no trailing slash |
 | `HYDRA_LOGIN_URL` | `https://stg-thermis.astra.co.id/auth/login` | |
 | `HYDRA_CONSENT_URL` | `https://stg-thermis.astra.co.id/auth/consent` | |
 | `HYDRA_LOGOUT_URL` | `https://stg-thermis.astra.co.id/auth/logout` | |
@@ -232,7 +233,7 @@ changed.
 Public URLs (browser-facing) versus internal URLs: only the table above changes. Consequences worth knowing:
 
 - Changing the issuer invalidates tokens issued under the old one, and every client application must use
-  `https://stg-thermis.astra.co.id/oidc` as its issuer/authority.
+  `https://stg-thermis.astra.co.id` as its issuer/authority.
 - The API seed (run at every `api` start) re-registers the admin-portal OAuth client in Hydra with
   `https://stg-thermis.astra.co.id/api/auth/callback`, so no manual client edit is needed.
 - Cookie names/paths are unchanged: `__Host-*` cookies require HTTPS, `Path=/`, no `Domain`; they are
@@ -296,19 +297,19 @@ Public:
 curl -I  https://stg-thermis.astra.co.id/
 curl -i  https://stg-thermis.astra.co.id/auth/login          # 400 "Invalid request" page is expected without a challenge
 curl -i  https://stg-thermis.astra.co.id/auth/static/styles.css   # 200 text/css
-curl -i  https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration
-curl -s  https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration | python3 -m json.tool
+curl -i  https://stg-thermis.astra.co.id/.well-known/openid-configuration
+curl -s  https://stg-thermis.astra.co.id/.well-known/openid-configuration | python3 -m json.tool
 ```
 
 Expected discovery values:
 
 ```json
 {
-  "issuer": "https://stg-thermis.astra.co.id/oidc",
-  "authorization_endpoint": "https://stg-thermis.astra.co.id/oidc/connect/authorize",
-  "token_endpoint": "https://stg-thermis.astra.co.id/oidc/connect/token",
-  "userinfo_endpoint": "https://stg-thermis.astra.co.id/oidc/connect/userinfo",
-  "jwks_uri": "https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration/jwks"
+  "issuer": "https://stg-thermis.astra.co.id",
+  "authorization_endpoint": "https://stg-thermis.astra.co.id/connect/authorize",
+  "token_endpoint": "https://stg-thermis.astra.co.id/connect/token",
+  "userinfo_endpoint": "https://stg-thermis.astra.co.id/connect/userinfo",
+  "jwks_uri": "https://stg-thermis.astra.co.id/.well-known/openid-configuration/jwks"
 }
 ```
 
@@ -322,14 +323,14 @@ Manual end-to-end (cannot be automated without Entra credentials): open the Port
 Entra ID, and confirm in the browser's network tab the sequence
 
 ```text
-/api/auth/login -> /oidc/oauth2/auth -> /auth/login -> /auth/login/federate
- -> login.microsoftonline.com -> /auth/federation/callback/{slug} -> /oidc/oauth2/auth
+/api/auth/login -> /oauth2/auth -> /auth/login -> /auth/login/federate
+ -> login.microsoftonline.com -> /auth/federation/callback/{slug} -> /oauth2/auth
  -> /auth/consent (if required) -> /api/auth/callback -> portal
 ```
 
 with no redirect to `localhost`, a Docker hostname or an IP address. Then check consent, sign-out
-(`/auth/logout` → `/auth/logged-out`), a token exchange against `/oidc/connect/token`, and that the `iss`
-claim of the ID token is exactly `https://stg-thermis.astra.co.id/oidc`.
+(`/auth/logout` → `/auth/logged-out`), a token exchange against `/connect/token`, and that the `iss`
+claim of the ID token is exactly `https://stg-thermis.astra.co.id`.
 
 ## 12. Troubleshooting
 
@@ -341,10 +342,10 @@ claim of the ID token is exactly `https://stg-thermis.astra.co.id/oidc`.
 - `upstream sent too big header`: keep the buffer directives of the template.
 
 **404**
-- The Portal's own 404 for `/auth/...` or `/oidc/...`: the location is not matched; confirm the file is enabled and Nginx reloaded (`nginx -T | grep stg-thermis`).
+- The Portal's own 404 for `/auth/...`, `/connect/...` or `/oauth2/...`: the location is not matched; confirm the file is enabled and Nginx reloaded (`nginx -T | grep stg-thermis`).
 - Express "Page not found" for `/auth/...`: a `proxy_pass` without the trailing `/` would forward `/auth/login` instead of `/login`.
 - 404 for `/auth/static/styles.css` in the browser: `AUTH_APP_PUBLIC_URL` has no `/auth`, so the page links `/static/styles.css` (served by the Portal); fix the env and recreate `auth`.
-- `/oidc/health/...` and `/oidc/version` are 404 on purpose.
+- `/health/...`, `/version` and `/admin/...` are 404 on purpose (not routed to Hydra).
 
 **Timeout (504)**
 Slow upstream, usually Entra over the outbound proxy during `/auth/federation/callback/...` (`OUTBOUND_PROXY_URL` in `.env`, `docker compose logs auth`). Raise `proxy_read_timeout` only after confirming the upstream is merely slow.
@@ -357,9 +358,9 @@ Slow upstream, usually Entra over the outbound proxy during `/auth/federation/ca
 - "Request rejected" on a form: the CSRF cookie (`__Host-thermis_csrf`) was not sent; usually the page was opened over HTTP or via an IP.
 
 **Issuer mismatch**
-- Clients report an `iss` mismatch: the client's authority must be exactly `https://stg-thermis.astra.co.id/oidc` (no trailing slash, no `:4444`).
+- Clients report an `iss` mismatch: the client's authority must be exactly `https://stg-thermis.astra.co.id` (no path, no trailing slash, no `:4444`).
 - Discovery shows the old issuer: `docker compose exec hydra printenv URLS_SELF_ISSUER`, then recreate `hydra` (and `gateway`, which reads Hydra's discovery; its document is cached for 60 s).
-- Admin portal login fails with `login_failed` and the API log shows a 404 on `.../oidc/oauth2/token`: the API image predates `backchannel.ts`; rebuild `api`.
+- Old clients still using `https://stg-thermis.astra.co.id/oidc`: that path no longer exists (404); switch them to the root issuer.
 
 ## 13. Known risks and limits
 
