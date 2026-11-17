@@ -126,7 +126,7 @@ export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: b
                   setValue("oauth.postLogoutRedirectUris", []);
                   setValue("identityProviders.providerIds", []);
                 }
-                if (t !== "SPA") setValue("oauth.allowedCorsOrigins", []);
+                if (!APPLICATION_PROFILES[t].corsAllowed) setValue("oauth.allowedCorsOrigins", []);
               }}
             >
               {APPLICATION_TYPES.map((t) => {
