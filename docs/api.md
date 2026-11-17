@@ -51,7 +51,7 @@ Base URL: `/api`. Browsers reach it only through the portal's same-origin proxy.
 
 | Type | Client | Auth methods | Grants | Redirect URIs | PKCE |
 |---|---|---|---|---|---|
-| WEB | confidential | `client_secret_basic`, `client_secret_post`, `private_key_jwt` | `authorization_code` (+`refresh_token`) | required | configurable (enforced by login app) |
+| WEB | confidential | `client_secret_basic`, `client_secret_post`, `private_key_jwt` | `authorization_code` (+`refresh_token`) | required, CORS allowed | configurable (enforced by login app) |
 | SPA | public | `none` | `authorization_code` (+`refresh_token`) | required, CORS allowed | always |
 | NATIVE | public | `none` | `authorization_code` (+`refresh_token`) | required (RFC 8252 forms) | always |
 | M2M | confidential | `client_secret_basic`, `client_secret_post`, `private_key_jwt` | `client_credentials` | forbidden | n/a |

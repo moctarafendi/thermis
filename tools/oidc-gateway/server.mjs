@@ -24,9 +24,20 @@
 // never touched. Disable with STATE_PADDING=false.
 //
 // CORS: browser apps (SPAs) are allowed when their origin is listed in the "Allowed CORS origins"
-// of any registered client (Hydra admin API, cached for CORS_CACHE_SECONDS) or in the static
+// of a registered client (Hydra admin API, cached for CORS_CACHE_SECONDS) or in the static
 // CORS_ALLOWED_ORIGINS list. Registering an application in the Thermis portal is therefore enough;
 // hydra.yml does not have to be edited per application. Credentials (cookies) are never allowed.
+//
+// Token endpoint (/connect/token and the native /oauth2/token): the Origin is validated PER CLIENT.
+// An actual token request that carries an Origin is only forwarded to Hydra when that Origin is
+// listed in the `allowed_cors_origins` of the client the request identifies (Basic auth username or
+// `client_id` form field). The merged all-clients list is never used to authorise a token request.
+// The OPTIONS preflight cannot name a client, so it only checks that *some* client registered the
+// origin; a successful preflight authorises nothing. Client authentication stays in Hydra.
+//
+// UserInfo shape (optional): Hydra's /userinfo adds `aud`, `iat`, `iss` and `rat` to the claims, which
+// Duende's does not. USERINFO_OMIT_CLAIMS (comma separated, default empty = unchanged) removes the
+// listed claims from a JSON userinfo response. `sub` can never be removed.
 //
 // No dependencies; Node >= 22.
 import { randomBytes } from "node:crypto";
@@ -41,6 +52,12 @@ export const ROUTES = Object.freeze({
   "/connect/endsession": "/oauth2/sessions/logout",
   "/connect/revocation": "/oauth2/revoke",
 });
+
+// Both the Duende-style path and Hydra's native path reach the same Hydra token endpoint.
+const TOKEN_PATHS = new Set(["/connect/token", "/oauth2/token"]);
+const MAX_CLIENT_ID_LENGTH = 255;
+const USERINFO_PATHS = new Set(["/connect/userinfo", "/userinfo"]);
+const USERINFO_MAX_BYTES = 256 * 1024;
 
 // Hydra (Fosite) minimum length of the `state` parameter.
 const MIN_STATE_LENGTH = 8;
@@ -162,13 +179,81 @@ const CORS_RESPONSE_HEADERS = [
   "access-control-max-age",
 ];
 
-const normaliseOrigin = (o) => {
+/**
+ * Parses an origin (scheme, host, port) and returns its serialisation, or null when `value` is not
+ * a plain http(s) origin: paths, queries, fragments, userinfo, whitespace and `null` are rejected.
+ * With `canonical` (used for the request's Origin header) the value must also already be in
+ * serialised form, which is all a browser ever sends. Registered values may carry a trailing slash
+ * or an explicit default port, which are normalised.
+ */
+export const parseOrigin = (value, { canonical = false } = {}) => {
+  if (typeof value !== "string" || value === "" || /\s/.test(value)) return null;
   try {
-    const u = new URL(o);
-    return u.protocol === "http:" || u.protocol === "https:" ? u.origin : null;
+    const u = new URL(value);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if (u.username || u.password || u.search || u.hash || u.pathname !== "/") return null;
+    if (/[?#]/.test(value)) return null;
+    if (canonical && value.toLowerCase() !== u.origin) return null;
+    return u.origin;
   } catch {
     return null;
   }
+};
+
+const normaliseOrigin = (o) => parseOrigin(o);
+
+// application/x-www-form-urlencoded decoding of one value; null when malformed (RFC 6749 §2.3.1).
+const formDecode = (raw) => {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, " "));
+  } catch {
+    return null;
+  }
+};
+
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * Identifies the OAuth client of a token request, for CORS policy evaluation only. Hydra still
+ * authenticates the client. Returns `{ ok: true, clientId }` or `{ ok: false, reason }`.
+ *
+ *  - client_secret_basic: username of the Basic header. Per RFC 6749 §2.3.1 the id and secret are
+ *    form-urlencoded *before* base64, so the decoded string is split at the first colon (a colon
+ *    inside an id is sent as %3A) and the id is then form-decoded.
+ *  - client_secret_post / public clients: `client_id` in the form body.
+ *  - Both present and different: rejected. Never logs or returns the secret.
+ *  - Anything else (other auth schemes, malformed header, no id): rejected, so the caller fails closed.
+ */
+export const extractClientId = ({ authorization, contentType, body }) => {
+  let basicId = null;
+  if (authorization !== undefined && authorization !== "") {
+    const m = /^basic[ \t]+(\S+)[ \t]*$/i.exec(String(authorization));
+    if (!m) return { ok: false, reason: /^basic\b/i.test(String(authorization)) ? "malformed_basic" : "unsupported_auth" };
+    if (m[1].length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(m[1])) return { ok: false, reason: "malformed_basic" };
+    let decoded;
+    try {
+      decoded = utf8.decode(Buffer.from(m[1], "base64"));
+    } catch {
+      return { ok: false, reason: "malformed_basic" };
+    }
+    const colon = decoded.indexOf(":");
+    if (colon < 1) return { ok: false, reason: "malformed_basic" };
+    basicId = formDecode(decoded.slice(0, colon));
+    if (!basicId) return { ok: false, reason: "malformed_basic" };
+  }
+
+  let bodyId = null;
+  const type = String(contentType ?? "").split(";")[0].trim().toLowerCase();
+  if (type === "application/x-www-form-urlencoded") {
+    const ids = [...new Set(new URLSearchParams(String(body ?? "")).getAll("client_id").filter(Boolean))];
+    if (ids.length > 1) return { ok: false, reason: "duplicate_client_id" };
+    bodyId = ids[0] ?? null;
+  }
+
+  if (basicId !== null && bodyId !== null && basicId !== bodyId) return { ok: false, reason: "conflicting_client_id" };
+  const clientId = basicId ?? bodyId;
+  if (!clientId || clientId.length > MAX_CLIENT_ID_LENGTH) return { ok: false, reason: "no_client_id" };
+  return { ok: true, clientId };
 };
 
 /** Origins listed by registered clients (`allowed_cors_origins`), refreshed in the background. */
@@ -207,6 +292,51 @@ export function clientOrigins({ adminUrl, ttlMs = 30_000, log = () => {}, fetchI
   };
 }
 
+/**
+ * Per-client `allowed_cors_origins`, looked up with GET /admin/clients/{id} and cached per client id
+ * for `ttlMs` (config changes are picked up when the entry expires). Resolves to a Set of normalised
+ * origins, or null when the client does not exist. A failed lookup throws and is never cached, and
+ * an expired entry is never served as a fallback: callers fail closed.
+ */
+export function clientCorsOrigins({ adminUrl, ttlMs = 30_000, fetchImpl = fetch, now = Date.now, maxEntries = 1000 }) {
+  const cache = new Map(); // clientId -> { at, origins: Set | null }
+  const inflight = new Map();
+  const load = async (clientId) => {
+    const res = await fetchImpl(`${adminUrl}/admin/clients/${encodeURIComponent(clientId)}`, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (res.status === 404) return null;
+    if (res.status !== 200) throw new Error(`admin client lookup returned ${res.status}`);
+    const client = await res.json();
+    if (client?.client_id !== clientId) throw new Error("admin client lookup returned a different client");
+    const origins = new Set();
+    for (const o of Array.isArray(client.allowed_cors_origins) ? client.allowed_cors_origins : []) {
+      const n = normaliseOrigin(o);
+      if (n) origins.add(n);
+    }
+    return origins;
+  };
+  return async (clientId) => {
+    const hit = cache.get(clientId);
+    if (hit && now() - hit.at < ttlMs) return hit.origins;
+    if (!inflight.has(clientId)) {
+      inflight.set(
+        clientId,
+        load(clientId)
+          .then((origins) => {
+            cache.delete(clientId);
+            cache.set(clientId, { at: now(), origins });
+            if (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+            return origins;
+          })
+          .finally(() => inflight.delete(clientId)),
+      );
+    }
+    return inflight.get(clientId);
+  };
+}
+
 export function createGateway(config) {
   const upstream = new URL(config.upstreamUrl);
   const adminUrl = config.adminUrl.replace(/\/$/, "");
@@ -215,10 +345,19 @@ export function createGateway(config) {
   const log = config.log ?? ((entry) => console.log(JSON.stringify(entry)));
   const staticOrigins = new Set((config.corsAllowedOrigins ?? []).map(normaliseOrigin).filter(Boolean));
   const dynamicOrigins = config.dynamicCors === false ? async () => new Set() : clientOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000, log });
+  // Per-client policy for token requests. With CORS_FROM_CLIENTS=false there are no client policies,
+  // so token requests keep the legacy behaviour (static list only, otherwise Hydra's own CORS).
+  const perClientTokenCors = config.dynamicCors !== false;
+  const userinfoOmit = new Set((config.userinfoOmitClaims ?? []).map((c) => String(c).trim()).filter((c) => c && c !== "sub"));
+  const getClientAllowedCorsOrigins = clientCorsOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000 });
 
-  /** The request's Origin when it is allowed, otherwise null (Hydra's own CORS config then applies). */
+  /**
+   * GLOBAL check: the request's Origin when *any* client (or the static list) registered it, otherwise
+   * null (Hydra's own CORS config then applies). Used for OPTIONS preflights and for endpoints other
+   * than the token endpoint. It must never authorise an actual token request.
+   */
   const allowedOrigin = async (req) => {
-    const origin = normaliseOrigin(String(req.headers.origin ?? ""));
+    const origin = parseOrigin(req.headers.origin, { canonical: true });
     if (!origin) return null;
     if (staticOrigins.has("*") || staticOrigins.has(origin)) return origin;
     return (await dynamicOrigins()).has(origin) ? origin : null;
@@ -236,7 +375,7 @@ export function createGateway(config) {
   };
 
   /** Streams the request to Hydra's public port under `targetPath` and streams the response back. */
-  const proxy = (req, res, targetPath, search, origin = null) => {
+  const proxy = (req, res, targetPath, search, origin = null, body = null, shape = null) => {
     if (padStates && req.method === "GET" && AUTHORIZE_PATHS.has(targetPath)) search = padState(search);
     const upstreamReq = http.request(
       {
@@ -254,8 +393,37 @@ export function createGateway(config) {
           if (!HOP_BY_HOP.has(name)) headers[name] = value;
         }
         if (padStates && headers.location) headers.location = restoreState(headers.location);
-        res.writeHead(upstreamRes.statusCode ?? 502, corsHeaders(headers, origin));
-        upstreamRes.pipe(res);
+        const jsonOk =
+          shape &&
+          upstreamRes.statusCode === 200 &&
+          /^application\/json\b/i.test(String(headers["content-type"] ?? "")) &&
+          !headers["content-encoding"];
+        if (!jsonOk) {
+          res.writeHead(upstreamRes.statusCode ?? 502, corsHeaders(headers, origin));
+          upstreamRes.pipe(res);
+          return;
+        }
+        // Small JSON document (userinfo): buffer, reshape, answer with the new length.
+        const chunks = [];
+        let size = 0;
+        upstreamRes.on("data", (c) => {
+          size += c.length;
+          if (size <= USERINFO_MAX_BYTES) chunks.push(c);
+        });
+        upstreamRes.on("end", () => {
+          let payload = Buffer.concat(chunks);
+          if (size <= USERINFO_MAX_BYTES) {
+            try {
+              payload = Buffer.from(JSON.stringify(shape(JSON.parse(payload.toString("utf8")))));
+            } catch {
+              /* not shapeable: pass the original through */
+            }
+          }
+          headers["content-length"] = payload.length;
+          res.writeHead(200, corsHeaders(headers, origin));
+          res.end(payload);
+        });
+        upstreamRes.on("error", () => res.destroy());
       },
     );
     upstreamReq.on("timeout", () => upstreamReq.destroy(new Error("upstream timeout")));
@@ -264,7 +432,37 @@ export function createGateway(config) {
       if (!res.headersSent) json(res, 502, { error: "server_error", error_description: "Upstream unavailable" });
       else res.destroy();
     });
-    req.pipe(upstreamReq);
+    // A body already read for the CORS decision is replayed byte for byte; otherwise stream it.
+    if (body) upstreamReq.end(body);
+    else req.pipe(upstreamReq);
+  };
+
+  const trunc = (v) => String(v ?? "").slice(0, 200);
+
+  /**
+   * PER-CLIENT check for an actual token request that carries an Origin. Fails closed: the request is
+   * allowed only when the client is identified, resolved, and lists this exact origin itself.
+   */
+  const decideTokenCors = async (req, body) => {
+    const deny = (status, error, error_description, reason, clientId) => ({ ok: false, status, error, error_description, reason, clientId });
+    const origin = parseOrigin(req.headers.origin, { canonical: true });
+    if (!origin) return deny(403, "access_denied", "Invalid Origin", "invalid_origin");
+    const found = extractClientId({
+      authorization: req.headers.authorization,
+      contentType: req.headers["content-type"],
+      body: body.toString("utf8"),
+    });
+    if (!found.ok) return deny(400, "invalid_request", "Client could not be identified for CORS validation", found.reason);
+    let allowed;
+    try {
+      allowed = await getClientAllowedCorsOrigins(found.clientId);
+    } catch (err) {
+      log({ level: "error", msg: "client CORS lookup failed", error: err.message });
+      return deny(503, "temporarily_unavailable", "Client CORS policy unavailable", "lookup_failed", found.clientId);
+    }
+    // Unknown client and unlisted origin look the same to the caller (no client enumeration).
+    if (!allowed || !allowed.has(origin)) return deny(403, "access_denied", "Origin is not allowed for this client", allowed ? "origin_not_allowed" : "unknown_client", found.clientId);
+    return { ok: true, origin };
   };
 
   /** Fetches Hydra's discovery document and rewrites the endpoint paths. */
@@ -378,9 +576,37 @@ export function createGateway(config) {
   const handle = async (req, res) => {
     const url = new URL(req.url ?? "/", "http://gateway.local");
     const path = url.pathname.replace(/\/+$/, "") || "/";
-    const origin = req.headers.origin ? await allowedOrigin(req).catch(() => null) : null;
+    // Decoded (Go routers decode %xx) so an encoded token path cannot dodge the per-client check.
+    let decodedPath = url.pathname;
+    try {
+      decodedPath = decodeURIComponent(url.pathname);
+    } catch {}
+    const tokenEndpoint = TOKEN_PATHS.has(decodedPath.replace(/\/+$/, "") || "/");
+    const hasOrigin = req.headers.origin !== undefined;
+
+    let origin = null;
+    let bufferedBody = null;
+    if (hasOrigin && tokenEndpoint && perClientTokenCors && req.method !== "OPTIONS") {
+      // Actual token request: per-client validation, BEFORE anything reaches Hydra. Without an
+      // Origin there is no browser CORS to enforce and the request streams through untouched.
+      try {
+        bufferedBody = await readBody(req);
+      } catch (err) {
+        return json(res, err.status ?? 400, { error: "invalid_request", error_description: err.message });
+      }
+      const decision = await decideTokenCors(req, bufferedBody);
+      if (!decision.ok) {
+        log({ level: "warn", msg: "token request rejected by CORS policy", reason: decision.reason, origin: trunc(req.headers.origin), client_id: decision.clientId ? trunc(decision.clientId) : undefined });
+        return json(res, decision.status, { error: decision.error, error_description: decision.error_description }, { vary: "Origin" });
+      }
+      origin = decision.origin;
+    } else if (hasOrigin) {
+      origin = await allowedOrigin(req).catch(() => null);
+    }
 
     // CORS preflight for an allowed origin is answered here (Hydra only knows its static list).
+    // OPTIONS cannot carry client credentials, so this is the GLOBAL "registered by some client"
+    // check only; it grants no token. The per-client decision happens on the POST above.
     if (req.method === "OPTIONS" && origin && req.headers["access-control-request-method"]) {
       res.writeHead(204, {
         ...corsHeaders({}, origin),
@@ -424,7 +650,14 @@ export function createGateway(config) {
     if (path === "/admin" || path.startsWith("/admin/")) {
       return json(res, 404, { error: "not_found" });
     }
-    proxy(req, res, ROUTES[path] ?? url.pathname, url.search, origin);
+    const shape =
+      userinfoOmit.size && USERINFO_PATHS.has(decodedPath.replace(/\/+$/, "")) && (req.method === "GET" || req.method === "POST")
+        ? (doc) => {
+            if (doc && typeof doc === "object" && !Array.isArray(doc)) for (const c of userinfoOmit) delete doc[c];
+            return doc;
+          }
+        : null;
+    proxy(req, res, ROUTES[path] ?? url.pathname, url.search, origin, bufferedBody, shape);
   };
 
   return http.createServer((req, res) => {
@@ -445,6 +678,7 @@ if (isMain) {
     corsCacheMs: Number(process.env.CORS_CACHE_SECONDS ?? 30) * 1000,
     dynamicCors: process.env.CORS_FROM_CLIENTS !== "false",
     statePadding: process.env.STATE_PADDING !== "false",
+    userinfoOmitClaims: (process.env.USERINFO_OMIT_CLAIMS ?? "").split(",").map((c) => c.trim()).filter(Boolean),
   };
   const port = Number(process.env.PORT ?? 4444);
   const host = process.env.HOST ?? "0.0.0.0";

@@ -22,6 +22,16 @@ describe("application profile rules", () => {
     expect(errors(base)).toEqual([]);
   });
 
+  it("allows CORS origins for web and SPA apps, but not for native or M2M", () => {
+    const cors = ["https://portal.example.com"];
+    expect(errors({ ...base, oauth: { ...base.oauth, allowedCorsOrigins: cors } })).toEqual([]);
+    expect(errors({ ...base, general: { ...base.general, type: "SPA" }, oauth: { ...base.oauth, tokenEndpointAuthMethod: "none", allowedCorsOrigins: cors } })).toEqual([]);
+    const native = errors({ ...base, general: { ...base.general, type: "NATIVE" }, oauth: { ...base.oauth, tokenEndpointAuthMethod: "none", redirectUris: ["com.example.app:/cb"], allowedCorsOrigins: cors } });
+    expect(native.join()).toMatch(/allowedCorsOrigins: CORS origins are only available/);
+    const m2m = errors({ general: { ...base.general, type: "M2M" }, oauth: { tokenEndpointAuthMethod: "client_secret_basic", grantTypes: ["client_credentials"], scopes: [], allowedCorsOrigins: cors } });
+    expect(m2m.join()).toMatch(/allowedCorsOrigins: CORS origins are only available/);
+  });
+
   it("forbids client secrets for SPAs", () => {
     const e = errors({ ...base, general: { ...base.general, type: "SPA" } });
     expect(e.join()).toMatch(/Public clients/);

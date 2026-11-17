@@ -50,7 +50,7 @@ export const APPLICATION_PROFILES: Record<ApplicationType, ApplicationProfile> =
     grantTypes: ["authorization_code", "refresh_token"],
     requiredGrant: "authorization_code",
     redirectUris: "required",
-    corsAllowed: false,
+    corsAllowed: true,
     pkce: "configurable",
   },
   SPA: {
@@ -229,7 +229,7 @@ export function validateApplicationProfile(input: ApplicationBase, ctx: z.Refine
   checkList("postLogoutRedirectUris");
 
   if (!profile.corsAllowed && oauth.allowedCorsOrigins.length) {
-    issue(["oauth", "allowedCorsOrigins"], "CORS origins are only used by single page applications");
+    issue(["oauth", "allowedCorsOrigins"], "CORS origins are only available for web and single page applications");
   }
   oauth.allowedCorsOrigins.forEach((o, i) => {
     const r = checkCorsOrigin(o, general.environment);

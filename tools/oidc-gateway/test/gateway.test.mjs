@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, describe, it } from "node:test";
-import { createGateway } from "../server.mjs";
+import { createGateway, extractClientId, parseOrigin } from "../server.mjs";
 
 const listen = (server) =>
   new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
@@ -51,6 +51,11 @@ describe("oidc-gateway", () => {
 
     // Fake Hydra admin: "good" is a valid caller, "live" is a live token, everything else inactive.
     hydraAdmin = http.createServer(async (req, res) => {
+      if (req.url.startsWith("/admin/clients/")) {
+        res.setHeader("content-type", "application/json");
+        if (decodeURIComponent(req.url.slice("/admin/clients/".length)) !== "app-c") return (res.statusCode = 404), res.end("{}");
+        return res.end(JSON.stringify({ client_id: "app-c", allowed_cors_origins: ["https://app-c.example.com/"] }));
+      }
       if (req.url.startsWith("/admin/clients")) {
         res.setHeader("content-type", "application/json");
         return res.end(JSON.stringify([{ client_id: "app-c", allowed_cors_origins: ["https://app-c.example.com/"] }, { client_id: "m2m" }]));
@@ -141,7 +146,7 @@ describe("oidc-gateway", () => {
 
     it("adds CORS headers to discovery, JWKS and proxied responses", async () => {
       for (const path of ["/.well-known/openid-configuration", "/.well-known/openid-configuration/jwks", "/connect/token"]) {
-        const res = await fetch(base + path, path === "/connect/token" ? { method: "POST", headers: { origin: allowed, "content-type": "application/x-www-form-urlencoded" }, body: "a=1" } : { headers: { origin: allowed } });
+        const res = await fetch(base + path, path === "/connect/token" ? { method: "POST", headers: { origin: allowed, "content-type": "application/x-www-form-urlencoded" }, body: "client_id=app-c&a=1" } : { headers: { origin: allowed } });
         assert.equal(res.headers.get("access-control-allow-origin"), allowed, path);
         assert.match(res.headers.get("vary") ?? "", /Origin/, path);
       }
@@ -210,5 +215,368 @@ describe("oidc-gateway", () => {
       const res = await post(`token=${"a".repeat(20_000)}`, { authorization: "Bearer good" });
       assert.equal(res.status, 413);
     });
+  });
+});
+
+const basic = (id, secret = "s3cr3t-Value") => `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}`;
+
+describe("extractClientId", () => {
+  const form = "application/x-www-form-urlencoded";
+  it("reads the Basic username", () => {
+    assert.deepEqual(extractClientId({ authorization: basic("client-A") }), { ok: true, clientId: "client-A" });
+  });
+  it("form-decodes URL-encoded Basic credentials (RFC 6749 2.3.1)", () => {
+    const enc = Buffer.from("client%3AE%2Fx+y:se%3Acret").toString("base64");
+    assert.deepEqual(extractClientId({ authorization: `Basic ${enc}` }), { ok: true, clientId: "client:E/x y" });
+  });
+  it("reads client_id from a form body", () => {
+    assert.deepEqual(extractClientId({ contentType: `${form}; charset=utf-8`, body: "grant_type=authorization_code&client_id=spa-1" }), { ok: true, clientId: "spa-1" });
+  });
+  it("accepts matching ids and rejects conflicting ones", () => {
+    assert.equal(extractClientId({ authorization: basic("a"), contentType: form, body: "client_id=a" }).ok, true);
+    assert.deepEqual(extractClientId({ authorization: basic("a"), contentType: form, body: "client_id=b" }), { ok: false, reason: "conflicting_client_id" });
+    assert.deepEqual(extractClientId({ contentType: form, body: "client_id=a&client_id=b" }), { ok: false, reason: "duplicate_client_id" });
+  });
+  it("rejects malformed or unsupported authentication", () => {
+    const b64 = (v) => `Basic ${Buffer.from(v).toString("base64")}`;
+    for (const authorization of ["Basic !!!", "Basic abc", "Basic", b64("nocolon"), b64(":secret"), b64("a%zz:s"), `Basic ${Buffer.from([0xff, 0x3a]).toString("base64")}`]) {
+      assert.equal(extractClientId({ authorization }).reason, "malformed_basic", authorization);
+    }
+    assert.equal(extractClientId({ authorization: "Bearer abc" }).reason, "unsupported_auth");
+    assert.equal(extractClientId({ contentType: "application/json", body: '{"client_id":"a"}' }).reason, "no_client_id");
+    assert.equal(extractClientId({}).reason, "no_client_id");
+  });
+  it("never echoes the secret", () => {
+    assert.doesNotMatch(JSON.stringify(extractClientId({ authorization: basic("a", "TOPSECRET") })), /TOPSECRET/);
+  });
+});
+
+describe("parseOrigin", () => {
+  it("accepts only plain serialised origins for requests", () => {
+    assert.equal(parseOrigin("https://app-a.example.com", { canonical: true }), "https://app-a.example.com");
+    assert.equal(parseOrigin("https://App-A.Example.com", { canonical: true }), "https://app-a.example.com"); // host case is insignificant; the normalised form is what is compared and returned
+    for (const bad of ["null", "", "not a url", "https://a.example.com/path", "https://a.example.com/", "https://a.example.com?x=1", "https://a.example.com#f", "https://u:p@a.example.com", "ftp://a.example.com", "https://a.example.com:443", "https://a.example.com\n", "javascript:alert(1)"]) {
+      assert.equal(parseOrigin(bad, { canonical: true }), null, bad);
+    }
+  });
+  it("normalises registered values", () => {
+    assert.equal(parseOrigin("https://App-C.example.com/"), "https://app-c.example.com");
+    assert.equal(parseOrigin("https://a.example.com:443"), "https://a.example.com");
+    assert.equal(parseOrigin("https://a.example.com/app"), null);
+  });
+});
+
+describe("per-client token CORS", () => {
+  const A = "https://app-a.example.com";
+  const B = "https://app-b.example.com";
+  const clients = new Map();
+  const tokenHits = [];
+  const adminHits = [];
+  const logs = [];
+  let hydraPublic, hydraAdmin, gateway, base, failAdmin;
+
+  const reset = () => {
+    clients.clear();
+    clients.set("client-A", { client_id: "client-A", allowed_cors_origins: [A] });
+    clients.set("client-B", { client_id: "client-B", allowed_cors_origins: [B + "/"] });
+    clients.set("client-C", { client_id: "client-C" });
+    clients.set("client:E/x y", { client_id: "client:E/x y", allowed_cors_origins: [A] });
+    failAdmin = false;
+    tokenHits.length = adminHits.length = logs.length = 0;
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const token = ({ origin, auth, body = "grant_type=client_credentials", path = "/connect/token", type = "application/x-www-form-urlencoded" }) =>
+    fetch(base + path, {
+      method: "POST",
+      headers: { "content-type": type, ...(origin === undefined ? {} : { origin }), ...(auth ? { authorization: auth } : {}) },
+      body,
+    });
+
+  before(async () => {
+    hydraPublic = http.createServer(async (req, res) => {
+      if (req.url === "/oauth2/token" && req.method === "POST") {
+        const body = await readText(req);
+        tokenHits.push({ body, authorization: req.headers.authorization });
+        res.setHeader("content-type", "application/json");
+        // Hydra's own CORS header must be replaced by the gateway's decision.
+        res.setHeader("access-control-allow-origin", "https://hydra-own.example.com");
+        return res.end(JSON.stringify({ echoed: body, authorization: req.headers.authorization ?? null }));
+      }
+      res.end(`native:${req.url}`);
+    });
+    hydraAdmin = http.createServer((req, res) => {
+      adminHits.push(req.url);
+      res.setHeader("content-type", "application/json");
+      if (failAdmin) return (res.statusCode = 500), res.end("{}");
+      if (req.url.startsWith("/admin/clients/")) {
+        const c = clients.get(decodeURIComponent(req.url.slice("/admin/clients/".length)));
+        return c ? res.end(JSON.stringify(c)) : ((res.statusCode = 404), res.end("{}"));
+      }
+      res.end(JSON.stringify([...clients.values()]));
+    });
+    const [pub, adm] = await Promise.all([listen(hydraPublic), listen(hydraAdmin)]);
+    gateway = createGateway({ upstreamUrl: `http://127.0.0.1:${pub}`, adminUrl: `http://127.0.0.1:${adm}`, corsCacheMs: 60, log: (e) => logs.push(e) });
+    base = `http://127.0.0.1:${await listen(gateway)}`;
+  });
+  after(() => {
+    for (const s of [gateway, hydraPublic, hydraAdmin]) s.close();
+  });
+
+  const matrix = [
+    [A, "client-A", true],
+    [B, "client-B", true],
+    [A, "client-B", false],
+    [B, "client-A", false],
+    [A, "client-C", false],
+    ["https://unknown.example.com", "client-A", false],
+    [A, "no-such-client", false],
+  ];
+  for (const [origin, client, ok] of matrix) {
+    it(`${ok ? "allows" : "rejects"} ${origin} for ${client}`, async () => {
+      reset();
+      await sleep(70); // drop entries cached by earlier cases
+      const res = await token({ origin, auth: basic(client) });
+      if (ok) {
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get("access-control-allow-origin"), origin);
+        assert.match(res.headers.get("vary"), /Origin/);
+        assert.equal(res.headers.get("access-control-allow-credentials"), null);
+        assert.equal(tokenHits.length, 1);
+      } else {
+        assert.equal(res.status, 403);
+        assert.equal(res.headers.get("access-control-allow-origin"), null);
+        assert.equal(tokenHits.length, 0, "rejected request must not reach Hydra");
+      }
+    });
+  }
+
+  it("only looks up the identified client, never the global list", async () => {
+    reset();
+    await sleep(70);
+    await token({ origin: B, auth: basic("client-B") });
+    assert.deepEqual(adminHits, ["/admin/clients/client-B"]);
+  });
+
+  it("continues the normal flow without an Origin (no CORS headers, Hydra authenticates)", async () => {
+    reset();
+    const res = await token({ auth: basic("client-A") });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("access-control-allow-origin"), "https://hydra-own.example.com");
+    assert.equal(tokenHits.length, 1);
+    assert.equal((await token({})).status, 200); // not even a client id: Hydra decides
+  });
+
+  it("forwards the original body and Authorization header byte for byte", async () => {
+    reset();
+    await sleep(70);
+    const grants = [
+      "grant_type=authorization_code&code=abc&redirect_uri=https%3A%2F%2Fapp-a.example.com%2Fcb&code_verifier=v3rifier&client_id=client-A",
+      "grant_type=refresh_token&refresh_token=r%2Ft&client_id=client-A",
+      "grant_type=client_credentials&scope=a+b&client_id=client-A",
+    ];
+    for (const body of grants) {
+      const res = await token({ origin: A, body, auth: body.includes("code_verifier") ? undefined : basic("client-A") });
+      assert.equal(res.status, 200);
+      assert.equal(tokenHits.at(-1).body, body);
+    }
+    assert.equal(tokenHits.at(-1).authorization, basic("client-A"));
+  });
+
+  it("identifies public / client_secret_post clients by the form body", async () => {
+    reset();
+    await sleep(70);
+    assert.equal((await token({ origin: A, body: "client_id=client-A&grant_type=authorization_code" })).status, 200);
+    assert.equal((await token({ origin: B, body: "client_id=client-A&grant_type=authorization_code" })).status, 403);
+  });
+
+  it("handles URL-encoded client credentials", async () => {
+    reset();
+    await sleep(70);
+    const auth = `Basic ${Buffer.from("client%3AE%2Fx+y:s%3Acret").toString("base64")}`;
+    assert.equal((await token({ origin: A, auth })).status, 200);
+    assert.deepEqual(adminHits, ["/admin/clients/client%3AE%2Fx%20y"]);
+  });
+
+  it("rejects conflicting Basic and body client ids, even if the origin fits one of them", async () => {
+    reset();
+    const res = await token({ origin: A, auth: basic("client-A"), body: "client_id=client-B&grant_type=client_credentials" });
+    assert.equal(res.status, 400);
+    assert.equal(tokenHits.length, 0);
+  });
+
+  it("rejects malformed or unsupported auth and unidentifiable clients for Origin requests", async () => {
+    reset();
+    const bad = [
+      { auth: "Basic !!!" },
+      { auth: `Basic ${Buffer.from("nocolon").toString("base64")}` },
+      { auth: "Bearer abc", body: "client_id=client-A" },
+      { body: "grant_type=client_credentials" },
+      { body: '{"client_id":"client-A"}', type: "application/json" },
+    ];
+    for (const b of bad) {
+      const res = await token({ origin: A, ...b });
+      assert.equal(res.status, 400, JSON.stringify(b));
+      assert.equal(res.headers.get("access-control-allow-origin"), null);
+    }
+    assert.equal(tokenHits.length, 0);
+    assert.equal(adminHits.length, 0, "no fallback to a global list");
+  });
+
+  it("rejects scheme and port mismatches", async () => {
+    reset();
+    await sleep(70);
+    for (const origin of ["http://app-a.example.com", "https://app-a.example.com:8443"]) {
+      assert.equal((await token({ origin, auth: basic("client-A") })).status, 403, origin);
+    }
+    assert.equal(tokenHits.length, 0);
+  });
+
+  it("rejects malformed, null, path and substring origins", async () => {
+    reset();
+    await sleep(70);
+    for (const origin of ["null", "not a url", "", `${A}/path`, `${A}.evil.com`, `https://evil.com#${A}`, `https://x.${A.slice(8)}`, `${A}, ${B}`]) {
+      assert.equal((await token({ origin, auth: basic("client-A") })).status, 403, JSON.stringify(origin));
+    }
+    assert.equal(tokenHits.length, 0);
+  });
+
+  it("applies to the native /oauth2/token path, including encoded and trailing-slash variants", async () => {
+    reset();
+    await sleep(70);
+    for (const path of ["/oauth2/token", "/oauth2/%74oken", "/oauth2/token/", "/connect/token/"]) {
+      assert.equal((await token({ origin: B, auth: basic("client-A"), path })).status, 403, path);
+    }
+    assert.equal(tokenHits.length, 0);
+    assert.equal((await token({ origin: A, auth: basic("client-A"), path: "/oauth2/token" })).status, 200);
+  });
+
+  it("fails closed when the Hydra Admin lookup fails, without using stale data", async () => {
+    reset();
+    await sleep(70);
+    assert.equal((await token({ origin: A, auth: basic("client-A") })).status, 200); // warms the cache
+    await sleep(70); // entry expires
+    failAdmin = true;
+    tokenHits.length = 0;
+    const res = await token({ origin: A, auth: basic("client-A") });
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get("access-control-allow-origin"), null);
+    assert.equal(tokenHits.length, 0);
+    failAdmin = false;
+    assert.equal((await token({ origin: A, auth: basic("client-A") })).status, 200); // recovers
+  });
+
+  it("refreshes a client's CORS policy after the cache expires", async () => {
+    reset();
+    await sleep(70);
+    assert.equal((await token({ origin: A, auth: basic("client-A") })).status, 200);
+    clients.set("client-A", { client_id: "client-A", allowed_cors_origins: [B] });
+    assert.equal((await token({ origin: A, auth: basic("client-A") })).status, 200, "still cached within the TTL");
+    await sleep(80);
+    assert.equal((await token({ origin: A, auth: basic("client-A") })).status, 403);
+    assert.equal((await token({ origin: B, auth: basic("client-A") })).status, 200);
+  });
+
+  it("rejects a lookup that answers for a different client", async () => {
+    reset();
+    await sleep(70);
+    clients.set("client-A", { client_id: "client-B", allowed_cors_origins: [A] });
+    assert.equal((await token({ origin: A, auth: basic("client-A") })).status, 503);
+  });
+
+  describe("OPTIONS preflight", () => {
+    const preflight = (origin) =>
+      fetch(`${base}/connect/token`, {
+        method: "OPTIONS",
+        headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "authorization,content-type" },
+      });
+    it("answers for an origin registered by at least one client, without granting a token", async () => {
+      reset();
+      await sleep(70);
+      const res = await preflight(B);
+      assert.equal(res.status, 204);
+      assert.equal(res.headers.get("access-control-allow-origin"), B);
+      assert.equal(res.headers.get("access-control-allow-methods"), "GET, POST, OPTIONS");
+      assert.match(res.headers.get("access-control-allow-headers"), /Authorization/);
+      assert.equal(res.headers.get("access-control-allow-credentials"), null);
+      // ...yet the actual request with another client is still refused.
+      assert.equal((await token({ origin: B, auth: basic("client-A") })).status, 403);
+    });
+    it("does not answer for an unknown or malformed origin", async () => {
+      reset();
+      for (const origin of ["https://unknown.example.com", "null", `${A}/x`]) {
+        const res = await preflight(origin);
+        assert.notEqual(res.status, 204, origin);
+        assert.equal(res.headers.get("access-control-allow-origin"), null, origin);
+      }
+    });
+  });
+
+  it("keeps CORS behaviour of other endpoints unchanged", async () => {
+    reset();
+    await sleep(70);
+    for (const path of ["/.well-known/openid-configuration/jwks", "/connect/userinfo", "/connect/revocation"]) {
+      const res = await fetch(base + path, { headers: { origin: B } });
+      assert.equal(res.headers.get("access-control-allow-origin"), B, path);
+    }
+  });
+
+  it("writes no secrets, tokens or Authorization headers to the logs", async () => {
+    reset();
+    await sleep(70);
+    await token({ origin: B, auth: basic("client-A", "s3cr3t-Value"), body: "grant_type=authorization_code&code=AUTHCODE123&client_secret=s3cr3t-Value" });
+    failAdmin = true;
+    await sleep(70);
+    await token({ origin: A, auth: basic("client-A", "s3cr3t-Value") });
+    assert.ok(logs.length >= 2);
+    const dump = JSON.stringify(logs);
+    for (const needle of ["s3cr3t-Value", "AUTHCODE123", "Basic ", basic("client-A", "s3cr3t-Value").slice(6)]) {
+      assert.ok(!dump.includes(needle), `log contains ${needle}`);
+    }
+  });
+});
+
+describe("userinfo shaping (USERINFO_OMIT_CLAIMS)", () => {
+  const userinfo = { sub: "u-1", aud: ["c"], iat: 1, iss: "https://iss", rat: 2, auth_time: 3, email: "a@b.c", name: "A B" };
+  let hydra, plain, shaped, plainBase, shapedBase, mode;
+  before(async () => {
+    hydra = http.createServer((req, res) => {
+      if (req.url !== "/userinfo") return res.end(`native:${req.url}`);
+      if (mode === "jwt") return res.setHeader("content-type", "application/jwt"), res.end("a.b.c");
+      if (mode === "401") return (res.statusCode = 401), res.setHeader("content-type", "application/json"), res.end('{"error":"invalid_token"}');
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.end(JSON.stringify(userinfo));
+    });
+    const hp = await listen(hydra);
+    const cfg = { upstreamUrl: `http://127.0.0.1:${hp}`, adminUrl: "http://127.0.0.1:1", dynamicCors: false, log: () => {} };
+    plain = createGateway(cfg);
+    shaped = createGateway({ ...cfg, userinfoOmitClaims: ["aud", "iat", "iss", "rat", "sub", " "] });
+    plainBase = `http://127.0.0.1:${await listen(plain)}`;
+    shapedBase = `http://127.0.0.1:${await listen(shaped)}`;
+  });
+  after(() => [hydra, plain, shaped].forEach((s) => s.close()));
+
+  it("leaves the response unchanged by default", async () => {
+    mode = "json";
+    assert.deepEqual(await (await fetch(`${plainBase}/connect/userinfo`)).json(), userinfo);
+  });
+  it("removes the configured claims (never sub) on both userinfo paths, GET and POST", async () => {
+    mode = "json";
+    const expected = { sub: "u-1", auth_time: 3, email: "a@b.c", name: "A B" };
+    for (const [path, method] of [["/connect/userinfo", "GET"], ["/userinfo", "GET"], ["/connect/userinfo", "POST"]]) {
+      const res = await fetch(shapedBase + path, { method });
+      assert.deepEqual(await res.json(), expected, `${method} ${path}`);
+    }
+  });
+  it("keeps a correct content-length and leaves signed (JWT) and error responses alone", async () => {
+    mode = "json";
+    const res = await fetch(`${shapedBase}/connect/userinfo`);
+    const text = await res.text();
+    assert.equal(Number(res.headers.get("content-length")), Buffer.byteLength(text));
+    mode = "jwt";
+    assert.equal(await (await fetch(`${shapedBase}/connect/userinfo`)).text(), "a.b.c");
+    mode = "401";
+    const err = await fetch(`${shapedBase}/connect/userinfo`);
+    assert.equal(err.status, 401);
+    assert.deepEqual(await err.json(), { error: "invalid_token" });
   });
 });
