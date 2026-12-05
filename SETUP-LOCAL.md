@@ -141,12 +141,15 @@ Diisi di **`apps/backend-api/.env`**, lalu diterapkan dengan `yarn workspace @th
 | `Authentication:AAD:ClientId` | `AZURE_AD_CLIENT_ID` |
 | `Authentication:AAD:ClientSecret` | `AZURE_AD_CLIENT_SECRET` |
 | `ADUrl:ForgotPasswordPolicy` | `AZURE_AD_PASSWORD_RESET_URL` |
+| `ADUrl:ChangePasswordPolicy` | `AZURE_AD_CHANGE_PASSWORD_URL` |
 | `Authentication:ADB2C:TenantId` | `AZURE_B2C_TENANT_ID` |
 | `Authentication:ADB2C:ClientId` | `AZURE_B2C_CLIENT_ID` |
 | `Authentication:ADB2C:ClientSecret` | `AZURE_B2C_CLIENT_SECRET` |
 | *(baru)* nama tenant B2C (`xxx` dari `xxx.onmicrosoft.com`) | `AZURE_B2C_TENANT_NAME` |
 | *(baru)* user flow sign-in B2C, mis. `B2C_1_signin` | `AZURE_B2C_POLICY` |
 | `ADB2CUrl:ForgotPasswordPolicy` | `AZURE_B2C_PASSWORD_RESET_URL` |
+| `ADB2CUrl:ChangePasswordPolicy` | `AZURE_B2C_CHANGE_PASSWORD_URL` |
+| `SecretKey` / `Salted` / `PasswordHistoryLimit` | `PASSWORD_HISTORY_API_SECRET` / `PASSWORD_HISTORY_PEPPER` / `PASSWORD_HISTORY_LIMIT` |
 | Cek user via Graph (selalu aktif di Duende) | `AZURE_AD_USER_LOOKUP` / `AZURE_B2C_USER_LOOKUP` = `true` |
 | `RegisteredDomains` (Group `AIHO-SO`) | `AZURE_AD_EMAIL_DOMAINS=ai.astra.co.id,…` |
 | `RegisteredDomains` (Group `AFFCO`) | `AZURE_B2C_EMAIL_DOMAINS=…` |
@@ -284,6 +287,7 @@ AZURE_AD_TENANT_ID=<Directory (tenant) ID>
 AZURE_AD_CLIENT_ID=<Application (client) ID>
 AZURE_AD_CLIENT_SECRET=<client secret value>
 AZURE_AD_PASSWORD_RESET_URL=<ADUrl:ForgotPasswordPolicy>
+AZURE_AD_CHANGE_PASSWORD_URL=<ADUrl:ChangePasswordPolicy>
 AZURE_AD_USER_LOOKUP=true        # cek user via Graph, perlu User.Read.All
 AZURE_AD_EMAIL_DOMAINS=ai.astra.co.id   # RegisteredDomains grup AIHO-SO, pisahkan dengan koma
 # AZURE_AD_APPLICATIONS=*        # default: semua app user-facing (App A, App B, …)
@@ -295,6 +299,7 @@ AZURE_B2C_POLICY=B2C_1_signin
 AZURE_B2C_CLIENT_ID=<client id>
 AZURE_B2C_CLIENT_SECRET=<client secret>
 AZURE_B2C_PASSWORD_RESET_URL=<ADB2CUrl:ForgotPasswordPolicy>
+AZURE_B2C_CHANGE_PASSWORD_URL=<ADB2CUrl:ChangePasswordPolicy>
 AZURE_B2C_EMAIL_DOMAINS=<domain AFFCO, pisahkan dengan koma>
 ```
 

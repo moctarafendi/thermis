@@ -39,6 +39,14 @@
 // Duende's does not. USERINFO_OMIT_CLAIMS (comma separated, default empty = unchanged) removes the
 // listed claims from a JSON userinfo response. `sub` can never be removed.
 //
+// End session without id_token_hint (/connect/endsession only): Duende IdentityServer signs the user
+// out when id_token_hint is missing or blank and silently ignores post_logout_redirect_uri and state
+// (it cannot validate them without a client). Hydra instead rejects such a request with
+// invalid_request. To keep Duende behaviour, the gateway drops id_token_hint, post_logout_redirect_uri
+// and state (query and form body) when every id_token_hint value is missing or blank, so Hydra runs a
+// plain logout and ends on its post-logout page. A non-blank hint is never touched. Hydra's native
+// /oauth2/sessions/logout path keeps Hydra's own behaviour.
+//
 // No dependencies; Node >= 22.
 import { randomBytes } from "node:crypto";
 import http from "node:http";
@@ -101,6 +109,29 @@ export const restoreState = (location) => {
   const h = fix(url.hash.replace(/^#/, ""));
   if (h !== null) url.hash = h;
   return url.href;
+};
+
+const ENDSESSION_PATH = "/connect/endsession";
+// Parameters Duende ignores when the end-session request carries no usable id_token_hint.
+const HINTLESS_LOGOUT_DROP = Object.freeze(["id_token_hint", "post_logout_redirect_uri", "state"]);
+
+/**
+ * True when an end-session request has no usable id_token_hint (missing, empty or whitespace only,
+ * in the query and in the form body) but carries one of the parameters Hydra refuses without it.
+ * `query` and `form` are URLSearchParams (form may be null).
+ */
+export const isHintlessLogout = (query, form = null) => {
+  const lists = [query, form].filter(Boolean);
+  const hints = lists.flatMap((p) => p.getAll("id_token_hint"));
+  if (hints.some((h) => h.trim() !== "")) return false;
+  return lists.some((p) => HINTLESS_LOGOUT_DROP.some((name) => p.has(name)));
+};
+
+/** Removes the parameters Duende ignores on a hintless logout. Returns the names that were present. */
+export const stripHintlessLogout = (params) => {
+  const dropped = HINTLESS_LOGOUT_DROP.filter((name) => params.has(name));
+  for (const name of dropped) params.delete(name);
+  return dropped;
 };
 
 const DISCOVERY_PATH = "/.well-known/openid-configuration";
@@ -573,6 +604,45 @@ export function createGateway(config) {
     }
   };
 
+  /**
+   * /connect/endsession: Duende parity for a missing/blank id_token_hint (see the header comment).
+   * A form-encoded POST body is read (max MAX_BODY_BYTES) so its parameters can be checked as well;
+   * any other request is forwarded unchanged.
+   */
+  const endSession = async (req, res, url, origin, bufferedBody) => {
+    const query = new URLSearchParams(url.search);
+    const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    let body = bufferedBody;
+    let form = null;
+    if (req.method === "POST" && contentType === "application/x-www-form-urlencoded") {
+      if (body === null) {
+        try {
+          body = await readBody(req);
+        } catch (err) {
+          return json(res, err.status ?? 400, { error: "invalid_request", error_description: err.message });
+        }
+      }
+      form = new URLSearchParams(body.toString("utf8"));
+    }
+    let search = url.search;
+    if (isHintlessLogout(query, form)) {
+      const dropped = new Set(stripHintlessLogout(query));
+      const qs = query.toString();
+      search = qs ? `?${qs}` : "";
+      if (form) {
+        for (const name of stripHintlessLogout(form)) dropped.add(name);
+        body = Buffer.from(form.toString(), "utf8");
+      }
+      log({ level: "info", msg: "end session without id_token_hint: ignored parameters (Duende behaviour)", dropped: [...dropped] });
+    }
+    if (body !== null) {
+      // The body is replayed from memory, possibly rewritten: announce its real length.
+      req.headers["content-length"] = String(body.length);
+      delete req.headers["transfer-encoding"];
+    }
+    proxy(req, res, ROUTES[ENDSESSION_PATH], search, origin, body, null);
+  };
+
   const handle = async (req, res) => {
     const url = new URL(req.url ?? "/", "http://gateway.local");
     const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -649,6 +719,9 @@ export function createGateway(config) {
     // Hydra's admin API lives on another port, but never forward its prefix even by mistake.
     if (path === "/admin" || path.startsWith("/admin/")) {
       return json(res, 404, { error: "not_found" });
+    }
+    if (path === ENDSESSION_PATH && (req.method === "GET" || req.method === "POST")) {
+      return endSession(req, res, url, origin, bufferedBody);
     }
     const shape =
       userinfoOmit.size && USERINFO_PATHS.has(decodedPath.replace(/\/+$/, "")) && (req.method === "GET" || req.method === "POST")

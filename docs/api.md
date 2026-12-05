@@ -110,7 +110,8 @@ active domain (port of the Duende login page and its `RegisteredDomains` table).
 
 Provider fields used by the e-mail-first page: `userLookupEnabled` (Microsoft Graph account
 check; Entra ID single-tenant, Azure AD B2C, Entra External ID; needs the Graph application
-permission `User.Read.All`) and `passwordResetUrl` (target of "Forgot password?").
+permission `User.Read.All`), `passwordResetUrl` (target of "Forgot password?") and
+`changePasswordUrl` (target of `/Account/ChangePassword`, see below).
 
 ## Scopes, API resources, permissions, token policies
 
@@ -165,6 +166,83 @@ permission `User.Read.All`) and `passwordResetUrl` (target of "Forgot password?"
 | GET | `/internal/v1/consent-context?client_id` | login app | bearer |
 | POST | `/internal/v1/auth-events` | login app | bearer |
 | POST | `/internal/v1/hooks/token` | Hydra | `X-Thermis-Hook-Key` |
+| POST | `/internal/v1/password-history` | login app | bearer. `{ username, password, apiKey }` → `unauthorized` / `invalid` / `rejected` (code) / `ok` (row) |
+| POST | `/internal/v1/change-password-target` | login app | bearer. `{ email }` → `invalid_email` / `not_configured` / `ok` with `url`, `providerId`, `source` (`email_domain` or `default_b2c`) |
+
+## Duende-compatible public endpoints (login app, routed from the issuer host)
+
+Ported from the Duende host so that existing callers only change the base URL. Paths are
+case-insensitive, like ASP.NET. Nginx routes them to the login app unchanged
+(`infra/nginx/stg-thermis.conf.template`).
+
+### `POST /api/PasswordHistory`
+
+Called by Azure AD B2C before a new password is accepted. Port of `PasswordHistoryController`.
+
+Request (`application/json`, property names case-insensitive):
+
+```json
+{ "Username": "budi.santoso@astra.co.id", "Password": "<new password>", "ApiKey": "<System.Web.Helpers.Crypto hash of PASSWORD_HISTORY_API_SECRET>" }
+```
+
+Logic, in this order (identical to Duende):
+
+1. `ApiKey` must be a `Crypto.HashPassword` hash (PBKDF2-HMAC-SHA1, 1000 iterations, Duende format)
+   of `PASSWORD_HISTORY_API_SECRET` (= Duende `SecretKey`). Otherwise **401** (ProblemDetails).
+2. The local part of `Username` is split at `.`; each part, lower-cased and without `-` and digits,
+   must not occur in the lower-cased password. Otherwise **400** `PASSWORD_CONTAINS_USERNAME`.
+   Like Duende (whose `bannedword.Append(...)` result was discarded), the words "astra" and
+   "sunter" are **not** banned.
+3. The password (+ `PASSWORD_HISTORY_PEPPER` = Duende `Salted`) must not match the newest
+   `PASSWORD_HISTORY_LIMIT` (default 3) stored hashes of the username (case-insensitive).
+   Otherwise **400** `PASSWORD_SAME_AS_HISTORY`.
+4. The new hash is stored (`expiredDate` = now + 2 months, never used), and only the newest
+   `PASSWORD_HISTORY_LIMIT` rows of the username are kept.
+
+Responses:
+
+| Status | Body |
+|---|---|
+| 200 | `{ "id", "username", "password" (stored hash), "createdDate", "expiredDate" }`; dates as .NET local DateTime (`TZ` of the login app) |
+| 400 | `{ "version": "1.0.0", "status": 409, "userMessage", "code", "requestId" }`: HTTP 400 with **409 in the body**, the Azure AD B2C REST error contract Duende used. `userMessage`: `password can't contains username` or `password can't be same from 3 previous one` |
+| 400 | Same shape with `"status": 400`, `"code": "INVALID_REQUEST"`: missing/oversized `Username`/`Password` (Duende threw: 500) |
+| 400 / 415 | ProblemDetails: malformed JSON / not JSON |
+| 401 | ProblemDetails: wrong or missing `ApiKey`, or `PASSWORD_HISTORY_API_SECRET` not configured |
+| 429 | More than 300 calls per minute from one IP |
+
+`GET /api/PasswordHistory` answers `Ok` (Duende read the whole table first; Thermis does not).
+The password is never logged.
+
+### `GET /Account/ChangePassword?email=&returnurl=&clientid=`
+
+Port of `Pages/Account/ChangePassword`. Without `clientid`, for an unknown client, or when
+`returnurl` is not exactly one of the client's registered redirect URIs (Hydra), the page
+"Invalid url change password" is shown (HTTP 200, like Duende). Otherwise the return URL is kept
+in an encrypted, HttpOnly cookie (1 hour) and the browser is redirected (302) to:
+
+* the `changePasswordUrl` of the identity provider that owns the e-mail domain (Duende: group
+  `AIHO-SO` → `ADUrl:ChangePasswordPolicy`); the domain's `isActive` flag is not checked, as in Duende;
+* for a domain that is not registered: the `changePasswordUrl` of the first **active** Azure AD
+  B2C provider that has one (lowest `displayOrder`, then oldest) — Duende sent every non-AIHO-SO
+  address to `ADB2CUrl:ChangePasswordPolicy`.
+
+An invalid e-mail address, or no URL configured, shows the same invalid page.
+
+### `GET /Account/CallbackChangePassword`
+
+Register `{issuer host}/Account/CallbackChangePassword` as the redirect URI of the change password
+flows. Redirects (302) to the saved return URL followed by `#`, as Duende did. Unlike Duende, the
+return URL is checked again against the client's redirect URIs, and a missing/expired cookie shows
+an error page instead of redirecting to `#`.
+
+## End session (`/connect/endsession`, OIDC gateway)
+
+When `id_token_hint` is missing, empty or whitespace only, the gateway removes `id_token_hint`,
+`post_logout_redirect_uri` and `state` (query and form body) before forwarding to Hydra, which
+would otherwise reject the request. This is Duende's behaviour: the user is signed out and ends on
+the logged-out page; there is no redirect back to the application, because without a hint the
+client and its post-logout redirect URIs are unknown. A request with a non-blank hint is forwarded
+unchanged. Hydra's native `/oauth2/sessions/logout` keeps Hydra's own rules.
 
 ## Health
 

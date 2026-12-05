@@ -167,6 +167,7 @@ export interface IdentityProviderDetail extends IdentityProviderSummary {
   trustEmail: boolean;
   userLookupEnabled: boolean;
   passwordResetUrl: string;
+  changePasswordUrl: string;
   callbackUrl: string;
   /** Present for every type except LOCAL. Never includes the client secret. */
   oidc: {

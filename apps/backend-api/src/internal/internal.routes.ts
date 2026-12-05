@@ -9,6 +9,8 @@ import { AppError } from "../lib/errors.js";
 import { dummyPasswordHash, verifyPassword } from "../security/password.js";
 import { DirectoryLookup, type DirectoryTarget, type LookupOutcome } from "../modules/identity-providers/directory-lookup.js";
 import { providerAuthority } from "../modules/identity-providers/provider-adapters.js";
+import { recordPasswordChange } from "../modules/password-history/password-history.js";
+import { prismaHistoryStore } from "../modules/password-history/prisma-store.js";
 
 /**
  * Private API for trusted infrastructure only:
@@ -114,6 +116,65 @@ export function internalRouter(ctx: AppContext): Router {
       passwordResetUrl: p.passwordResetUrl,
       groupLabel: row.groupLabel,
     });
+  });
+
+  // ───────────────────────── Duende-compatible account endpoints ─────────────────────────
+
+  /**
+   * /Account/ChangePassword: where to send this e-mail address (Duende: group AIHO-SO -> Azure AD
+   * policy, anything else -> B2C policy). Registered domain: its provider's changePasswordUrl.
+   * Unregistered domain: the first active Azure AD B2C provider (displayOrder, then creation date)
+   * that has a changePasswordUrl. Like Duende, the domain's isActive flag is not checked.
+   */
+  r.post("/v1/change-password-target", svc, async (req, res) => {
+    const body = parse(z.object({ email: z.string().max(400) }), req.body);
+    const email = normaliseEmail(body.email);
+    if (!email) return res.json({ result: "invalid_email" });
+    const row = await ctx.db.emailDomain.findUnique({
+      where: { domain: emailDomainOf(email) },
+      select: { provider: { select: { id: true, changePasswordUrl: true } } },
+    });
+    if (row) {
+      if (!row.provider.changePasswordUrl) return res.json({ result: "not_configured", providerId: row.provider.id, source: "email_domain" });
+      return res.json({ result: "ok", url: row.provider.changePasswordUrl, providerId: row.provider.id, source: "email_domain" });
+    }
+    const b2c = await ctx.db.identityProvider.findFirst({
+      where: { type: "AZURE_AD_B2C", status: "ACTIVE", AND: [{ changePasswordUrl: { not: null } }, { changePasswordUrl: { not: "" } }] },
+      orderBy: [{ displayOrder: "asc" }, { createdAt: "asc" }],
+      select: { id: true, changePasswordUrl: true },
+    });
+    if (!b2c?.changePasswordUrl) return res.json({ result: "not_configured", source: "default_b2c" });
+    return res.json({ result: "ok", url: b2c.changePasswordUrl, providerId: b2c.id, source: "default_b2c" });
+  });
+
+  const historyStore = prismaHistoryStore(ctx.db);
+  const historyConfig = {
+    apiSecret: ctx.env.PASSWORD_HISTORY_API_SECRET,
+    pepper: ctx.env.PASSWORD_HISTORY_PEPPER,
+    limit: ctx.env.PASSWORD_HISTORY_LIMIT,
+  };
+  if (!historyConfig.apiSecret) ctx.logger.warn("PASSWORD_HISTORY_API_SECRET is not set: /api/PasswordHistory rejects every call");
+
+  /**
+   * /api/PasswordHistory (called by Azure AD B2C through the login app). The body is passed through
+   * unvalidated on purpose: the outcome for missing fields is decided by the ported Duende logic.
+   * Never log the password or the API key.
+   */
+  r.post("/v1/password-history", svc, async (req, res) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const result = await recordPasswordChange(historyStore, historyConfig, { username: b.username, password: b.password, apiKey: b.apiKey });
+    const username = typeof b.username === "string" ? b.username.slice(0, 200) : null;
+    if (result.outcome === "ok") {
+      ctx.logger.info({ username, id: result.row.id }, "password history: new password recorded");
+      const { row } = result;
+      return res.json({
+        outcome: "ok",
+        row: { ...row, createdDate: row.createdDate?.toISOString() ?? null, expiredDate: row.expiredDate?.toISOString() ?? null },
+      });
+    }
+    const level = result.outcome === "unauthorized" ? "warn" : "info";
+    ctx.logger[level]({ username, outcome: result.outcome, code: "code" in result ? result.code : undefined }, "password history: password not accepted");
+    return res.json(result);
   });
 
   function directoryTarget(p: {

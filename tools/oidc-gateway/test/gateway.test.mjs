@@ -45,6 +45,11 @@ describe("oidc-gateway", () => {
         res.setHeader("content-type", "application/json");
         return res.end(JSON.stringify({ echoed: body }));
       }
+      if (req.method === "POST" && req.url.startsWith("/oauth2/sessions/logout")) {
+        const body = await readText(req);
+        res.setHeader("content-type", "application/json");
+        return res.end(JSON.stringify({ url: req.url, body, length: req.headers["content-length"] ?? null }));
+      }
       res.statusCode = 200;
       res.end(`native:${req.url}`);
     });
@@ -95,6 +100,57 @@ describe("oidc-gateway", () => {
       const res = await fetch(base + path);
       assert.equal(await res.text(), expected, path);
     }
+  });
+
+  describe("/connect/endsession without id_token_hint (Duende behaviour)", () => {
+    const get = async (qs) => (await fetch(`${base}/connect/endsession${qs}`)).text();
+
+    it("drops post_logout_redirect_uri and state when id_token_hint is empty", async () => {
+      assert.equal(
+        await get("?id_token_hint=&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F&state=xyz"),
+        "native:/oauth2/sessions/logout",
+      );
+    });
+
+    it("treats a missing or whitespace-only hint the same way and keeps unrelated parameters", async () => {
+      assert.equal(await get("?post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F&ui_locales=id"), "native:/oauth2/sessions/logout?ui_locales=id");
+      assert.equal(await get("?id_token_hint=%20%20&state=abc"), "native:/oauth2/sessions/logout");
+      assert.equal(await get("?id_token_hint="), "native:/oauth2/sessions/logout");
+    });
+
+    it("never touches a request with a non-blank hint, or without any logout parameter", async () => {
+      assert.equal(
+        await get("?id_token_hint=eyJ.a.b&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F&state=s"),
+        "native:/oauth2/sessions/logout?id_token_hint=eyJ.a.b&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F&state=s",
+      );
+      assert.equal(await get("?id_token_hint=undefined&state=s"), "native:/oauth2/sessions/logout?id_token_hint=undefined&state=s");
+      assert.equal(await get(""), "native:/oauth2/sessions/logout");
+    });
+
+    it("applies to a form POST (body and query) and fixes the content-length", async () => {
+      const res = await fetch(`${base}/connect/endsession?state=q`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "id_token_hint=&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F&client_id=app-a",
+      });
+      const echoed = await res.json();
+      assert.equal(echoed.url, "/oauth2/sessions/logout");
+      assert.equal(echoed.body, "client_id=app-a");
+      assert.equal(echoed.length, String("client_id=app-a".length));
+    });
+
+    it("forwards a form POST with a hint unchanged", async () => {
+      const body = "id_token_hint=eyJ.a.b&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F";
+      const res = await fetch(`${base}/connect/endsession`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
+      assert.equal((await res.json()).body, body);
+    });
+
+    it("leaves Hydra's native logout path alone", async () => {
+      assert.equal(
+        await (await fetch(`${base}/oauth2/sessions/logout?id_token_hint=&state=abc`)).text(),
+        "native:/oauth2/sessions/logout?id_token_hint=&state=abc",
+      );
+    });
   });
 
   it("keeps the query string and does not follow redirects on /connect/authorize", async () => {

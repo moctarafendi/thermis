@@ -29,8 +29,14 @@ x-api-env: &api-env
   PORTAL_ORIGIN: ${PORTAL_ORIGIN}
   AUTH_APP_PUBLIC_URL: ${AUTH_APP_PUBLIC_URL}
   ADMIN_PORTAL_CLIENT_SECRET: ${ADMIN_PORTAL_CLIENT_SECRET}
+  # /api/PasswordHistory (Duende SecretKey / Salted / PasswordHistoryLimit). Empty secret = endpoint refuses all calls.
+  PASSWORD_HISTORY_API_SECRET: ${PASSWORD_HISTORY_API_SECRET:-}
+  PASSWORD_HISTORY_PEPPER: ${PASSWORD_HISTORY_PEPPER:-}
+  PASSWORD_HISTORY_LIMIT: ${PASSWORD_HISTORY_LIMIT:-3}
+  
   # "true" when the portal is served over HTTPS (staging: infra/nginx/staging.env.example).
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
+
   TRUST_PROXY: uniquelocal
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@thermis.local}
   BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
@@ -134,6 +140,8 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
       COOKIE_SECRET: ${AUTH_COOKIE_SECRET}
       TRUST_PROXY: uniquelocal
+      # Dates in the /api/PasswordHistory response are shown in this time zone (Duende: server local time).
+      TZ: ${PASSWORD_HISTORY_TZ:-UTC}
 
     ports:
       - "3001:3001"

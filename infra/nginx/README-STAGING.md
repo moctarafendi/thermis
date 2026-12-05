@@ -7,6 +7,7 @@ Public URL: **https://stg-thermis.astra.co.id** (one domain, one Nginx server bl
 | Thermis Portal | `/` | `ORY_UPSTREAM_HOST:3000` | none |
 | Management API | `/api/` | `ORY_UPSTREAM_HOST:3000` (Portal) → `api:4000` (Docker network) | `/api` kept, Next.js rewrite forwards it |
 | Backend Auth | `/auth/` | `ORY_UPSTREAM_HOST:3001` | `/auth` stripped by Nginx; the app puts it back in every URL it emits |
+| Backend Auth (Duende paths) | `/api/PasswordHistory`, `/Account/ChangePassword`, `/Account/CallbackChangePassword` | `ORY_UPSTREAM_HOST:3001` | none; case-insensitive regex location. The `/api/` location must not use `^~`, or this regex never matches |
 | OIDC Gateway | `/.well-known/`, `/connect/`, `/oauth2/`, `/userinfo` | `ORY_UPSTREAM_HOST:4444` | none (forwarded unchanged); issuer is `https://stg-thermis.astra.co.id` (no path) |
 
 Files in this directory:

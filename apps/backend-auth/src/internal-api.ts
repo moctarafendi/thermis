@@ -50,6 +50,17 @@ export interface ConsentContext {
   claims?: { claimName: string; source: "STATIC" | "USER_CLAIM"; value: string; target: "ID_TOKEN" | "ACCESS_TOKEN" | "BOTH" }[];
 }
 
+export type PasswordHistoryResult =
+  | { outcome: "unauthorized" }
+  | { outcome: "invalid"; userMessage: string }
+  | { outcome: "rejected"; code: string; userMessage: string }
+  | { outcome: "ok"; row: { id: number; username: string; password: string; createdDate: string | null; expiredDate: string | null } };
+
+export type ChangePasswordTarget =
+  | { result: "invalid_email" }
+  | { result: "not_configured"; providerId?: string; source: "email_domain" | "default_b2c" }
+  | { result: "ok"; url: string; providerId: string; source: "email_domain" | "default_b2c" };
+
 export type AuthEventType = "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "LOGIN_REJECTED" | "CONSENT_GRANTED" | "CONSENT_DENIED" | "LOGOUT";
 
 export class InternalApi {
@@ -98,6 +109,14 @@ export class InternalApi {
   /** Which provider established the identity behind a Hydra subject (null if unknown). */
   async identityProvider(subject: string): Promise<string | null> {
     return (await this.identity(subject))?.providerId ?? null;
+  }
+  /** /api/PasswordHistory: the fields are forwarded as received; the API decides on missing values. */
+  passwordHistory(body: { username: unknown; password: unknown; apiKey: unknown }) {
+    return this.call<PasswordHistoryResult>(`/v1/password-history`, { method: "POST", body: JSON.stringify(body) });
+  }
+  /** /Account/ChangePassword: where the change password flow for this e-mail address lives. */
+  changePasswordTarget(email: string) {
+    return this.call<ChangePasswordTarget>(`/v1/change-password-target`, { method: "POST", body: JSON.stringify({ email }) });
   }
   consentContext(clientId: string) {
     return this.call<ConsentContext>(`/v1/consent-context?client_id=${encodeURIComponent(clientId)}`);

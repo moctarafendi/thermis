@@ -342,6 +342,9 @@ model IdentityProvider {
   // redirecting, and where to send users who click "Forgot password".
   userLookupEnabled Boolean              @default(false)
   passwordResetUrl  String?
+  // Target of /Account/ChangePassword for e-mail addresses of this provider (Duende
+  // `ADUrl:ChangePasswordPolicy` / `ADB2CUrl:ChangePasswordPolicy`).
+  changePasswordUrl String?
   healthStatus      HealthStatus         @default(UNKNOWN)
   lastHealthCheckAt DateTime?
   version           Int                  @default(1)
@@ -689,4 +692,18 @@ model TokenIssuanceStat {
 
   @@id([clientId, grantType, bucketStart])
   @@index([bucketStart])
+}
+
+// Port of the Duende `PasswordHistory` table behind /api/PasswordHistory (called by Azure AD B2C
+// when a user changes or resets a password). `password` is a System.Web.Helpers.Crypto hash
+// (PBKDF2-HMAC-SHA1, Duende format) of password + PASSWORD_HISTORY_PEPPER, so rows migrated from
+// SQL Server verify unchanged. Usernames are compared case-insensitively (lower()), like the
+// case-insensitive SQL Server collation Duende ran on. No index: the table holds at most
+// PASSWORD_HISTORY_LIMIT rows per user.
+model PasswordHistory {
+  id          Int       @id @default(autoincrement())
+  username    String    @db.VarChar(200)
+  password    String    @db.VarChar(200)
+  createdDate DateTime?
+  expiredDate DateTime?
 }

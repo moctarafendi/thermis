@@ -60,6 +60,7 @@ export function azureProvidersFromEnv(env: Env): AzureProviderFromEnv[] {
     clientId: val(env, `${prefix}_CLIENT_ID`),
     clientSecret: val(env, `${prefix}_CLIENT_SECRET`),
     passwordResetUrl: val(env, `${prefix}_PASSWORD_RESET_URL`) ?? "",
+    changePasswordUrl: val(env, `${prefix}_CHANGE_PASSWORD_URL`) ?? "",
     userLookupEnabled: val(env, `${prefix}_USER_LOOKUP`) === "true",
     scopes: ["openid", "profile", "email"],
   });

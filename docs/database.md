@@ -19,6 +19,7 @@ The schema source of truth is [`apps/backend-api/prisma/schema.prisma`](../apps/
 | RBAC | `Administrator`, `Role`, `Permission`, `RolePermission`, `AdministratorRole`, `AdminSession`, `AdminLoginTransaction` | Sessions store a SHA-256 of the opaque cookie value only. |
 | Audit & history | `AuditLog`, `ConfigurationHistory` | Details and snapshots pass through the redactor before insert. History is versioned per entity (`entityType`, `entityId`, `version`). |
 | Activity | `AuthEvent`, `TokenIssuanceStat` | Written by the login app and the Hydra token hook. Hourly counters, no token material. |
+| Password history | `PasswordHistory` | Port of the Duende table behind `/api/PasswordHistory`. `password` is a System.Web.Helpers.Crypto hash (PBKDF2-HMAC-SHA1, Duende format) of password + `PASSWORD_HISTORY_PEPPER`, kept for compatibility with migrated rows. Usernames compared with `lower()`. At most `PASSWORD_HISTORY_LIMIT` rows per user. Added after the initial setup: see `apps/backend-api/prisma/manual/` for the DDL. |
 
 ## Integrity rules
 
@@ -354,6 +355,13 @@ erDiagram
     DateTime bucketStart
     Int count
     Int denied
+  }
+  PasswordHistory {
+    Int id PK
+    String username
+    String password
+    DateTime createdDate
+    DateTime expiredDate
   }
   Administrator |o--o{ Application : createdBy
   Administrator ||--o{ AdminSession : administrator

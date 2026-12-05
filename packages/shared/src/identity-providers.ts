@@ -59,6 +59,8 @@ const common = {
   userLookupEnabled: z.boolean().default(false),
   /** Where "Forgot password" sends users of this provider (SSPR page or B2C reset user flow). */
   passwordResetUrl: optionalHttpsUrl,
+  /** Where /Account/ChangePassword sends users of this provider (Duende ChangePasswordPolicy). */
+  changePasswordUrl: optionalHttpsUrl,
 };
 
 /**

@@ -41,7 +41,7 @@ const TYPE_HELP: Record<IdentityProviderType, string> = {
 };
 
 export function blankProvider(type: IdentityProviderType): IdentityProviderInput {
-  const common = { name: "", description: "", tenant: "", status: "DRAFT" as const, loginButtonLabel: "", displayOrder: 100, trustEmail: false, claimMappings: [], userLookupEnabled: false, passwordResetUrl: "" };
+  const common = { name: "", description: "", tenant: "", status: "DRAFT" as const, loginButtonLabel: "", displayOrder: 100, trustEmail: false, claimMappings: [], userLookupEnabled: false, passwordResetUrl: "", changePasswordUrl: "" };
   const rp = { clientId: "", scopes: ["openid", "profile", "email"] };
   switch (type) {
     case "ENTRA_ID":
@@ -220,6 +220,9 @@ export function ProviderForm({ initial, mode, hasStoredSecret, submitLabel, onSu
             )}
             <Field label="Password reset URL" htmlFor="preset" error={e("passwordResetUrl")} hint={type === "AZURE_AD_B2C" ? "Authorize URL of the B2C password reset user flow. Its redirect_uri must be <login app>/login/password-reset/return. login_hint is added automatically." : "Where 'Forgot password?' sends users, e.g. https://passwordreset.microsoftonline.com/. Leave empty to hide password reset for this provider."}>
               <Input id="preset" className="font-mono text-xs" {...register("passwordResetUrl")} placeholder="https://" />
+            </Field>
+            <Field label="Change password URL" htmlFor="pchange" error={e("changePasswordUrl")} hint={type === "AZURE_AD_B2C" ? "Authorize URL of the B2C change password user flow (Duende ADB2CUrl:ChangePasswordPolicy). Its redirect_uri must be <issuer host>/Account/CallbackChangePassword. The first active B2C provider with this URL also serves e-mail domains that are not registered." : "Where /Account/ChangePassword sends users of this provider (Duende ADUrl:ChangePasswordPolicy). Leave empty if this provider has no change password page."}>
+              <Input id="pchange" className="font-mono text-xs" {...register("changePasswordUrl")} placeholder="https://" />
             </Field>
           </div>
         )}

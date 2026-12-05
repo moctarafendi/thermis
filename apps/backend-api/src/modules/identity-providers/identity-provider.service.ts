@@ -349,6 +349,7 @@ export class IdentityProviderService {
       trustEmail: input.trustEmail,
       userLookupEnabled: input.userLookupEnabled,
       passwordResetUrl: input.passwordResetUrl || null,
+      changePasswordUrl: input.changePasswordUrl || null,
     };
   }
 
@@ -433,6 +434,7 @@ export class IdentityProviderService {
       trustEmail: p.trustEmail,
       userLookupEnabled: p.userLookupEnabled,
       passwordResetUrl: p.passwordResetUrl ?? "",
+      changePasswordUrl: p.changePasswordUrl ?? "",
       callbackUrl: this.callbackUrl(p.slug),
       oidc: p.oidc
         ? {
@@ -537,6 +539,7 @@ function detailSnapshot(d: IdentityProviderDetail) {
     trustEmail: d.trustEmail,
     userLookupEnabled: d.userLookupEnabled,
     passwordResetUrl: d.passwordResetUrl,
+    changePasswordUrl: d.changePasswordUrl,
     claimMappings: d.claimMappings,
     clientId: d.oidc?.clientId,
     scopes: d.oidc?.scopes,

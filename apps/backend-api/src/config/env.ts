@@ -47,6 +47,16 @@ const schema = z
     /** Optional comma-separated host suffix allow-list for Generic OIDC discovery. */
     DISCOVERY_HOST_ALLOWLIST: z.string().default(""),
 
+    /**
+     * /api/PasswordHistory (Duende parity). PASSWORD_HISTORY_API_SECRET = Duende `SecretKey`: callers
+     * send a System.Web.Helpers.Crypto hash of it as `ApiKey`. Unset = the endpoint rejects every call.
+     * PASSWORD_HISTORY_PEPPER = Duende `Salted` (must be identical for migrated rows to verify).
+     * PASSWORD_HISTORY_LIMIT = Duende `PasswordHistoryLimit`.
+     */
+    PASSWORD_HISTORY_API_SECRET: z.string().min(1).optional(),
+    PASSWORD_HISTORY_PEPPER: z.string().default(""),
+    PASSWORD_HISTORY_LIMIT: z.coerce.number().int().min(1).max(100).default(3),
+
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().default(300),
   })
