@@ -51,6 +51,12 @@ ttl:
 
 oauth2:
   expose_internal_errors: false
+  # Client secret hashing: see infra/hydra/hydra.yml (secrets are machine-generated, so a low PBKDF2
+  # iteration count is safe and removes Hydra's main CPU cost). Never change the algorithm.
+  hashers:
+    algorithm: pbkdf2
+    pbkdf2:
+      iterations: 1000
   # Hydra can only enforce PKCE globally. Public clients are always forced to use it;
   # per-application enforcement for confidential clients is done by the Thermis login app.
   pkce:

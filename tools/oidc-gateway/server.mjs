@@ -47,8 +47,14 @@
 // plain logout and ends on its post-logout page. A non-blank hint is never touched. Hydra's native
 // /oauth2/sessions/logout path keeps Hydra's own behaviour.
 //
+// Caching (performance): the rewritten discovery document is kept for DISCOVERY_CACHE_SECONDS
+// (default 60, same as its Cache-Control), so Hydra is not asked on every discovery request; a stale
+// copy is served when Hydra cannot be reached. An ACTIVE introspection caller is remembered for
+// INTROSPECT_CALLER_CACHE_SECONDS (default 30, never past the token's own `exp`), which halves the
+// Hydra admin calls per introspection. Inactive callers are never cached. 0 disables either cache.
+//
 // No dependencies; Node >= 22.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 
@@ -373,6 +379,8 @@ export function createGateway(config) {
   const adminUrl = config.adminUrl.replace(/\/$/, "");
   const padStates = config.statePadding !== false;
   const requiredScope = config.introspectRequiredScope?.trim() || "";
+  const discoveryCacheMs = config.discoveryCacheMs ?? 60_000;
+  const callerCacheMs = config.introspectCallerCacheMs ?? 30_000;
   const log = config.log ?? ((entry) => console.log(JSON.stringify(entry)));
   const staticOrigins = new Set((config.corsAllowedOrigins ?? []).map(normaliseOrigin).filter(Boolean));
   const dynamicOrigins = config.dynamicCors === false ? async () => new Set() : clientOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000, log });
@@ -496,20 +504,13 @@ export function createGateway(config) {
     return { ok: true, origin };
   };
 
-  /** Fetches Hydra's discovery document and rewrites the endpoint paths. */
-  const discovery = async (req, res, origin = null) => {
-    let doc;
-    try {
-      const upstreamRes = await fetchBuffered(new URL(DISCOVERY_PATH, upstream), {
-        headers: { accept: "application/json" },
-      });
-      if (upstreamRes.status !== 200) throw new Error(`discovery returned ${upstreamRes.status}`);
-      doc = JSON.parse(upstreamRes.body.toString("utf8"));
-    } catch (err) {
-      log({ level: "error", msg: "discovery fetch failed", error: err.message });
-      return json(res, 502, { error: "server_error", error_description: "Upstream unavailable" });
-    }
-
+  /** Fetches Hydra's discovery document and rewrites the endpoint paths; returns the JSON payload. */
+  const loadDiscovery = async () => {
+    const upstreamRes = await fetchBuffered(new URL(DISCOVERY_PATH, upstream), {
+      headers: { accept: "application/json" },
+    });
+    if (upstreamRes.status !== 200) throw new Error(`discovery returned ${upstreamRes.status}`);
+    const doc = JSON.parse(upstreamRes.body.toString("utf8"));
     const issuer = String(doc.issuer ?? "").replace(/\/$/, "");
     const at = (path) => `${issuer}${path}`;
     doc.authorization_endpoint = at("/connect/authorize");
@@ -522,8 +523,38 @@ export function createGateway(config) {
     doc.introspection_endpoint_auth_methods_supported = ["bearer"];
     // Hydra advertises these on its own paths; keep the document self-consistent.
     delete doc.device_authorization_endpoint;
+    return JSON.stringify(doc);
+  };
 
-    const payload = JSON.stringify(doc);
+  // One upstream fetch at a time (concurrent requests share it); a failed refresh keeps the old copy.
+  let discoveryCache = null; // { payload, at }
+  let discoveryInflight = null;
+  const discoveryPayload = async () => {
+    if (discoveryCache && Date.now() - discoveryCache.at < discoveryCacheMs) return discoveryCache.payload;
+    discoveryInflight ??= loadDiscovery()
+      .then((payload) => {
+        if (discoveryCacheMs > 0) discoveryCache = { payload, at: Date.now() };
+        return payload;
+      })
+      .catch((err) => {
+        if (!discoveryCache) throw err;
+        log({ level: "warn", msg: "discovery refresh failed, serving the cached document", error: err.message });
+        return discoveryCache.payload;
+      })
+      .finally(() => {
+        discoveryInflight = null;
+      });
+    return discoveryInflight;
+  };
+
+  const discovery = async (req, res, origin = null) => {
+    let payload;
+    try {
+      payload = await discoveryPayload();
+    } catch (err) {
+      log({ level: "error", msg: "discovery fetch failed", error: err.message });
+      return json(res, 502, { error: "server_error", error_description: "Upstream unavailable" });
+    }
     res.writeHead(
       200,
       corsHeaders(
@@ -549,6 +580,28 @@ export function createGateway(config) {
     });
     if (adminRes.status !== 200) throw new Error(`admin introspect returned ${adminRes.status}`);
     return JSON.parse(adminRes.body.toString("utf8"));
+  };
+
+  // Active callers only, keyed by a hash of the token (the token itself is never kept), bounded in size.
+  const callerCache = new Map(); // sha256(token) -> { result, until }
+  const CALLER_CACHE_MAX = 10_000;
+  const introspectCaller = async (token) => {
+    if (callerCacheMs <= 0) return adminIntrospect(token, requiredScope);
+    const key = createHash("sha256").update(token).digest("base64url");
+    const hit = callerCache.get(key);
+    const now = Date.now();
+    if (hit && hit.until > now) return hit.result;
+    if (hit) callerCache.delete(key);
+    const result = await adminIntrospect(token, requiredScope);
+    if (result.active === true) {
+      const expMs = Number.isFinite(result.exp) ? result.exp * 1000 : Infinity;
+      const until = Math.min(now + callerCacheMs, expMs);
+      if (until > now) {
+        if (callerCache.size >= CALLER_CACHE_MAX) callerCache.delete(callerCache.keys().next().value);
+        callerCache.set(key, { result, until });
+      }
+    }
+    return result;
   };
 
   /**
@@ -586,7 +639,7 @@ export function createGateway(config) {
     if (!token) return json(res, 400, { error: "invalid_request", error_description: "token is required" });
 
     try {
-      const caller = await adminIntrospect(match[1], requiredScope);
+      const caller = await introspectCaller(match[1]);
       if (!caller.active) {
         return json(
           res,
@@ -752,6 +805,8 @@ if (isMain) {
     dynamicCors: process.env.CORS_FROM_CLIENTS !== "false",
     statePadding: process.env.STATE_PADDING !== "false",
     userinfoOmitClaims: (process.env.USERINFO_OMIT_CLAIMS ?? "").split(",").map((c) => c.trim()).filter(Boolean),
+    discoveryCacheMs: Number(process.env.DISCOVERY_CACHE_SECONDS ?? 60) * 1000,
+    introspectCallerCacheMs: Number(process.env.INTROSPECT_CALLER_CACHE_SECONDS ?? 30) * 1000,
   };
   const port = Number(process.env.PORT ?? 4444);
   const host = process.env.HOST ?? "0.0.0.0";

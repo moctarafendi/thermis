@@ -17,6 +17,8 @@ const schema = z
     TRUST_PROXY: z.string().default("loopback"),
 
     DATABASE_URL: z.string().url(),
+    /** Postgres connections per API process (pool size). */
+    DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 
     HYDRA_ADMIN_URL: z.string().url().default("http://127.0.0.1:4445"),
     /** URL the API uses to reach Hydra's public port (may be cluster-internal). */

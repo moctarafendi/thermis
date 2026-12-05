@@ -5,6 +5,7 @@ import { HydraAdmin } from "./hydra/hydra-admin.js";
 import { proxySettings, setOutboundTrace } from "@thermis/server-kit";
 import { createLogger } from "./lib/logger.js";
 import { createPrisma } from "./lib/prisma.js";
+import { TokenIssuanceBuffer } from "./internal/token-stats.js";
 import { ReconciliationService } from "./modules/reconciliation/reconciliation.service.js";
 import { AesGcmVault } from "./security/vault.js";
 
@@ -19,12 +20,14 @@ try {
 } catch (err) {
   logger.error({ err: (err as Error).message }, "invalid outbound proxy configuration");
 }
+const db = createPrisma(env.DATABASE_URL, env.DATABASE_POOL_MAX);
 const ctx: AppContext = {
   env,
   logger,
-  db: createPrisma(env.DATABASE_URL),
+  db,
   hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL),
   vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS),
+  tokenStats: new TokenIssuanceBuffer(db, logger).start(),
 };
 
 const api = createApiApp(ctx).listen(env.PORT, env.HOST, () => logger.info({ port: env.PORT, host: env.HOST }, "management API listening"));
@@ -46,6 +49,7 @@ async function shutdown(signal: string) {
   logger.info({ signal }, "shutting down");
   clearInterval(timer);
   await Promise.all([new Promise((r) => api.close(r)), new Promise((r) => internal.close(r))]);
+  await ctx.tokenStats?.stop(); // write the last few seconds of token statistics
   await ctx.db.$disconnect();
   process.exit(0);
 }

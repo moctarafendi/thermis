@@ -15,6 +15,7 @@ const readText = (req) =>
 
 describe("oidc-gateway", () => {
   const seen = [];
+  const introspected = [];
   let hydraPublic, hydraAdmin, gateway, base;
 
   before(async () => {
@@ -68,6 +69,7 @@ describe("oidc-gateway", () => {
       assert.equal(req.url, "/admin/oauth2/introspect");
       const form = new URLSearchParams(await readText(req));
       const token = form.get("token");
+      introspected.push(token);
       res.setHeader("content-type", "application/json");
       if (token === "good") return res.end(JSON.stringify({ active: true, client_id: "api-resource", scope: "introspect" }));
       if (token === "live") {
@@ -186,6 +188,15 @@ describe("oidc-gateway", () => {
     assert.equal(doc.issuer, "http://localhost:4444");
   });
 
+  it("caches the discovery document instead of asking Hydra every time", async () => {
+    const upstreamCalls = () => seen.filter((s) => s.url === "/.well-known/openid-configuration").length;
+    await fetch(`${base}/.well-known/openid-configuration`);
+    const before = upstreamCalls();
+    const docs = await Promise.all(Array.from({ length: 5 }, () => fetch(`${base}/.well-known/openid-configuration`).then((r) => r.json())));
+    assert.equal(upstreamCalls(), before);
+    for (const doc of docs) assert.equal(doc.token_endpoint, "http://localhost:4444/connect/token");
+  });
+
   describe("CORS from registered clients", () => {
     const allowed = "https://app-c.example.com";
 
@@ -260,6 +271,19 @@ describe("oidc-gateway", () => {
       const body = await res.json();
       assert.equal(body.active, true);
       assert.equal(body.sub, "user-1");
+    });
+
+    it("remembers an active caller but always checks the introspected token", async () => {
+      await post("token=live", { authorization: "Bearer good" });
+      introspected.length = 0;
+      for (let i = 0; i < 3; i++) assert.equal((await post("token=live", { authorization: "Bearer good" })).status, 200);
+      assert.deepEqual(introspected, ["live", "live", "live"]);
+    });
+
+    it("never remembers an inactive caller", async () => {
+      introspected.length = 0;
+      for (let i = 0; i < 2; i++) assert.equal((await post("token=live", { authorization: "Bearer nope" })).status, 401);
+      assert.deepEqual(introspected, ["nope", "nope"]);
     });
 
     it("returns active:false for an unknown token", async () => {

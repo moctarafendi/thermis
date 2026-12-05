@@ -11,6 +11,7 @@ import { DirectoryLookup, type DirectoryTarget, type LookupOutcome } from "../mo
 import { providerAuthority } from "../modules/identity-providers/provider-adapters.js";
 import { recordPasswordChange } from "../modules/password-history/password-history.js";
 import { prismaHistoryStore } from "../modules/password-history/prisma-store.js";
+import { TokenIssuanceBuffer } from "./token-stats.js";
 
 /**
  * Private API for trusted infrastructure only:
@@ -49,8 +50,24 @@ export function internalRouter(ctx: AppContext): Router {
 
   // ───────────────────────── login / consent support ─────────────────────────
 
+  // Read on every login page view; application settings change rarely. A change (e.g. disabling an
+  // application) takes effect within LOGIN_CONTEXT_CACHE_MS, like the token hook's policy cache.
+  const loginContextCache = new Map<string, { at: number; body: unknown }>();
+  const LOGIN_CONTEXT_CACHE_MS = 5_000;
+  const LOGIN_CONTEXT_CACHE_MAX = 1_000;
+
   r.get("/v1/login-context", svc, async (req, res) => {
     const clientId = parse(z.string().min(1).max(200), req.query.client_id);
+    const hit = loginContextCache.get(clientId);
+    if (hit && Date.now() - hit.at < LOGIN_CONTEXT_CACHE_MS) return res.json(hit.body);
+    const body = await loadLoginContext(clientId);
+    loginContextCache.delete(clientId);
+    if (loginContextCache.size >= LOGIN_CONTEXT_CACHE_MAX) loginContextCache.delete(loginContextCache.keys().next().value!);
+    loginContextCache.set(clientId, { at: Date.now(), body });
+    res.json(body);
+  });
+
+  async function loadLoginContext(clientId: string) {
     const oc = await ctx.db.oAuthClient.findUnique({
       where: { hydraClientId: clientId },
       include: {
@@ -64,9 +81,9 @@ export function internalRouter(ctx: AppContext): Router {
         },
       },
     });
-    if (!oc) return res.json({ registered: false });
+    if (!oc) return { registered: false };
     const app = oc.application;
-    res.json({
+    return {
       registered: true,
       application: { id: app.id, name: app.name, status: app.status, type: app.type, requirePkce: app.requirePkce, logoUrl: app.logoUrl },
       providers: app.identityProviders
@@ -82,8 +99,8 @@ export function internalRouter(ctx: AppContext): Router {
           // provider of the application owns an e-mail domain.
           hasEmailDomains: p.provider._count.emailDomains > 0,
         })),
-    });
-  });
+    };
+  }
 
   /**
    * Home-realm discovery (port of the Duende login `OnPost`): validates the e-mail, finds the
@@ -344,6 +361,7 @@ export function internalRouter(ctx: AppContext): Router {
 
   const statusCache = new Map<string, CachedStatus>();
   const CACHE_MS = 5_000;
+  const tokenStats = ctx.tokenStats ?? new TokenIssuanceBuffer(ctx.db, ctx.logger).start();
 
   async function clientPolicy(clientId: string): Promise<CachedStatus["value"]> {
     const hit = statusCache.get(clientId);
@@ -391,11 +409,11 @@ export function internalRouter(ctx: AppContext): Router {
     const policy = await clientPolicy(clientId);
 
     if (policy && policy.status !== "ACTIVE") {
-      await recordIssuance(ctx, clientId, grantType, true);
+      tokenStats.record(clientId, grantType, true);
       ctx.logger.info({ clientId, grantType, status: policy.status }, "token hook denied token for inactive application");
       return res.status(403).json({ error: "access_denied", error_description: "The application is disabled" });
     }
-    await recordIssuance(ctx, clientId, grantType, false);
+    tokenStats.record(clientId, grantType, false);
     if (!policy) return res.status(204).end();
 
     const accessExtra: Record<string, unknown> = { ...(payload.session.extra ?? {}) };
@@ -410,19 +428,4 @@ export function internalRouter(ctx: AppContext): Router {
   });
 
   return r;
-}
-
-async function recordIssuance(ctx: AppContext, clientId: string, grantType: string, denied: boolean) {
-  const bucket = new Date();
-  bucket.setUTCMinutes(0, 0, 0);
-  try {
-    await ctx.db.$executeRaw`
-      INSERT INTO "TokenIssuanceStat" ("clientId", "grantType", "bucketStart", "count", "denied")
-      VALUES (${clientId}, ${grantType}, ${bucket}, ${denied ? 0 : 1}, ${denied ? 1 : 0})
-      ON CONFLICT ("clientId", "grantType", "bucketStart")
-      DO UPDATE SET "count" = "TokenIssuanceStat"."count" + EXCLUDED."count",
-                    "denied" = "TokenIssuanceStat"."denied" + EXCLUDED."denied"`;
-  } catch (err) {
-    ctx.logger.warn({ err }, "could not record token issuance statistic");
-  }
 }

@@ -58,6 +58,16 @@ ttl:
 
 oauth2:
   expose_internal_errors: false
+  # Client secret hashing. Hydra verifies the secret on EVERY token / introspection request; at the
+  # default 25000 PBKDF2 iterations that was Hydra's main CPU cost in load tests (~2 cores for 120
+  # token/s). Thermis client secrets are always machine-generated (Hydra on registration, 48 random
+  # bytes on rotation, >= 32 chars for the portal), so brute force is infeasible regardless of the
+  # iteration count. The algorithm must stay pbkdf2 (changing it locks out every client). Existing
+  # hashes keep their own iteration count (stored in the hash) until the secret is rotated.
+  hashers:
+    algorithm: pbkdf2
+    pbkdf2:
+      iterations: 1000
   # Hydra can only enforce PKCE globally. Public clients are always forced to use it;
   # per-application enforcement for confidential clients is done by the Thermis login app.
   pkce:

@@ -1,6 +1,7 @@
 import type { Logger } from "pino";
 import type { Env } from "./config/env.js";
 import type { HydraAdmin } from "./hydra/hydra-admin.js";
+import type { TokenIssuanceBuffer } from "./internal/token-stats.js";
 import type { Db } from "./lib/prisma.js";
 import type { SecretVault } from "./security/vault.js";
 
@@ -11,6 +12,8 @@ export interface AppContext {
   hydra: HydraAdmin;
   vault: SecretVault;
   logger: Logger;
+  /** Batched token issuance statistics; the server flushes it on shutdown. Created by the internal router when absent. */
+  tokenStats?: TokenIssuanceBuffer;
 }
 
 /** The authenticated administrator attached to a request. */
