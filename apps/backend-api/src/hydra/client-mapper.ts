@@ -1,15 +1,9 @@
 import { createHash } from "node:crypto";
 import { APPLICATION_PROFILES, type ApplicationData } from "@thermis/shared";
+import type { EffectiveTokenSettings } from "../domain/applications/application.js";
 import type { OAuth2Client, OAuth2ClientTokenLifespans } from "./hydra-admin.js";
 
-export interface EffectiveTokenSettings {
-  accessTokenTtl: number;
-  idTokenTtl: number;
-  refreshTokenTtl: number;
-  clientCredentialsTtl: number;
-  issueRefreshToken: boolean;
-  accessTokenStrategy: "opaque" | "jwt";
-}
+export type { EffectiveTokenSettings };
 
 export interface DesiredClientInput {
   applicationId: string;

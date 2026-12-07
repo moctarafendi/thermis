@@ -44,7 +44,8 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     created.push(res.body.application.id);
     expect(res.body.clientId).toMatch(/[0-9a-f-]{36}/);
     expect(res.body.clientSecret).toBeTruthy();
-    expect(res.body.endpoints.tokenEndpoint).toMatch(/\/oauth2\/token$/);
+    // /connect/token when the OIDC gateway is reachable, Hydra's native /oauth2/token otherwise
+    expect(res.body.endpoints.tokenEndpoint).toMatch(/\/(connect|oauth2)\/token$/);
 
     const hydra = await h.ctx.hydra.getClient(res.body.clientId);
     expect(hydra?.grant_types?.sort()).toEqual(["authorization_code", "refresh_token"]);

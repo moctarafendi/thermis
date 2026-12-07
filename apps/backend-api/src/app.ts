@@ -8,7 +8,8 @@ import { csrfProtection, errorHandler, requestId, requireAdmin, sessionLoader } 
 import { internalRouter } from "./internal/internal.routes.js";
 import { AppError } from "./lib/errors.js";
 import { adminRouter } from "./modules/admins/admin.routes.js";
-import { applicationRouter } from "./modules/applications/application.routes.js";
+import { applicationsController } from "./api/controllers/applications.controller.js";
+import { createApplicationServices } from "./composition-root.js";
 import { auditRouter } from "./modules/audit/audit.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { apiResourceRouter, scopeRouter, tokenPolicyRouter } from "./modules/catalog/catalog.routes.js";
@@ -61,7 +62,7 @@ export function createApiApp(ctx: AppContext): Express {
   api.use("/auth", rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }), authRouter(ctx));
   api.use(requireAdmin);
   api.use("/dashboard", dashboardRouter(ctx));
-  api.use("/applications", applicationRouter(ctx));
+  api.use("/applications", applicationsController(createApplicationServices(ctx)));
   api.use("/identity-providers", identityProviderRouter(ctx));
   api.use("/email-domains", emailDomainRouter(ctx));
   api.use("/scopes", scopeRouter(ctx));

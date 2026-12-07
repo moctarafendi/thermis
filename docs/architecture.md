@@ -150,6 +150,50 @@ sequenceDiagram
 
 The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. The API acts as a confidential BFF. It performs the code exchange with PKCE and nonce, maps the ID token `sub` to an `Administrator` (or links an invitation by verified e-mail), and issues an opaque HttpOnly session cookie. CSRF protection uses an Origin / Sec-Fetch-Site check plus a session-bound `X-CSRF-Token`.
 
+## Code structure of the management API (`apps/backend-api`)
+
+The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
+uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. **Applications** is
+the first module moved; the others still live in `src/modules/<name>` and move one at a time.
+
+```
+src/
+  api/controllers/      HTTP only: route, permission, input validation, status code   (≈ Thermis.Api/Controllers)
+  application/<module>/ use cases + ports (interfaces they depend on)                  (≈ Thermis.Application)
+  domain/<module>/      entities and business rules; no Prisma, Express or Hydra SDK   (≈ Thermis.Domain)
+  infrastructure/       Prisma repositories, Hydra/OIDC clients                         (≈ Thermis.Infrastructure)
+  composition-root.ts   picks the implementation for every port                        (≈ Program.cs service registration)
+  modules/<module>/     not yet migrated (routes + service + Prisma in one place)
+```
+
+Dependencies point inwards only: `api → application → domain`, and `infrastructure` implements the
+interfaces in `application/<module>/ports.ts`. A use case never imports Prisma or `fetch`.
+
+### Where to look when fixing a bug (applications)
+
+| Symptom | File |
+|---|---|
+| Wrong status code, header, permission or request validation | `api/controllers/applications.controller.ts` (schemas: `packages/shared/src/applications.ts`) |
+| A rule is wrong (who may update/disable/rotate, token TTL defaults, reference validation) | `domain/applications/application.rules.ts` |
+| History summary / "what changed" is wrong | `domain/applications/application.snapshot.ts` |
+| Wrong order of steps, missing audit entry, Hydra rollback | `application/applications/application-command.service.ts`, `application-provisioner.ts` |
+| Wrong field in a response | `application/applications/application.mapper.ts` |
+| Wrong or slow query, data not saved | `infrastructure/persistence/prisma-application.repository.ts` |
+| Wrong endpoint URLs shown to app owners | `infrastructure/oidc/oidc-endpoints.provider.ts` |
+| Hydra client document (scopes, lifespans, metadata) | `hydra/client-mapper.ts` |
+
+Domain rules are pure functions with unit tests in `test/domain/` (no database needed). End-to-end
+behaviour is covered by `test/integration/applications.test.ts` (`RUN_INTEGRATION=1`, needs
+PostgreSQL + Hydra + `yarn dev:api` running).
+
+### Moving another module
+
+1. Put its rules in `domain/<module>/` as pure functions and unit-test them.
+2. Declare what the use cases need in `application/<module>/ports.ts`; write the use cases against those interfaces.
+3. Implement the ports in `infrastructure/` (move the Prisma queries there unchanged).
+4. Wire it in `composition-root.ts`; move the router to `api/controllers/` and give it the services, not `AppContext`.
+5. Run `yarn typecheck` and `RUN_INTEGRATION=1 yarn test`: behaviour must not change.
+
 ## Data ownership and consistency
 
 * **Hydra is the source of truth** for OAuth client protocol configuration. Thermis mirrors the desired state (`OAuthClient`, `RedirectUri`, `PostLogoutRedirectUri`, `ApplicationScope`) and a SHA-256 hash of the canonical Hydra client for drift detection.

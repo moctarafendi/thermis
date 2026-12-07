@@ -17,7 +17,7 @@ import { SYSTEM_ACTOR } from "../context.js";
 import { HydraAdmin } from "../hydra/hydra-admin.js";
 import { createLogger } from "../lib/logger.js";
 import { createPrisma } from "../lib/prisma.js";
-import { ApplicationService } from "../modules/applications/application.service.js";
+import { createApplicationServices } from "../composition-root.js";
 import { IdentityProviderService } from "../modules/identity-providers/identity-provider.service.js";
 import { AesGcmVault } from "../security/vault.js";
 
@@ -74,7 +74,7 @@ async function providers(): Promise<Record<string, string>> {
 }
 
 async function applications(providerIds: string[]): Promise<void> {
-  const svc = new ApplicationService(ctx);
+  const { commands: svc } = createApplicationServices(ctx);
   const policy = await db.tokenPolicy.findFirstOrThrow({ where: { name: "Standard" } });
   const defs = [
     { name: "App A", port: 5174, description: "Dummy dashboard App A (React SPA)" },

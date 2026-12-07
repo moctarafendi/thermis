@@ -4,7 +4,7 @@ import type { Actor, AppContext } from "../../context.js";
 import { canonicalClient, hashClient, THERMIS_METADATA_KEY } from "../../hydra/client-mapper.js";
 import { AppError } from "../../lib/errors.js";
 import { audit } from "../audit/audit.service.js";
-import { ApplicationService } from "../applications/application.service.js";
+import { createApplicationServices } from "../../composition-root.js";
 
 export interface ReconciliationReport {
   checkedAt: string;
@@ -100,14 +100,14 @@ export class ReconciliationService {
       }
     }
     if (!data || !last) throw AppError.conflict("No restorable configuration found in history");
-    const svc = new ApplicationService(this.ctx);
+    const { commands } = createApplicationServices(this.ctx);
     const live = await this.ctx.hydra.getClient(app.oauthClient.hydraClientId);
     if (!live) {
       // Recreating a client would issue a new client_id; that is a registration, not a repair.
       throw AppError.conflict("The client is missing in Hydra. Delete and re-register the application, or restore Hydra from backup.");
     }
     await audit(this.ctx.db, actor, { action: "reconciliation.restore", targetType: "application", targetId: applicationId, targetName: app.name, details: { fromVersion: last.version } });
-    return svc.update(applicationId, data, app.version, actor);
+    return commands.update(applicationId, data, app.version, actor);
   }
 
   async deleteOrphan(clientId: string, actor: Actor) {
