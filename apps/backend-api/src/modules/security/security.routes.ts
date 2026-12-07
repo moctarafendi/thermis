@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { AppContext } from "../../context.js";
 import { actorOf, parse, requirePermission } from "../../http/middleware.js";
 import { AppError } from "../../lib/errors.js";
-import { audit } from "../audit/audit.service.js";
+import { audit } from "../../infrastructure/persistence/prisma-audit-log.js";
 
 const KEY_SETS = ["hydra.openid.id-token", "hydra.jwt.access-token"] as const;
 

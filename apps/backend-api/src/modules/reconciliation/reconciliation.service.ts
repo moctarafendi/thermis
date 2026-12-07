@@ -3,7 +3,7 @@ import { applicationInputSchema } from "@thermis/shared";
 import type { Actor, AppContext } from "../../context.js";
 import { canonicalClient, hashClient, THERMIS_METADATA_KEY } from "../../hydra/client-mapper.js";
 import { AppError } from "../../lib/errors.js";
-import { audit } from "../audit/audit.service.js";
+import { audit } from "../../infrastructure/persistence/prisma-audit-log.js";
 import { createApplicationServices } from "../../composition-root.js";
 
 export interface ReconciliationReport {

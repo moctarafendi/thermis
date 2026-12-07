@@ -5,7 +5,7 @@ import type { CurrentAdmin, Permission } from "@thermis/shared";
 import type { AppContext } from "../../context.js";
 import { newSessionToken, sha256 } from "../../http/middleware.js";
 import { AppError } from "../../lib/errors.js";
-import { audit } from "../audit/audit.service.js";
+import { audit } from "../../infrastructure/persistence/prisma-audit-log.js";
 import { backchannelUrl } from "./backchannel.js";
 
 /**

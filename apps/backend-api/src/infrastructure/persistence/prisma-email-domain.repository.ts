@@ -3,7 +3,7 @@ import type { EmailDomain, EmailDomainColumns, EmailDomainRepository, EmailDomai
 import type { Actor } from "../../context.js";
 import { UniqueConstraintError } from "../../lib/errors.js";
 import { Prisma, type Db, type Tx } from "../../lib/prisma.js";
-import { audit, type AuditEntry } from "../../modules/audit/audit.service.js";
+import { audit, type AuditEntry } from "./prisma-audit-log.js";
 
 const domainInclude = { provider: { select: { id: true, name: true, type: true, status: true } } } as const;
 

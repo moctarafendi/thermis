@@ -12,7 +12,7 @@ import type {
 } from "../../domain/applications/application.js";
 import type { CredentialDescriptor } from "../../domain/applications/application.rules.js";
 import type { JsonPatch, OAuth2Client, OAuth2ClientTokenLifespans } from "../../hydra/hydra-admin.js";
-import type { AuditEntry } from "../../modules/audit/audit.service.js";
+import type { AuditEntry } from "../../domain/audit/audit-entry.js";
 
 export type ApplicationListQuery = z.output<typeof applicationListQuerySchema>;
 

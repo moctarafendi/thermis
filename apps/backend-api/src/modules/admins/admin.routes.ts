@@ -6,7 +6,7 @@ import { actorOf, parse, requirePermission, uuidParam } from "../../http/middlew
 import { AppError } from "../../lib/errors.js";
 import { Prisma } from "../../lib/prisma.js";
 import { hashPassword } from "../../security/password.js";
-import { audit } from "../audit/audit.service.js";
+import { audit } from "../../infrastructure/persistence/prisma-audit-log.js";
 
 export function adminRouter(ctx: AppContext): Router {
   const r = Router();

@@ -4,6 +4,7 @@
 import { ApplicationCommandService } from "./application/applications/application-command.service.js";
 import { ApplicationProvisioner } from "./application/applications/application-provisioner.js";
 import { ApplicationQueryService } from "./application/applications/application-query.service.js";
+import { AuditLogQueryService } from "./application/audit/audit-log-query.service.js";
 import { ApiResourceService } from "./application/catalog/api-resource.service.js";
 import { ScopeService } from "./application/catalog/scope.service.js";
 import { TokenPolicyService } from "./application/catalog/token-policy.service.js";
@@ -18,6 +19,7 @@ import { GatewayOidcEndpointsProvider } from "./infrastructure/oidc/oidc-endpoin
 import { ServerKitOidcProviderProbe } from "./infrastructure/oidc/server-kit-oidc-provider-probe.js";
 import { PrismaApiResourceRepository } from "./infrastructure/persistence/prisma-api-resource.repository.js";
 import { PrismaApplicationRepository } from "./infrastructure/persistence/prisma-application.repository.js";
+import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-audit-log.repository.js";
 import { PrismaAuditTrail } from "./infrastructure/persistence/prisma-audit-trail.js";
 import { PrismaEmailDomainRepository } from "./infrastructure/persistence/prisma-email-domain.repository.js";
 import { PrismaIdentityProviderRepository } from "./infrastructure/persistence/prisma-identity-provider.repository.js";
@@ -83,4 +85,8 @@ export function createCatalogServices(ctx: AppContext): CatalogServices {
     apiResources: new ApiResourceService(new PrismaApiResourceRepository(ctx.db)),
     tokenPolicies: new TokenPolicyService(new PrismaTokenPolicyRepository(ctx.db)),
   };
+}
+
+export function createAuditLogQueryService(ctx: AppContext): AuditLogQueryService {
+  return new AuditLogQueryService(new PrismaAuditLogRepository(ctx.db));
 }

@@ -1,7 +1,7 @@
 import type { AuditTrail } from "../../application/common/ports.js";
 import type { Actor } from "../../context.js";
 import type { Db } from "../../lib/prisma.js";
-import { auditFailure, type AuditEntry } from "../../modules/audit/audit.service.js";
+import { auditFailure, type AuditEntry } from "./prisma-audit-log.js";
 
 /** Writes failure audit records outside any transaction, so they survive the rollback. */
 export class PrismaAuditTrail implements AuditTrail {

@@ -3,7 +3,7 @@
 import type { Actor } from "../../context.js";
 import { UniqueConstraintError } from "../../lib/errors.js";
 import { Prisma, type Db, type Tx } from "../../lib/prisma.js";
-import { audit, recordHistory, type AuditEntry } from "../../modules/audit/audit.service.js";
+import { audit, recordHistory, type AuditEntry } from "./prisma-audit-log.js";
 
 /** Runs `work` in one transaction. P2002 (unique constraint) becomes a UniqueConstraintError. */
 export function runInTransaction<U, T>(db: Db, unitOfWork: (tx: Tx) => U, work: (uow: U) => Promise<T>): Promise<T> {

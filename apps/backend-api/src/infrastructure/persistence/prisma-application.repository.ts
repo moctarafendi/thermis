@@ -14,7 +14,7 @@ import type { Application, ApplicationListItem, CatalogReferences, ResolvedRefer
 import type { CredentialDescriptor } from "../../domain/applications/application.rules.js";
 import type { ApplicationStatus } from "@thermis/shared";
 import type { Db, Prisma, Tx } from "../../lib/prisma.js";
-import { audit, recordHistory, type AuditEntry } from "../../modules/audit/audit.service.js";
+import { audit, recordHistory, type AuditEntry } from "./prisma-audit-log.js";
 
 /** Everything `Application` needs, loaded in one query. */
 const applicationInclude = {

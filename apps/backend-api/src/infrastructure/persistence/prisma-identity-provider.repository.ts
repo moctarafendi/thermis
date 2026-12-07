@@ -11,7 +11,7 @@ import type {
 import type { Actor } from "../../context.js";
 import type { IdentityProvider, IdentityProviderListItem } from "../../domain/identity-providers/identity-provider.js";
 import type { Db, Prisma, Tx } from "../../lib/prisma.js";
-import { audit, recordHistory, type AuditEntry } from "../../modules/audit/audit.service.js";
+import { audit, recordHistory, type AuditEntry } from "./prisma-audit-log.js";
 
 /** Everything `IdentityProvider` needs, loaded in one query. */
 const providerInclude = {

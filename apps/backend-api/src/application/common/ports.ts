@@ -1,7 +1,7 @@
 // Contracts shared by every module's use cases.
 import type { Logger } from "pino";
 import type { Actor } from "../../context.js";
-import type { AuditEntry } from "../../modules/audit/audit.service.js";
+import type { AuditEntry } from "../../domain/audit/audit-entry.js";
 
 export type { AuditEntry };
 

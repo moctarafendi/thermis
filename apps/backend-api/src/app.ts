@@ -10,8 +10,8 @@ import { AppError } from "./lib/errors.js";
 import { adminRouter } from "./modules/admins/admin.routes.js";
 import { applicationsController } from "./api/controllers/applications.controller.js";
 import { apiResourcesController, scopesController, tokenPoliciesController } from "./api/controllers/catalog.controller.js";
-import { createApplicationServices, createCatalogServices, createEmailDomainService, createIdentityProviderServices } from "./composition-root.js";
-import { auditRouter } from "./modules/audit/audit.routes.js";
+import { auditLogsController } from "./api/controllers/audit-logs.controller.js";
+import { createApplicationServices, createAuditLogQueryService, createCatalogServices, createEmailDomainService, createIdentityProviderServices } from "./composition-root.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { emailDomainsController } from "./api/controllers/email-domains.controller.js";
@@ -70,7 +70,7 @@ export function createApiApp(ctx: AppContext): Express {
   api.use("/api-resources", apiResourcesController(catalog.apiResources));
   api.use("/token-policies", tokenPoliciesController(catalog.tokenPolicies));
   api.use("/security", securityRouter(ctx));
-  api.use("/audit-logs", auditRouter(ctx));
+  api.use("/audit-logs", auditLogsController(createAuditLogQueryService(ctx)));
   api.use("/administrators", adminRouter(ctx));
   api.use("/reconciliation", reconciliationRouter(ctx));
   api.use(() => {

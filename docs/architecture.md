@@ -154,8 +154,8 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 
 The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
 uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
-**applications**, **identity providers**, **e-mail domains** and the **catalog** (scopes, API
-resources + permissions, token policies); the others still live in
+**applications**, **identity providers**, **e-mail domains**, the **catalog** (scopes, API
+resources + permissions, token policies) and the **audit log**; the others still live in
 `src/modules/<name>` and move one at a time.
 
 ```
@@ -219,6 +219,22 @@ Create/update return the stored row rather than a DTO (as the API always has); t
 `permission.deleted` has no `targetName`. Both are pinned by `test/integration/catalog.test.ts`.
 Editing a token policy changes Hydra only when each affected application is next saved; the update
 response lists those applications.
+
+### Where to look when fixing a bug (audit log, configuration history)
+
+| Symptom | File |
+|---|---|
+| Wrong filter, sort order or page on the "Audit log" page | `infrastructure/persistence/prisma-audit-log.repository.ts` (`auditLogWhere`) |
+| Wrong field in an audit-log response | `application/audit/audit-log-query.service.ts` |
+| A secret ends up in an audit record or history snapshot | `security/redact.ts` (applied in `infrastructure/persistence/prisma-audit-log.ts`) |
+| Wrong actor/IP/user agent on a record, history version numbering | `infrastructure/persistence/prisma-audit-log.ts` |
+| Failure records (outcome, error message) | `domain/audit/audit-entry.ts` (`failureEntry`) |
+
+Use cases never write audit records themselves: they call `uow.audit(...)` / `uow.recordHistory(...)`
+on their unit of work (same transaction as the change), or `AuditTrail.recordFailure` for failures
+that must survive a rollback. The `AuditEntry` type lives in `domain/audit`, so the application layer
+does not depend on Prisma. Modules not yet migrated import the writers from
+`infrastructure/persistence/prisma-audit-log.ts` directly.
 
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed). End-to-end
 behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs PostgreSQL + Hydra

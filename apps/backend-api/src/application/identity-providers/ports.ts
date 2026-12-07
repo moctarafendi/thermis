@@ -5,7 +5,7 @@ import type { DiscoveryResult, SafeFetchOptions } from "@thermis/server-kit";
 import type { Actor } from "../../context.js";
 import type { IdentityProvider, IdentityProviderListItem } from "../../domain/identity-providers/identity-provider.js";
 import type { AdapterSettings, ProviderAdapter } from "../../domain/identity-providers/provider-adapters.js";
-import type { AuditEntry } from "../../modules/audit/audit.service.js";
+import type { AuditEntry } from "../../domain/audit/audit-entry.js";
 
 export type { DiscoveryResult, SafeFetchOptions };
 export type { SecretVault } from "../../security/vault.js";
