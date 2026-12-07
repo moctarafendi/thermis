@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SignInEventsDto, TokenUsageDto } from "@thermis/shared";
 import type { AppContext } from "../src/context.js";
 import { errorHandler } from "../src/http/middleware.js";
-import { dashboardRouter } from "../src/modules/dashboard/dashboard.routes.js";
+import { dashboardController } from "../src/api/controllers/dashboard.controller.js";
+import { DashboardQueryService } from "../src/application/dashboard/dashboard-query.service.js";
+import { PrismaDashboardReadModel } from "../src/infrastructure/persistence/prisma-dashboard.read-model.js";
 
 /** Detail endpoints behind the dashboard "Sign-ins" and "Tokens issued" cards, with an in-memory db. */
 const NOW = Date.now();
@@ -57,6 +59,8 @@ const asAdmin = (permissions: string[]): express.RequestHandler => (req, _res, n
 };
 beforeAll(async () => {
   const ctx = { db, logger: { error() {} } } as unknown as AppContext;
+  const hydra = { version: async () => null, discovery: async () => ({ issuer: "" }) };
+  const dashboardRouter = (c: AppContext) => dashboardController(new DashboardQueryService(new PrismaDashboardReadModel(c.db), hydra));
   const app = express();
   app.use("/ok", asAdmin(["dashboard:read"]), dashboardRouter(ctx));
   app.use("/denied", asAdmin(["audit:read"]), dashboardRouter(ctx));

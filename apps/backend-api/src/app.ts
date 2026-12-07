@@ -12,10 +12,10 @@ import { apiResourcesController, scopesController, tokenPoliciesController } fro
 import { auditLogsController } from "./api/controllers/audit-logs.controller.js";
 import { reconciliationController } from "./api/controllers/reconciliation.controller.js";
 import { administratorsController } from "./api/controllers/administrators.controller.js";
+import { dashboardController } from "./api/controllers/dashboard.controller.js";
 import { securityController } from "./api/controllers/security.controller.js";
-import { createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createEmailDomainService, createIdentityProviderServices, createReconciliationService, createSecurityServices } from "./composition-root.js";
+import { createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createDashboardQueryService, createEmailDomainService, createIdentityProviderServices, createReconciliationService, createSecurityServices } from "./composition-root.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
-import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { emailDomainsController } from "./api/controllers/email-domains.controller.js";
 import { identityProvidersController } from "./api/controllers/identity-providers.controller.js";
 
@@ -61,7 +61,7 @@ export function createApiApp(ctx: AppContext): Express {
   api.use(csrfProtection(ctx));
   api.use("/auth", rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }), authRouter(ctx));
   api.use(requireAdmin);
-  api.use("/dashboard", dashboardRouter(ctx));
+  api.use("/dashboard", dashboardController(createDashboardQueryService(ctx)));
   api.use("/applications", applicationsController(createApplicationServices(ctx)));
   api.use("/identity-providers", identityProvidersController(createIdentityProviderServices(ctx), ctx.logger));
   api.use("/email-domains", emailDomainsController(createEmailDomainService(ctx)));

@@ -10,6 +10,7 @@ import { LocalAccountService } from "./application/administrators/local-account.
 import { SessionService } from "./application/security/session.service.js";
 import { SigningKeyService } from "./application/security/signing-key.service.js";
 import { TokenService } from "./application/security/token.service.js";
+import { DashboardQueryService } from "./application/dashboard/dashboard-query.service.js";
 import { ReconciliationService } from "./application/reconciliation/reconciliation.service.js";
 import { ApiResourceService } from "./application/catalog/api-resource.service.js";
 import { ScopeService } from "./application/catalog/scope.service.js";
@@ -25,6 +26,7 @@ import { hashPassword } from "./security/password.js";
 import { GatewayOidcEndpointsProvider } from "./infrastructure/oidc/oidc-endpoints.provider.js";
 import { ServerKitOidcProviderProbe } from "./infrastructure/oidc/server-kit-oidc-provider-probe.js";
 import { PrismaAdministratorRepository } from "./infrastructure/persistence/prisma-administrator.repository.js";
+import { PrismaDashboardReadModel } from "./infrastructure/persistence/prisma-dashboard.read-model.js";
 import { PrismaApiResourceRepository } from "./infrastructure/persistence/prisma-api-resource.repository.js";
 import { PrismaApplicationRepository } from "./infrastructure/persistence/prisma-application.repository.js";
 import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-audit-log.repository.js";
@@ -127,4 +129,8 @@ export function createSecurityServices(ctx: AppContext) {
     tokens: new TokenService(ctx.hydra, new PrismaClientOwnerLookup(ctx.db), auditTrail),
     sessions: new SessionService(ctx.hydra, new PrismaFederatedIdentityRepository(ctx.db), auditTrail),
   };
+}
+
+export function createDashboardQueryService(ctx: AppContext): DashboardQueryService {
+  return new DashboardQueryService(new PrismaDashboardReadModel(ctx.db), ctx.hydra);
 }

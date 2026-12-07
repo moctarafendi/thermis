@@ -155,7 +155,7 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
 uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
 **applications**, **identity providers**, **e-mail domains**, the **catalog** (scopes, API
-resources + permissions, token policies), the **audit log**, **reconciliation**, **administrators + local accounts** and **security** (keys, tokens, sessions); the others still live in
+resources + permissions, token policies), the **audit log**, **reconciliation**, **administrators + local accounts**, **security** (keys, tokens, sessions) and the **dashboard**; the others still live in
 `src/modules/<name>` and move one at a time.
 
 ```
@@ -278,6 +278,14 @@ These use cases talk to Hydra through narrow ports (`SigningKeyStore`, `TokenAut
 `SessionAuthority`), so they are unit-tested with fakes in `test/application/security.test.ts`
 without rotating real keys. Known quirk kept by the refactor: `redact` treats every key containing
 "token" as secret, so `tokenUse` in the `token.introspected` audit entry is stored as `[REDACTED]`.
+
+### Where to look when fixing a bug (dashboard)
+
+| Symptom | File |
+|---|---|
+| A figure, series or sort order on a dashboard card is wrong | `domain/dashboard/dashboard.ts` (pure, unit-tested in `test/domain/dashboard.test.ts`) |
+| Wrong time window, missing names on sign-in rows, Hydra status | `application/dashboard/dashboard-query.service.ts` |
+| Wrong or slow query | `infrastructure/persistence/prisma-dashboard.read-model.ts` |
 
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed); use cases
 with fakes for their ports go in `test/application/`. End-to-end
