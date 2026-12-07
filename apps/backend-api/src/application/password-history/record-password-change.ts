@@ -1,4 +1,14 @@
+import {
+  addMonthsLikeDotnet,
+  MAX_PASSWORD_LENGTH,
+  MAX_USERNAME_LENGTH,
+  PASSWORD_VALID_MONTHS,
+  passwordContainsUsername,
+  rowsToTrim,
+  type HistoryRow,
+} from "../../domain/password-history/password-history.js";
 import { aspNetHashPassword, aspNetVerifyHashedPassword } from "../../security/aspnet-crypto.js";
+import type { HistoryStore, PasswordHistoryConfig } from "./ports.js";
 
 /**
  * Port of the Duende `PasswordHistoryController.Create` logic (POST /api/PasswordHistory), which
@@ -12,67 +22,19 @@ import { aspNetHashPassword, aspNetVerifyHashedPassword } from "../../security/a
  * Deliberate differences: missing/oversized fields are a 400 instead of a .NET exception (500),
  * every step runs in one transaction under a per-username lock, and the password is never logged
  * (Duende logged its first 8 characters at Debug level).
+ *
+ * The hashing is the ASP.NET Identity V2 format (security/aspnet-crypto.ts), byte-compatible with
+ * hashes Duende wrote, so it is part of the rule rather than a swappable dependency.
  */
 
-export interface PasswordHistoryConfig {
-  /** Duende `SecretKey`: the caller's ApiKey must be a Crypto hash of this value. */
-  apiSecret: string | undefined;
-  /** Duende `Salted`: appended to the password before hashing. */
-  pepper: string;
-  /** Duende `PasswordHistoryLimit`. */
-  limit: number;
-}
-
-export interface HistoryRow {
-  id: number;
-  username: string;
-  password: string;
-  createdDate: Date | null;
-  expiredDate: Date | null;
-}
-
-/** Storage operations, all executed inside one transaction that holds a lock on the username. */
-export interface HistoryTx {
-  /** Rows of this username (case-insensitive), newest first (createdDate DESC NULLS LAST, id DESC). */
-  listNewestFirst(username: string): Promise<HistoryRow[]>;
-  insert(row: Omit<HistoryRow, "id">): Promise<HistoryRow>;
-  deleteByIds(ids: number[]): Promise<void>;
-}
-
-export interface HistoryStore {
-  withUsernameLock<T>(username: string, fn: (tx: HistoryTx) => Promise<T>): Promise<T>;
-}
-
-export const MAX_USERNAME_LENGTH = 200; // column size
-export const MAX_PASSWORD_LENGTH = 1024; // bounds hashing work; B2C passwords are far shorter
+export type { HistoryRow } from "../../domain/password-history/password-history.js";
+export type { HistoryStore, HistoryTx, PasswordHistoryConfig } from "./ports.js";
 
 export type PasswordHistoryOutcome =
   | { outcome: "unauthorized" }
   | { outcome: "invalid"; userMessage: string }
   | { outcome: "rejected"; code: "PASSWORD_CONTAINS_USERNAME" | "PASSWORD_SAME_AS_HISTORY"; userMessage: string }
   | { outcome: "ok"; row: HistoryRow };
-
-/** Duende: lower-cased parts of the local part (split at "."), without '-' and digits. */
-export function usernameParts(username: string): string[] {
-  const local = username.split("@")[0] ?? "";
-  return local.split(".").map((part) => [...part.toLowerCase()].filter((c) => c !== "-" && (c < "0" || c > "9")).join(""));
-}
-
-export function passwordContainsUsername(username: string, password: string): boolean {
-  const lower = password.toLowerCase();
-  return usernameParts(username).some((part) => part !== "" && lower.includes(part));
-}
-
-/** .NET `DateTime.AddMonths`: same local time of day, day clamped to the end of the target month. */
-export function addMonthsLikeDotnet(date: Date, months: number): Date {
-  const out = new Date(date.getTime());
-  const day = out.getDate();
-  out.setDate(1);
-  out.setMonth(out.getMonth() + months);
-  const lastDay = new Date(out.getFullYear(), out.getMonth() + 1, 0).getDate();
-  out.setDate(Math.min(day, lastDay));
-  return out;
-}
 
 export async function recordPasswordChange(
   store: HistoryStore,
@@ -102,15 +64,16 @@ export async function recordPasswordChange(
       }
     }
 
-    // 4. Store the new hash, then keep the newest `limit` rows (Duende removed history[limit-1..]).
+    // 4. Store the new hash, then keep the newest `limit` rows.
     const created = now();
     const row = await tx.insert({
       username,
       password: await aspNetHashPassword(password + config.pepper),
       createdDate: created,
-      expiredDate: addMonthsLikeDotnet(created, 2),
+      expiredDate: addMonthsLikeDotnet(created, PASSWORD_VALID_MONTHS),
     });
-    if (history.length >= limit) await tx.deleteByIds(history.slice(limit - 1).map((h) => h.id));
+    const trim = rowsToTrim(history, limit);
+    if (trim.length) await tx.deleteByIds(trim);
     return { outcome: "ok", row } as const;
   });
 }

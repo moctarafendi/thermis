@@ -7,7 +7,7 @@ type Harness = Awaited<ReturnType<typeof createHarness>>;
 
 /**
  * Internal endpoints behind /api/PasswordHistory and /Account/ChangePassword against PostgreSQL.
- * Needs PASSWORD_HISTORY_API_SECRET in the environment (any value) besides the usual harness setup.
+ * Uses PASSWORD_HISTORY_API_SECRET from .env, or the harness's test-only value when it is not set.
  */
 describe.skipIf(!integrationEnabled)("password history and change-password target (PostgreSQL)", () => {
   let h: Harness;

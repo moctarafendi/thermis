@@ -155,8 +155,8 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
 uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
 **applications**, **identity providers**, **e-mail domains**, the **catalog** (scopes, API
-resources + permissions, token policies), the **audit log**, **reconciliation**, **administrators + local accounts**, **security** (keys, tokens, sessions) and the **dashboard**; the others still live in
-`src/modules/<name>` and move one at a time.
+resources + permissions, token policies), the **audit log**, **reconciliation**, **administrators + local accounts**, **security** (keys, tokens, sessions), the **dashboard** and **password history**; only **auth** (admin sign-in) still lives in
+`src/modules/auth`.
 
 ```
 src/
@@ -286,6 +286,15 @@ without rotating real keys. Known quirk kept by the refactor: `redact` treats ev
 | A figure, series or sort order on a dashboard card is wrong | `domain/dashboard/dashboard.ts` (pure, unit-tested in `test/domain/dashboard.test.ts`) |
 | Wrong time window, missing names on sign-in rows, Hydra status | `application/dashboard/dashboard-query.service.ts` |
 | Wrong or slow query | `infrastructure/persistence/prisma-dashboard.read-model.ts` |
+
+### Where to look when fixing a bug (password history, Azure AD B2C)
+
+| Symptom | File |
+|---|---|
+| Password wrongly accepted/rejected (username parts, reuse, expiry date, trimming) | `domain/password-history/password-history.ts` |
+| API key check, order of checks, response outcome | `application/password-history/record-password-change.ts` |
+| Concurrency / locking per username, query order | `infrastructure/persistence/prisma-password-history.store.ts` |
+| Endpoint, logging | `internal/internal.routes.ts` (`/internal/v1/password-history`) |
 
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed); use cases
 with fakes for their ports go in `test/application/`. End-to-end

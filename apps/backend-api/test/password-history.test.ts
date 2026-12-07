@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { aspNetHashPassword, aspNetVerifyHashedPassword } from "../src/security/aspnet-crypto.js";
+import { addMonthsLikeDotnet, passwordContainsUsername, rowsToTrim, usernameParts } from "../src/domain/password-history/password-history.js";
 import {
-  addMonthsLikeDotnet,
-  passwordContainsUsername,
   recordPasswordChange,
-  usernameParts,
   type HistoryRow,
   type HistoryStore,
   type PasswordHistoryConfig,
-} from "../src/modules/password-history/password-history.js";
+} from "../src/application/password-history/record-password-change.js";
 
 // Produced by .NET (ASP.NET Identity V2 / System.Web.Helpers.Crypto format) for "my password",
 // salt 0x00..0x0F. Proves byte compatibility with hashes written by Duende.
@@ -154,5 +152,16 @@ describe("recordPasswordChange (Duende PasswordHistoryController.Create)", () =>
     expect((await recordPasswordChange(store, config, { username: "budi@x.com", password: "Old#3", apiKey }, now)).outcome).toBe("rejected");
     expect((await recordPasswordChange(store, config, { username: "budi@x.com", password: "Old#2", apiKey }, now)).outcome).toBe("ok");
     expect(rows.map((r) => r.id).sort()).toEqual([4, 5, 6]);
+  });
+});
+
+describe("rowsToTrim", () => {
+  const row = (id: number): HistoryRow => ({ id, username: "u", password: "h", createdDate: null, expiredDate: null });
+  it("keeps the newest `limit` rows once the new one is added", () => {
+    expect(rowsToTrim([], 3)).toEqual([]);
+    expect(rowsToTrim([row(3), row(2)], 3)).toEqual([]);
+    expect(rowsToTrim([row(3), row(2), row(1)], 3)).toEqual([1]);
+    expect(rowsToTrim([row(5), row(4), row(3), row(2), row(1)], 3)).toEqual([3, 2, 1]);
+    expect(rowsToTrim([row(1)], 1)).toEqual([1]);
   });
 });

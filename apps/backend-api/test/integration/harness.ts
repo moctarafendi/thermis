@@ -18,6 +18,8 @@ export const integrationEnabled = process.env.RUN_INTEGRATION === "1";
 
 export async function createHarness() {
   if (existsSync(".env")) process.loadEnvFile(".env");
+  // The password-history endpoint rejects every call without a secret; tests only need some value.
+  process.env.PASSWORD_HISTORY_API_SECRET ||= "integration-test-only-secret";
   const env = loadEnv();
   const ctx: AppContext = {
     env,

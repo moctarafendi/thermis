@@ -1,5 +1,6 @@
+import type { HistoryStore } from "../../application/password-history/ports.js";
+import type { HistoryRow } from "../../domain/password-history/password-history.js";
 import type { Db } from "../../lib/prisma.js";
-import type { HistoryRow, HistoryStore } from "./password-history.js";
 
 /**
  * PostgreSQL storage for the password history. Each call runs in one transaction that first takes

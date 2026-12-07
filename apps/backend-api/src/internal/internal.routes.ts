@@ -9,8 +9,8 @@ import { AppError } from "../lib/errors.js";
 import { dummyPasswordHash, verifyPassword } from "../security/password.js";
 import { DirectoryLookup, type DirectoryTarget, type LookupOutcome } from "../infrastructure/microsoft-graph/directory-lookup.js";
 import { providerAuthority } from "../domain/identity-providers/provider-adapters.js";
-import { recordPasswordChange } from "../modules/password-history/password-history.js";
-import { prismaHistoryStore } from "../modules/password-history/prisma-store.js";
+import { recordPasswordChange } from "../application/password-history/record-password-change.js";
+import { prismaHistoryStore } from "../infrastructure/persistence/prisma-password-history.store.js";
 import { TokenIssuanceBuffer } from "./token-stats.js";
 
 /**

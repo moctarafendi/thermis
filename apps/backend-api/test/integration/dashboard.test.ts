@@ -113,9 +113,17 @@ describe.skipIf(!integrationEnabled)("dashboard summary", () => {
   });
 
   it("shows the ten newest audit entries and the Hydra status", async () => {
+    // other writers (the dev API, its scheduler) may add entries meanwhile: compare with the newest
+    // ten just before and just after the call
+    const newest = () => h.ctx.db.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 10 });
+    const before = await newest();
     const d = await summary();
-    const newest = await h.ctx.db.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 10 });
-    expect(d.recentActivity.map((a) => a.id)).toEqual(newest.map((a) => a.id));
+    const after = await newest();
+    expect(d.recentActivity).toHaveLength(Math.min(10, after.length));
+    const candidates = new Set([...before, ...after].map((a) => a.id));
+    for (const a of d.recentActivity) expect(candidates).toContain(a.id);
+    const times = d.recentActivity.map((a) => Date.parse(a.createdAt));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
     expect(Object.keys(d.recentActivity[0]!).sort()).toEqual(
       ["action", "actorEmail", "actorId", "actorType", "createdAt", "details", "id", "ipAddress", "outcome", "requestId", "targetId", "targetName", "targetType", "userAgent"].sort(),
     );
