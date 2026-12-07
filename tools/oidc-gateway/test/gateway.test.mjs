@@ -660,3 +660,98 @@ describe("userinfo shaping (USERINFO_OMIT_CLAIMS)", () => {
     assert.deepEqual(await err.json(), { error: "invalid_token" });
   });
 });
+
+describe("JWKS cache (JWKS_CACHE_SECONDS)", () => {
+  const KEYS = JSON.stringify({ keys: [{ kid: "k1", kty: "RSA", use: "sig", n: "AQAB", e: "AQAB" }] });
+  let hydra, cached, uncached, cachedBase, uncachedBase;
+  let calls = 0;
+  let mode = "ok"; // ok | fail
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  before(async () => {
+    hydra = http.createServer((req, res) => {
+      if (req.url !== "/.well-known/jwks.json") return res.end("other");
+      calls++;
+      if (mode === "fail") {
+        res.statusCode = 503;
+        return res.end("down");
+      }
+      res.setHeader("content-type", "application/json");
+      res.end(KEYS);
+    });
+    const port = await listen(hydra);
+    const make = (jwksCacheMs) => createGateway({ upstreamUrl: `http://127.0.0.1:${port}`, adminUrl: "http://127.0.0.1:9", dynamicCors: false, jwksCacheMs, log: () => {} });
+    cached = make(150);
+    uncached = make(0);
+    cachedBase = `http://127.0.0.1:${await listen(cached)}`;
+    uncachedBase = `http://127.0.0.1:${await listen(uncached)}`;
+  });
+
+  after(() => {
+    for (const s of [cached, uncached, hydra]) s.close();
+  });
+
+  it("asks Hydra once for many requests, on both JWKS paths", async () => {
+    calls = 0;
+    mode = "ok";
+    const paths = ["/.well-known/openid-configuration/jwks", "/.well-known/jwks.json"];
+    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => fetch(cachedBase + paths[i % 2])));
+    for (const res of responses) {
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "application/json");
+      assert.equal(res.headers.get("cache-control"), "public, max-age=0");
+      assert.equal(await res.text(), KEYS);
+    }
+    assert.equal(calls, 1);
+    const head = await fetch(`${cachedBase}/.well-known/jwks.json`, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(calls, 1);
+  });
+
+  it("refreshes after the TTL and serves the cached key set while Hydra is down", async () => {
+    await sleepMs(200);
+    mode = "fail";
+    const res = await fetch(`${cachedBase}/.well-known/openid-configuration/jwks`);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), KEYS);
+    assert.ok(calls >= 2, "the expired copy triggered a refresh");
+    mode = "ok";
+  });
+
+  it("proxies Hydra's answer when nothing is cached yet, and never caches errors", async () => {
+    mode = "fail";
+    const fresh = createGateway({ upstreamUrl: `http://127.0.0.1:${hydra.address().port}`, adminUrl: "http://127.0.0.1:9", dynamicCors: false, log: () => {} });
+    const base = `http://127.0.0.1:${await listen(fresh)}`;
+    try {
+      const res = await fetch(`${base}/.well-known/openid-configuration/jwks`);
+      assert.equal(res.status, 503);
+      assert.equal(await res.text(), "down");
+      mode = "ok";
+      assert.equal(await (await fetch(`${base}/.well-known/openid-configuration/jwks`)).text(), KEYS);
+    } finally {
+      fresh.close();
+      mode = "ok";
+    }
+  });
+
+  it("is off with 0: every request reaches Hydra", async () => {
+    calls = 0;
+    for (let i = 0; i < 3; i++) assert.equal(await (await fetch(`${uncachedBase}/.well-known/openid-configuration/jwks`)).text(), KEYS);
+    assert.equal(calls, 3);
+  });
+});
+
+describe("GATEWAY_WORKERS", () => {
+  it("parses a count, 'auto', and falls back to one process", async () => {
+    const { workerCount } = await import("../server.mjs");
+    assert.equal(workerCount(undefined, 8), 1);
+    assert.equal(workerCount("", 8), 1);
+    assert.equal(workerCount("4", 8), 4);
+    assert.equal(workerCount("auto", 8), 8);
+    assert.equal(workerCount("AUTO", 1), 1);
+    assert.equal(workerCount("0", 8), 1);
+    assert.equal(workerCount("-2", 8), 1);
+    assert.equal(workerCount("many", 8), 1);
+    assert.equal(workerCount("500", 8), 64);
+  });
+});

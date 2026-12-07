@@ -28,6 +28,14 @@ Cek: `curl localhost:4444/.well-known/openid-configuration` dan `curl localhost:
 | `health` | GET `:4000/health/ready` | API → Postgres + Hydra admin | – |
 | `token` | POST `/connect/token` (client_credentials) + `/connect/introspect` | gateway → Hydra (verifikasi hash secret) → token hook API → Postgres (UPSERT statistik) | client WEB/M2M dengan grant `client_credentials` |
 | `authorize` | GET `/connect/authorize` (PKCE) → halaman `/login` | gateway → Hydra (tulis login flow ke DB) → login app → Hydra admin + API `login-context` → Postgres | client terdaftar (SPA/WEB) + redirect URI-nya |
+| `auth_code` | Login penuh: `/connect/authorize` (PKCE) → login & consent diterima lewat Hydra admin API → `POST /connect/token` (`authorization_code`) | gateway → Hydra (flow, token, ID token) → token hook API → Postgres | `SESSION_FILE` (aplikasi uji didaftarkan & dihapus otomatis) atau `CODE_CLIENT_ID`/`CODE_CLIENT_SECRET`; Hydra admin terjangkau |
+| `refresh` | `POST /connect/token` (`refresh_token`) berulang; tiap VU login sekali lalu memakai refresh token terbarunya | gateway → Hydra (rotasi refresh token, tulis DB) → token hook API → Postgres | sama dengan `auth_code` |
+
+Di `auth_code`/`refresh`, langkah yang di produksi dikerjakan login app (menerima login dan consent
+di Hydra admin API) dilakukan langsung oleh k6 dan diukur terpisah (`hop_admin_accept_login_consent`).
+Hydra merotasi refresh token dan mencabut seluruh rantai bila token lama dipakai ulang, jadi setiap
+VU memakai rantainya sendiri; rantai yang putus (mis. timeout) dihitung di `refresh_chain_lost` lalu
+VU login ulang (`refresh_bootstrap_logins`). Admin API Hydra hanya boleh terjangkau di lingkungan uji.
 
 Skenario tanpa kredensial dilewati otomatis. Redirect ke Azure/IdP luar **tidak pernah diikuti**.
 `POST /login/local` dan `/login/identify` sengaja tidak dites: dibatasi rate limit per IP (20/15 menit,
@@ -69,6 +77,10 @@ k6 run --out csv=scripts/loadtest/results/raw.csv -e PROFILE=stress scripts/load
 | `ABORT_ON_FAIL` | `1` | Hentikan tes bila error > `MAX_ERROR_RATE` (default 5%) |
 | `P95_MS` | `1000` | Threshold p95 per skenario |
 | `INTROSPECT` | `1` | Ikut panggil `/connect/introspect` di skenario token |
+| `RPS_AUTH_CODE` / `RPS_REFRESH` | 20 / 60 | RPS iterasi pada 100% untuk `auth_code` / `refresh` |
+| `SESSION_FILE` | – | Output `admin-session.mts`; dipakai `auth_code`/`refresh` untuk mendaftarkan aplikasi uji sementara |
+| `CODE_CLIENT_ID` / `CODE_CLIENT_SECRET` / `CODE_REDIRECT_URI` / `CODE_SCOPE` | – / – / `https://loadtest.thermis.test/callback` / `openid profile email offline_access` | Pakai client yang sudah ada alih-alih mendaftarkan aplikasi uji |
+| `HYDRA_ADMIN` | `http://127.0.0.1:4445` | Hydra admin API (menerima login/consent di `auth_code`/`refresh`) |
 | `GATEWAY` / `API` / `AUTH` | `localhost:4444/4000/3001` | Base URL (bisa diarahkan ke staging) |
 | `DEBUG` | – | `1` = cetak response yang gagal |
 
@@ -91,6 +103,13 @@ Di akhir tes muncul tabel **per step**:
 - Cocokkan jam knee dengan CSV monitor: service yang CPU-nya mendekati **100 / jumlah core × 1 core**
   (Node.js single thread ≈ 16,7% di CPU 6 core) adalah bottleneck-nya. Postgres/Hydra bisa memakai
   banyak core. `tcp_time_wait` yang terus naik ke puluhan ribu = kehabisan port ephemeral Windows.
+
+Kredensial diberikan lewat variabel environment (`$env:CC_CLIENT_SECRET = ...`), bukan file `.env`:
+k6 tidak membaca `.env`, dan nilai environment tidak tampil di daftar proses maupun di output k6.
+Pakai client khusus load test (dihapus setelahnya), jangan secret produksi.
+
+Gateway: `GATEWAY_WORKERS=4 yarn dev:gateway` menjalankan 4 proses worker (satu proses Node mentok di
+1 core). `monitor.ps1` menjumlahkan CPU worker ke kolom `gateway`.
 
 Catatan:
 - k6 dan service jalan di PC yang sama, jadi k6 ikut memakan CPU (lihat kolom `k6` di monitor).

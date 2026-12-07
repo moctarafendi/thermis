@@ -10,6 +10,18 @@
 //   token      POST /connect/token (client_credentials)           gateway -> Hydra (hash secret) -> token hook API -> Postgres (UPSERT stat)
 //              POST /connect/introspect (INTROSPECT=1)            gateway -> Hydra admin x2
 //   authorize  GET  /connect/authorize (PKCE) -> /login page      gateway -> Hydra (buat login flow di DB) -> login app -> Hydra admin + API login-context -> Postgres
+//   auth_code  login penuh: authorize (PKCE) -> terima login & consent lewat Hydra admin API (yang
+//              di produksi dikerjakan login app) -> POST /connect/token (authorization_code)
+//              -> access + refresh + ID token. Token hook API ikut berjalan.
+//   refresh    POST /connect/token (refresh_token). Tiap VU login sekali (bootstrap), lalu memakai
+//              refresh token TERBARU miliknya terus-menerus (Hydra merotasi refresh token; token lama
+//              yang dipakai ulang mencabut seluruh rantai). Rantai putus -> VU login ulang.
+//
+// auth_code/refresh butuh client dengan grant authorization_code + refresh_token + scope
+// offline_access: CODE_CLIENT_ID/CODE_CLIENT_SECRET/CODE_REDIRECT_URI, ATAU SESSION_FILE (session
+// admin dari admin-session.mts) agar setup mendaftarkan aplikasi uji sementara lewat API Thermis
+// (dihapus lagi di teardown). HYDRA_ADMIN (default http://127.0.0.1:4445) harus terjangkau: hanya
+// untuk lingkungan uji, admin API Hydra tidak pernah dibuka ke publik.
 //
 // Profil (PROFILE): smoke | load | stress (default) | spike | soak
 // Lihat scripts/loadtest/README.md untuk cara menjalankan.
@@ -42,18 +54,29 @@ const SPA_CLIENT_ID = env("SPA_CLIENT_ID", "");
 const SPA_REDIRECT_URI = env("SPA_REDIRECT_URI", "http://localhost:5174/callback");
 const SPA_SCOPE = env("SPA_SCOPE", "openid profile email");
 
+const HYDRA_ADMIN = env("HYDRA_ADMIN", "http://127.0.0.1:4445").replace(/\/$/, "");
+const CODE_SCOPE = env("CODE_SCOPE", "openid profile email offline_access");
+const CODE_REDIRECT_URI = env("CODE_REDIRECT_URI", "https://loadtest.thermis.test/callback");
+const SESSION_FILE = env("SESSION_FILE", "");
+const SESSION = SESSION_FILE ? JSON.parse(open(SESSION_FILE)) : null;
+const CODE_CLIENT = env("CODE_CLIENT_ID", "") ? { clientId: env("CODE_CLIENT_ID", ""), clientSecret: env("CODE_CLIENT_SECRET", ""), appId: null } : null;
+
 // Target RPS puncak (100%) per skenario; override dengan RPS_<NAMA>, mis. RPS_TOKEN=200.
 const PEAK = {
   discovery: num("RPS_DISCOVERY", 200),
   health: num("RPS_HEALTH", 50),
   token: num("RPS_TOKEN", 80),
   authorize: num("RPS_AUTHORIZE", 40),
+  auth_code: num("RPS_AUTH_CODE", 20),
+  refresh: num("RPS_REFRESH", 60),
 };
 
 // Skenario yang butuh client terdaftar dilewati otomatis bila kredensialnya tidak diisi.
 const REQUIREMENTS = {
   token: CC_CLIENT_ID && CC_CLIENT_SECRET ? null : "CC_CLIENT_ID / CC_CLIENT_SECRET kosong",
   authorize: SPA_CLIENT_ID ? null : "SPA_CLIENT_ID kosong",
+  auth_code: CODE_CLIENT || SESSION ? null : "CODE_CLIENT_ID/CODE_CLIENT_SECRET atau SESSION_FILE kosong",
+  refresh: CODE_CLIENT || SESSION ? null : "CODE_CLIENT_ID/CODE_CLIENT_SECRET atau SESSION_FILE kosong",
 };
 
 const requested = env("SCENARIO", "all") === "all" ? Object.keys(PEAK) : env("SCENARIO", "all").split(",").map((s) => s.trim());
@@ -152,7 +175,13 @@ const hop = {
   introspect: new Trend("hop_introspect", true),
   authorize: new Trend("hop_authorize_gateway_hydra", true),
   login: new Trend("hop_login_page_auth_app", true),
+  codeAuthorize: new Trend("hop_code_authorize_redirects", true),
+  adminAccept: new Trend("hop_admin_accept_login_consent", true),
+  codeExchange: new Trend("hop_token_authorization_code", true),
+  refresh: new Trend("hop_token_refresh", true),
 };
+const refreshBootstrap = new Counter("refresh_bootstrap_logins");
+const refreshChainLost = new Counter("refresh_chain_lost");
 const flowFailed = new Rate("flow_failed");
 const rateLimited = new Counter("rate_limited_429");
 
@@ -188,8 +217,160 @@ export function setup() {
     const r = startAuthorize(new http.CookieJar(), { name: "setup" });
     if (!r.ok) fail(`authorize gagal: ${r.reason}. Cek SPA_CLIENT_ID dan SPA_REDIRECT_URI (harus persis sama dengan di portal).`);
   }
+  let code = null;
+  if (ACTIVE.includes("auth_code") || ACTIVE.includes("refresh")) {
+    code = CODE_CLIENT ?? registerCodeClient();
+    const t = loginFlow(code, `setup-${Date.now()}`, { name: "setup" });
+    if (!t.ok) fail(`login authorization_code gagal: ${t.reason}`);
+  }
   console.log(`[setup] profile=${PROFILE} scale=${SCALE} skenario=${ACTIVE.join(",")} step=${STEPS.map((s) => s.pct + "%").join(" → ")}`);
   console.log(`[setup] puncak RPS (100%): ${ACTIVE.map((n) => `${n}=${PEAK[n] * SCALE}`).join(", ")}`);
+  return { code };
+}
+
+export function teardown(data) {
+  if (data && data.code && data.code.appId && SESSION) {
+    const res = http.del(`${API}/api/applications/${data.code.appId}`, null, { headers: adminHeaders(), tags: { name: "teardown" } });
+    console.log(`[teardown] aplikasi uji ${data.code.clientId} dihapus -> ${res.status}`);
+  }
+}
+
+// ───────────────────────────── authorization_code & refresh_token ─────────────────────────────
+
+const adminHeaders = () => ({ cookie: `${SESSION.cookieName}=${SESSION.token}`, "x-csrf-token": SESSION.csrf, origin: SESSION.origin, "content-type": "application/json" });
+
+/** Registers a temporary WEB application through the Thermis API (so the token hook sees a real app). */
+function registerCodeClient() {
+  const h = { headers: adminHeaders(), tags: { name: "setup" } };
+  const providers = http.get(`${API}/api/identity-providers`, h);
+  if (providers.status !== 200) fail(`GET /api/identity-providers -> ${providers.status}. Session admin tidak valid? Buat ulang admin-session.json.`);
+  const local = providers.json().find((p) => p.type === "LOCAL");
+  if (!local) fail("Provider LOCAL tidak ditemukan.");
+  const body = {
+    general: { name: `LT code ${Date.now().toString(36)}`, type: "WEB", owner: "loadtest", businessDomain: "LoadTest", environment: "DEVELOPMENT" },
+    oauth: {
+      tokenEndpointAuthMethod: "client_secret_basic",
+      grantTypes: ["authorization_code", "refresh_token"],
+      redirectUris: [CODE_REDIRECT_URI],
+      postLogoutRedirectUris: [],
+      scopes: CODE_SCOPE.split(" "),
+      requireConsent: true,
+      requirePkce: true,
+    },
+    identityProviders: { providerIds: [local.id], defaultProviderId: local.id },
+    token: { claims: [] },
+  };
+  const res = http.post(`${API}/api/applications`, JSON.stringify(body), h);
+  if (res.status !== 201) fail(`daftar aplikasi uji gagal (${res.status}): ${res.body}`);
+  console.log(`[setup] aplikasi uji ${res.json("clientId")} didaftarkan`);
+  return { clientId: res.json("clientId"), clientSecret: res.json("clientSecret"), appId: res.json("application.id") };
+}
+
+const basicAuth = (c) => `Basic ${encoding.b64encode(`${encodeURIComponent(c.clientId)}:${encodeURIComponent(c.clientSecret)}`)}`;
+const queryParam = (url, name) => {
+  const m = new RegExp(`[?&]${name}=([^&#]*)`).exec(url || "");
+  return m ? decodeURIComponent(m[1]) : null;
+};
+const locationOf = (res) => res.headers.Location ?? res.headers.location ?? "";
+
+/** Hydra admin "accept" (what the login app does after a successful sign-in / consent). */
+function accept(kind, challenge, body, tags) {
+  const res = http.put(`${HYDRA_ADMIN}/admin/oauth2/auth/requests/${kind}/accept?${kind}_challenge=${encodeURIComponent(challenge)}`, JSON.stringify(body), {
+    headers: { "content-type": "application/json" },
+    tags: { name: `PUT hydra admin ${kind}/accept`, ...tags },
+  });
+  hop.adminAccept.add(res.timings.duration);
+  return res.status === 200 ? res.json("redirect_to") : null;
+}
+
+/**
+ * Full authorization-code login as `subject`. Returns { ok, refreshToken } or { ok: false, reason }.
+ * Every redirect is followed by hand so each hop is measured and nothing leaves the test stack.
+ */
+function loginFlow(client, subject, tags) {
+  const jar = new http.CookieJar();
+  const get = (url, name) => {
+    const res = http.get(url, { redirects: 0, jar, tags: { name, ...tags } });
+    hop.codeAuthorize.add(res.timings.duration);
+    return res;
+  };
+  const verifier = randomString(64);
+  const q = [
+    ["response_type", "code"],
+    ["client_id", client.clientId],
+    ["redirect_uri", CODE_REDIRECT_URI],
+    ["scope", CODE_SCOPE],
+    ["state", randomString(24)],
+    ["nonce", randomString(24)],
+    ["code_challenge", sha256(verifier, "base64rawurl")],
+    ["code_challenge_method", "S256"],
+  ].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+
+  const a = get(`${GATEWAY}/connect/authorize?${q}`, "GET connect/authorize (code)");
+  const loginChallenge = queryParam(locationOf(a), "login_challenge");
+  if (!loginChallenge) return { ok: false, reason: `authorize -> ${a.status} ${locationOf(a) || String(a.body ?? "").slice(0, 200)}` };
+  const afterLogin = accept("login", loginChallenge, { subject, remember: false }, tags);
+  if (!afterLogin) return { ok: false, reason: "accept login gagal" };
+  let next = get(afterLogin, "GET authorize (login_verifier)");
+  let loc = locationOf(next);
+  const consentChallenge = queryParam(loc, "consent_challenge");
+  if (consentChallenge) {
+    const afterConsent = accept("consent", consentChallenge, { grant_scope: CODE_SCOPE.split(" "), remember: false, session: { id_token: { email: `${subject}@loadtest.thermis.test` } } }, tags);
+    if (!afterConsent) return { ok: false, reason: "accept consent gagal" };
+    next = get(afterConsent, "GET authorize (consent_verifier)");
+    loc = locationOf(next);
+  }
+  const code = queryParam(loc, "code");
+  if (!code) return { ok: false, reason: `tidak ada code di redirect: ${next.status} ${loc.slice(0, 200)}` };
+
+  const t = http.post(`${GATEWAY}/connect/token`, { grant_type: "authorization_code", code, redirect_uri: CODE_REDIRECT_URI, code_verifier: verifier }, {
+    headers: { authorization: basicAuth(client) },
+    tags: { name: "POST connect/token (authorization_code)", ...tags },
+  });
+  hop.codeExchange.add(t.timings.duration);
+  if (!check(t, { "authorization_code -> 200": (r) => r.status === 200 })) return { ok: false, reason: `token -> ${t.status} ${String(t.body ?? "").slice(0, 200)}` };
+  const refreshToken = t.json("refresh_token");
+  if (!check(t, { "authorization_code -> refresh_token": () => !!refreshToken && !!t.json("id_token") })) return { ok: false, reason: "token tanpa refresh_token/id_token" };
+  return { ok: true, refreshToken };
+}
+
+export function auth_code(data) {
+  tagStep();
+  const r = loginFlow(data.code, `loadtest-user-${exec.vu.idInTest}`, {});
+  if (!r.ok && __ENV.DEBUG === "1") console.warn(r.reason);
+  flowFailed.add(!r.ok, { flow: "auth_code" });
+}
+
+// Per VU (module scope is per VU in k6): the newest refresh token of this VU's chain.
+let myRefreshToken = null;
+
+export function refresh(data) {
+  tagStep();
+  if (!myRefreshToken) {
+    const r = loginFlow(data.code, `loadtest-refresh-${exec.vu.idInTest}`, { phase: "bootstrap" });
+    refreshBootstrap.add(1);
+    if (!r.ok) {
+      if (__ENV.DEBUG === "1") console.warn(`bootstrap: ${r.reason}`);
+      flowFailed.add(true, { flow: "refresh" });
+      return;
+    }
+    myRefreshToken = r.refreshToken;
+  }
+  const res = http.post(`${GATEWAY}/connect/token`, { grant_type: "refresh_token", refresh_token: myRefreshToken }, {
+    headers: { authorization: basicAuth(data.code) },
+    tags: { name: "POST connect/token (refresh_token)" },
+  });
+  hop.refresh.add(res.timings.duration);
+  const next = res.status === 200 ? res.json("refresh_token") : null;
+  const ok = check(res, { "refresh_token -> 200 + new refresh token": () => !!next });
+  if (ok) myRefreshToken = next;
+  else {
+    // Unknown whether Hydra rotated the token (e.g. timeout): start a new chain next time.
+    if (__ENV.DEBUG === "1") console.warn(`refresh -> ${res.status} ${String(res.body ?? "").slice(0, 200)}`);
+    myRefreshToken = null;
+    refreshChainLost.add(1);
+  }
+  flowFailed.add(!ok, { flow: "refresh" });
 }
 
 // ───────────────────────────── skenario ─────────────────────────────
@@ -318,6 +499,12 @@ export function handleSummary(data) {
     "",
     `  dropped_iterations: ${pick("dropped_iterations", "count") ?? 0} (>0 = k6 kehabisan VU: server sudah tidak sanggup / naikkan MAX_VUS)`,
     `  rate_limited_429  : ${pick("rate_limited_429", "count") ?? 0}`,
+    ...(ACTIVE.includes("refresh")
+      ? [
+          `  refresh bootstrap : ${pick("refresh_bootstrap_logins", "count") ?? 0} login (1 per VU; request-nya ikut di tabel step refresh, lihat hop_token_refresh untuk refresh murni)`,
+          `  refresh chain lost: ${pick("refresh_chain_lost", "count") ?? 0}`,
+        ]
+      : []),
     "",
   );
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");

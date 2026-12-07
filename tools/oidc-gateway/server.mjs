@@ -52,10 +52,20 @@
 // copy is served when Hydra cannot be reached. An ACTIVE introspection caller is remembered for
 // INTROSPECT_CALLER_CACHE_SECONDS (default 30, never past the token's own `exp`), which halves the
 // Hydra admin calls per introspection. Inactive callers are never cached. 0 disables either cache.
+// The JWKS (/.well-known/openid-configuration/jwks and the native /.well-known/jwks.json) is kept
+// for JWKS_CACHE_SECONDS (default 30): it is the most frequent request in load tests and changes only
+// when a signing key is rotated. After a rotation, the new key appears here at most that many seconds
+// later, so keep the value short (Hydra signs with a new key right away). 0 disables it.
+//
+// Processes: GATEWAY_WORKERS (default 1) starts that many worker processes sharing the port
+// ("auto" = one per CPU). One Node process tops out at one CPU core; this gateway reached that limit
+// first in load tests. Caches are per worker. In Kubernetes, prefer more pods over more workers.
 //
 // No dependencies; Node >= 22.
 import { createHash, randomBytes } from "node:crypto";
+import cluster from "node:cluster";
 import http from "node:http";
+import { availableParallelism } from "node:os";
 import { pathToFileURL } from "node:url";
 
 export const ROUTES = Object.freeze({
@@ -141,6 +151,8 @@ export const stripHintlessLogout = (params) => {
 };
 
 const DISCOVERY_PATH = "/.well-known/openid-configuration";
+const HYDRA_JWKS_PATH = "/.well-known/jwks.json";
+const JWKS_PATHS = new Set(["/.well-known/openid-configuration/jwks", HYDRA_JWKS_PATH]);
 const INTROSPECT_PATH = "/connect/introspect";
 const MAX_BODY_BYTES = 16 * 1024;
 const UPSTREAM_TIMEOUT_MS = 10_000;
@@ -381,6 +393,7 @@ export function createGateway(config) {
   const requiredScope = config.introspectRequiredScope?.trim() || "";
   const discoveryCacheMs = config.discoveryCacheMs ?? 60_000;
   const callerCacheMs = config.introspectCallerCacheMs ?? 30_000;
+  const jwksCacheMs = config.jwksCacheMs ?? 30_000;
   const log = config.log ?? ((entry) => console.log(JSON.stringify(entry)));
   const staticOrigins = new Set((config.corsAllowedOrigins ?? []).map(normaliseOrigin).filter(Boolean));
   const dynamicOrigins = config.dynamicCors === false ? async () => new Set() : clientOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000, log });
@@ -567,6 +580,51 @@ export function createGateway(config) {
       ),
     );
     res.end(req.method === "HEAD" ? undefined : payload);
+  };
+
+  // JWKS cache: same pattern as discovery (one upstream fetch at a time, stale copy on failure).
+  // Only a 200 response is cached; without a cached copy, a failing Hydra is proxied as before.
+  let jwksCache = null; // { body, contentType, at }
+  let jwksInflight = null;
+  const jwksDocument = async () => {
+    if (jwksCache && Date.now() - jwksCache.at < jwksCacheMs) return jwksCache;
+    jwksInflight ??= fetchBuffered(new URL(HYDRA_JWKS_PATH, upstream), { headers: { accept: "application/json" } })
+      .then((r) => {
+        if (r.status !== 200) throw new Error(`jwks returned ${r.status}`);
+        jwksCache = { body: r.body, contentType: r.headers.get("content-type") ?? "application/json", at: Date.now() };
+        return jwksCache;
+      })
+      .catch((err) => {
+        if (!jwksCache) throw err;
+        log({ level: "warn", msg: "jwks refresh failed, serving the cached key set", error: err.message });
+        return jwksCache;
+      })
+      .finally(() => {
+        jwksInflight = null;
+      });
+    return jwksInflight;
+  };
+
+  const jwks = async (req, res, url, origin) => {
+    let doc;
+    try {
+      doc = await jwksDocument();
+    } catch (err) {
+      log({ level: "warn", msg: "jwks fetch failed, proxying", error: err.message });
+      return proxy(req, res, HYDRA_JWKS_PATH, url.search, origin);
+    }
+    res.writeHead(
+      200,
+      corsHeaders(
+        {
+          "content-type": doc.contentType,
+          "content-length": doc.body.length,
+          "cache-control": `public, max-age=${Math.floor(jwksCacheMs / 1000)}`,
+        },
+        origin,
+      ),
+    );
+    res.end(req.method === "HEAD" ? undefined : doc.body);
   };
 
   /** Asks Hydra's admin API whether `token` is active. Returns the RFC 7662 response body. */
@@ -769,6 +827,12 @@ export function createGateway(config) {
       });
       return;
     }
+    if (jwksCacheMs > 0 && (req.method === "GET" || req.method === "HEAD") && JWKS_PATHS.has(path)) {
+      jwks(req, res, url, origin).catch(() => {
+        if (!res.headersSent) json(res, 500, { error: "server_error" });
+      });
+      return;
+    }
     // Hydra's admin API lives on another port, but never forward its prefix even by mistake.
     if (path === "/admin" || path.startsWith("/admin/")) {
       return json(res, 404, { error: "not_found" });
@@ -794,6 +858,14 @@ export function createGateway(config) {
   });
 }
 
+/** GATEWAY_WORKERS: a positive number, or "auto" for one worker per CPU. Anything else means 1. */
+export const workerCount = (value, cpus = availableParallelism()) => {
+  if (value === undefined || value === "") return 1;
+  if (String(value).trim().toLowerCase() === "auto") return Math.max(1, cpus);
+  const n = Number.parseInt(String(value), 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 64) : 1;
+};
+
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   const config = {
@@ -807,10 +879,37 @@ if (isMain) {
     userinfoOmitClaims: (process.env.USERINFO_OMIT_CLAIMS ?? "").split(",").map((c) => c.trim()).filter(Boolean),
     discoveryCacheMs: Number(process.env.DISCOVERY_CACHE_SECONDS ?? 60) * 1000,
     introspectCallerCacheMs: Number(process.env.INTROSPECT_CALLER_CACHE_SECONDS ?? 30) * 1000,
+    jwksCacheMs: Number(process.env.JWKS_CACHE_SECONDS ?? 30) * 1000,
   };
   const port = Number(process.env.PORT ?? 4444);
   const host = process.env.HOST ?? "0.0.0.0";
-  createGateway(config).listen(port, host, () => {
-    console.log(JSON.stringify({ level: "info", msg: "oidc-gateway listening", host, port, upstream: config.upstreamUrl }));
-  });
+  const workers = workerCount(process.env.GATEWAY_WORKERS);
+  const listen = () =>
+    createGateway(config).listen(port, host, () => {
+      const worker = cluster.isWorker ? cluster.worker.id : undefined;
+      console.log(JSON.stringify({ level: "info", msg: "oidc-gateway listening", host, port, upstream: config.upstreamUrl, worker }));
+    });
+
+  if (workers > 1 && cluster.isPrimary) {
+    // Round-robin in the primary on every platform (Windows otherwise leaves it to the OS, which
+    // tends to give most connections to one worker).
+    cluster.schedulingPolicy = cluster.SCHED_RR;
+    let stopping = false;
+    for (let i = 0; i < workers; i++) cluster.fork();
+    cluster.on("exit", (worker, code, signal) => {
+      if (stopping) return;
+      console.log(JSON.stringify({ level: "error", msg: "oidc-gateway worker exited, restarting", worker: worker.id, code, signal }));
+      setTimeout(() => cluster.fork(), 1000);
+    });
+    const stop = () => {
+      stopping = true;
+      for (const w of Object.values(cluster.workers ?? {})) w?.kill();
+      process.exit(0);
+    };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+    console.log(JSON.stringify({ level: "info", msg: "oidc-gateway primary started", workers }));
+  } else {
+    listen();
+  }
 }

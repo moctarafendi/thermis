@@ -78,8 +78,19 @@ public static class ThermisTcp {
 function Resolve-Services {
   $map = [ordered]@{}
   $listen = [ThermisTcp]::ListenerPids()
+  # Worker processes (e.g. the gateway with GATEWAY_WORKERS > 1) are children of the process that
+  # owns the port; their CPU belongs to the same service.
+  $children = @{}
+  foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -Property ProcessId, ParentProcessId -OperationTimeoutSec 3 -ErrorAction SilentlyContinue)) {
+    $key = [int]$p.ParentProcessId
+    if (-not $children.ContainsKey($key)) { $children[$key] = @() }
+    $children[$key] += [int]$p.ProcessId
+  }
   foreach ($name in $ports.Keys) {
-    if ($listen.ContainsKey($ports[$name])) { $map[$name] = @([int]$listen[$ports[$name]]) }
+    if ($listen.ContainsKey($ports[$name])) {
+      $owner = [int]$listen[$ports[$name]]
+      $map[$name] = @($owner) + @($children[$owner] | Where-Object { $_ })
+    }
   }
   $pg = @(Get-Process postgres -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
   if ($pg.Count) { $map["postgres"] = $pg }
