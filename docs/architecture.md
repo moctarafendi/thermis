@@ -155,7 +155,7 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
 uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
 **applications**, **identity providers**, **e-mail domains**, the **catalog** (scopes, API
-resources + permissions, token policies), the **audit log**, **reconciliation** and **administrators + local accounts**; the others still live in
+resources + permissions, token policies), the **audit log**, **reconciliation**, **administrators + local accounts** and **security** (keys, tokens, sessions); the others still live in
 `src/modules/<name>` and move one at a time.
 
 ```
@@ -265,7 +265,22 @@ Local accounts are served under `/api/administrators/local-accounts` but use the
 identity-provider permissions. Known quirk kept by the refactor: reset-password and status change
 answer 404 for any failed update, not only a missing account (see `prisma-local-account.repository.ts`).
 
-Domain rules are pure functions with unit tests in `test/domain/` (no database needed). End-to-end
+### Where to look when fixing a bug (security: signing keys, tokens, user sessions)
+
+| Symptom | File |
+|---|---|
+| Wrong permission, validation, `no-store` header or rate limit (30/min per admin on changes) | `api/controllers/security.controller.ts` |
+| Key list / rotation (and its audit) | `application/security/signing-key.service.ts`; private key filtering in `hydra/hydra-admin.ts` (`toPublicJwk`) |
+| Introspection, "revoke all tokens of a client" | `application/security/token.service.ts` |
+| User search, consent sessions of a subject, sign a user out | `application/security/session.service.ts`, `infrastructure/persistence/prisma-federated-identity.repository.ts` |
+
+These use cases talk to Hydra through narrow ports (`SigningKeyStore`, `TokenAuthority`,
+`SessionAuthority`), so they are unit-tested with fakes in `test/application/security.test.ts`
+without rotating real keys. Known quirk kept by the refactor: `redact` treats every key containing
+"token" as secret, so `tokenUse` in the `token.introspected` audit entry is stored as `[REDACTED]`.
+
+Domain rules are pure functions with unit tests in `test/domain/` (no database needed); use cases
+with fakes for their ports go in `test/application/`. End-to-end
 behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs PostgreSQL + Hydra
 + the OIDC gateway + `yarn dev:api` running, and `ALLOW_INSECURE_DISCOVERY=true` for the
 identity-provider tests, which use the local Hydra as the upstream provider).

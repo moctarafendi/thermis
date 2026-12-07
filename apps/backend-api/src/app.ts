@@ -12,12 +12,12 @@ import { apiResourcesController, scopesController, tokenPoliciesController } fro
 import { auditLogsController } from "./api/controllers/audit-logs.controller.js";
 import { reconciliationController } from "./api/controllers/reconciliation.controller.js";
 import { administratorsController } from "./api/controllers/administrators.controller.js";
-import { createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createEmailDomainService, createIdentityProviderServices, createReconciliationService } from "./composition-root.js";
+import { securityController } from "./api/controllers/security.controller.js";
+import { createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createEmailDomainService, createIdentityProviderServices, createReconciliationService, createSecurityServices } from "./composition-root.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { emailDomainsController } from "./api/controllers/email-domains.controller.js";
 import { identityProvidersController } from "./api/controllers/identity-providers.controller.js";
-import { securityRouter } from "./modules/security/security.routes.js";
 
 /** Compact access-log entries: no headers, no bodies, no query strings (may carry codes). */
 const httpSerializers = {
@@ -69,7 +69,7 @@ export function createApiApp(ctx: AppContext): Express {
   api.use("/scopes", scopesController(catalog.scopes));
   api.use("/api-resources", apiResourcesController(catalog.apiResources));
   api.use("/token-policies", tokenPoliciesController(catalog.tokenPolicies));
-  api.use("/security", securityRouter(ctx));
+  api.use("/security", securityController(createSecurityServices(ctx)));
   api.use("/audit-logs", auditLogsController(createAuditLogQueryService(ctx)));
   const admins = createAdministratorServices(ctx);
   api.use("/administrators", administratorsController(admins.administrators, admins.localAccounts));

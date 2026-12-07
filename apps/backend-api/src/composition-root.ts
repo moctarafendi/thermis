@@ -7,6 +7,9 @@ import { ApplicationQueryService } from "./application/applications/application-
 import { AuditLogQueryService } from "./application/audit/audit-log-query.service.js";
 import { AdministratorService } from "./application/administrators/administrator.service.js";
 import { LocalAccountService } from "./application/administrators/local-account.service.js";
+import { SessionService } from "./application/security/session.service.js";
+import { SigningKeyService } from "./application/security/signing-key.service.js";
+import { TokenService } from "./application/security/token.service.js";
 import { ReconciliationService } from "./application/reconciliation/reconciliation.service.js";
 import { ApiResourceService } from "./application/catalog/api-resource.service.js";
 import { ScopeService } from "./application/catalog/scope.service.js";
@@ -28,6 +31,7 @@ import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-au
 import { PrismaAuditTrail } from "./infrastructure/persistence/prisma-audit-trail.js";
 import { PrismaEmailDomainRepository } from "./infrastructure/persistence/prisma-email-domain.repository.js";
 import { PrismaLocalAccountRepository } from "./infrastructure/persistence/prisma-local-account.repository.js";
+import { PrismaClientOwnerLookup, PrismaFederatedIdentityRepository } from "./infrastructure/persistence/prisma-federated-identity.repository.js";
 import { PrismaIdentityProviderRepository } from "./infrastructure/persistence/prisma-identity-provider.repository.js";
 import { PrismaReconciliationRepository } from "./infrastructure/persistence/prisma-reconciliation.repository.js";
 import { PrismaScopeRepository } from "./infrastructure/persistence/prisma-scope.repository.js";
@@ -112,5 +116,15 @@ export function createAdministratorServices(ctx: AppContext): AdministratorServi
   return {
     administrators: new AdministratorService(new PrismaAdministratorRepository(ctx.db)),
     localAccounts: new LocalAccountService(new PrismaLocalAccountRepository(ctx.db), { hash: hashPassword }),
+  };
+}
+
+/** Hydra-backed key, token and session operations; Hydra itself is passed as each narrow port. */
+export function createSecurityServices(ctx: AppContext) {
+  const auditTrail = new PrismaAuditTrail(ctx.db);
+  return {
+    keys: new SigningKeyService(ctx.hydra, auditTrail),
+    tokens: new TokenService(ctx.hydra, new PrismaClientOwnerLookup(ctx.db), auditTrail),
+    sessions: new SessionService(ctx.hydra, new PrismaFederatedIdentityRepository(ctx.db), auditTrail),
   };
 }

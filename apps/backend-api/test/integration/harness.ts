@@ -29,7 +29,8 @@ export async function createHarness() {
   const app: Express = createApiApp(ctx);
   const internal: Express = createInternalApp(ctx);
 
-  async function sessionFor(roleKey: string, email: string) {
+  /** `target`: another app built from this harness (e.g. with a stubbed dependency); default the real one. */
+  async function sessionFor(roleKey: string, email: string, target: Express = app) {
     const role = await ctx.db.role.findUniqueOrThrow({ where: { key: roleKey } });
     const admin = await ctx.db.administrator.upsert({
       where: { email },
@@ -40,7 +41,7 @@ export async function createHarness() {
     await ctx.db.adminSession.create({ data: { tokenHash: sha256(token), administratorId: admin.id, expiresAt: new Date(Date.now() + 3600_000) } });
     const cookie = `${env.SESSION_COOKIE_NAME}=${token}`;
     const csrf = csrfTokenFor(token);
-    const agent = supertest(app);
+    const agent = supertest(target);
     return {
       admin,
       get: (url: string) => agent.get(url).set("cookie", cookie),

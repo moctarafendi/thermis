@@ -15,7 +15,7 @@ import {
 } from "@ory/hydra-client-fetch";
 import { AppError } from "../lib/errors.js";
 
-export type { OAuth2Client, OAuth2ClientTokenLifespans, JsonPatch };
+export type { OAuth2Client, OAuth2ClientTokenLifespans, JsonPatch, IntrospectedOAuth2Token, OAuth2ConsentSession };
 
 /** Public parameters of a JSON Web Key. Private material never leaves this adapter. */
 export type PublicJwk = Pick<JsonWebKey, "kid" | "kty" | "alg" | "use" | "crv" | "n" | "e" | "x" | "y">;
