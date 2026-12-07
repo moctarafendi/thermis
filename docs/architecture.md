@@ -155,7 +155,7 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
 uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
 **applications**, **identity providers**, **e-mail domains**, the **catalog** (scopes, API
-resources + permissions, token policies), the **audit log** and **reconciliation**; the others still live in
+resources + permissions, token policies), the **audit log**, **reconciliation** and **administrators + local accounts**; the others still live in
 `src/modules/<name>` and move one at a time.
 
 ```
@@ -249,6 +249,21 @@ does not depend on Prisma. Modules not yet migrated import the writers from
 A restore does not write to Hydra itself: it re-applies the newest valid history version through
 `ApplicationCommandService.update` (injected as the `ApplicationUpdater` port), so the same saga,
 history and audit apply as for an edit in the portal.
+
+### Where to look when fixing a bug (administrators, local accounts)
+
+| Symptom | File |
+|---|---|
+| Wrong status code, permission or validation on `/api/administrators/*` | `api/controllers/administrators.controller.ts` (schemas: `packages/shared/src/catalog.ts`) |
+| Self-protection (cannot suspend/demote/delete yourself), lock flag | `domain/administrators/administrator.ts` |
+| Invite / role change / suspend (sessions revoked) / delete, audit entries | `application/administrators/administrator.service.ts` |
+| Local account create / reset password / enable-disable, list without the hash | `application/administrators/local-account.service.ts` |
+| Wrong query, roles not saved, sessions not revoked | `infrastructure/persistence/prisma-administrator.repository.ts`, `prisma-local-account.repository.ts` |
+| Password hashing (scrypt parameters) | `security/password.ts` (injected as the `PasswordHasher` port) |
+
+Local accounts are served under `/api/administrators/local-accounts` but use the
+identity-provider permissions. Known quirk kept by the refactor: reset-password and status change
+answer 404 for any failed update, not only a missing account (see `prisma-local-account.repository.ts`).
 
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed). End-to-end
 behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs PostgreSQL + Hydra

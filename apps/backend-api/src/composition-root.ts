@@ -5,6 +5,8 @@ import { ApplicationCommandService } from "./application/applications/applicatio
 import { ApplicationProvisioner } from "./application/applications/application-provisioner.js";
 import { ApplicationQueryService } from "./application/applications/application-query.service.js";
 import { AuditLogQueryService } from "./application/audit/audit-log-query.service.js";
+import { AdministratorService } from "./application/administrators/administrator.service.js";
+import { LocalAccountService } from "./application/administrators/local-account.service.js";
 import { ReconciliationService } from "./application/reconciliation/reconciliation.service.js";
 import { ApiResourceService } from "./application/catalog/api-resource.service.js";
 import { ScopeService } from "./application/catalog/scope.service.js";
@@ -16,13 +18,16 @@ import type { IdentityProviderOptions } from "./application/identity-providers/p
 import { ProviderHealthService } from "./application/identity-providers/provider-health.service.js";
 import { ProviderMetadataResolver } from "./application/identity-providers/provider-metadata.resolver.js";
 import type { AppContext } from "./context.js";
+import { hashPassword } from "./security/password.js";
 import { GatewayOidcEndpointsProvider } from "./infrastructure/oidc/oidc-endpoints.provider.js";
 import { ServerKitOidcProviderProbe } from "./infrastructure/oidc/server-kit-oidc-provider-probe.js";
+import { PrismaAdministratorRepository } from "./infrastructure/persistence/prisma-administrator.repository.js";
 import { PrismaApiResourceRepository } from "./infrastructure/persistence/prisma-api-resource.repository.js";
 import { PrismaApplicationRepository } from "./infrastructure/persistence/prisma-application.repository.js";
 import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-audit-log.repository.js";
 import { PrismaAuditTrail } from "./infrastructure/persistence/prisma-audit-trail.js";
 import { PrismaEmailDomainRepository } from "./infrastructure/persistence/prisma-email-domain.repository.js";
+import { PrismaLocalAccountRepository } from "./infrastructure/persistence/prisma-local-account.repository.js";
 import { PrismaIdentityProviderRepository } from "./infrastructure/persistence/prisma-identity-provider.repository.js";
 import { PrismaReconciliationRepository } from "./infrastructure/persistence/prisma-reconciliation.repository.js";
 import { PrismaScopeRepository } from "./infrastructure/persistence/prisma-scope.repository.js";
@@ -96,4 +101,16 @@ export function createAuditLogQueryService(ctx: AppContext): AuditLogQueryServic
 /** Used by the API (endpoints + scheduled run) and by `yarn reconcile`. Restores go through the normal application update. */
 export function createReconciliationService(ctx: AppContext): ReconciliationService {
   return new ReconciliationService(new PrismaReconciliationRepository(ctx.db), ctx.hydra, createApplicationServices(ctx).commands);
+}
+
+export interface AdministratorServices {
+  administrators: AdministratorService;
+  localAccounts: LocalAccountService;
+}
+
+export function createAdministratorServices(ctx: AppContext): AdministratorServices {
+  return {
+    administrators: new AdministratorService(new PrismaAdministratorRepository(ctx.db)),
+    localAccounts: new LocalAccountService(new PrismaLocalAccountRepository(ctx.db), { hash: hashPassword }),
+  };
 }

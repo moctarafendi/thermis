@@ -7,12 +7,12 @@ import type { AppContext } from "./context.js";
 import { csrfProtection, errorHandler, requestId, requireAdmin, sessionLoader } from "./http/middleware.js";
 import { internalRouter } from "./internal/internal.routes.js";
 import { AppError } from "./lib/errors.js";
-import { adminRouter } from "./modules/admins/admin.routes.js";
 import { applicationsController } from "./api/controllers/applications.controller.js";
 import { apiResourcesController, scopesController, tokenPoliciesController } from "./api/controllers/catalog.controller.js";
 import { auditLogsController } from "./api/controllers/audit-logs.controller.js";
 import { reconciliationController } from "./api/controllers/reconciliation.controller.js";
-import { createApplicationServices, createAuditLogQueryService, createCatalogServices, createEmailDomainService, createIdentityProviderServices, createReconciliationService } from "./composition-root.js";
+import { administratorsController } from "./api/controllers/administrators.controller.js";
+import { createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createEmailDomainService, createIdentityProviderServices, createReconciliationService } from "./composition-root.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { emailDomainsController } from "./api/controllers/email-domains.controller.js";
@@ -71,7 +71,8 @@ export function createApiApp(ctx: AppContext): Express {
   api.use("/token-policies", tokenPoliciesController(catalog.tokenPolicies));
   api.use("/security", securityRouter(ctx));
   api.use("/audit-logs", auditLogsController(createAuditLogQueryService(ctx)));
-  api.use("/administrators", adminRouter(ctx));
+  const admins = createAdministratorServices(ctx);
+  api.use("/administrators", administratorsController(admins.administrators, admins.localAccounts));
   api.use("/reconciliation", reconciliationController(createReconciliationService(ctx)));
   api.use(() => {
     throw AppError.notFound("Endpoint");
