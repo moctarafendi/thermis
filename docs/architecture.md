@@ -154,7 +154,8 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 
 The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
 uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
-**applications**, **identity providers** and **e-mail domains**; the others still live in
+**applications**, **identity providers**, **e-mail domains** and the **catalog** (scopes, API
+resources + permissions, token policies); the others still live in
 `src/modules/<name>` and move one at a time.
 
 ```
@@ -203,6 +204,22 @@ with the same normalisation the columns are written with (empty string = null, t
 claim mappings sorted), so a field that shows up as changed when it was not is fixed there. The
 history row itself still stores `configSnapshot` (the input without the secret, plus metadata).
 
+### Where to look when fixing a bug (catalog: scopes, API resources, token policies)
+
+| Symptom | File |
+|---|---|
+| Wrong status code, permission or request validation | `api/controllers/catalog.controller.ts` (schemas: `packages/shared/src/catalog.ts`) |
+| A rule is wrong (rename/delete blocked, built-in scope, audience change, default policy) | `domain/catalog/catalog.rules.ts` |
+| Wrong order of steps, missing history or audit entry, wrong "already exists" message | `application/catalog/scope.service.ts`, `api-resource.service.ts`, `token-policy.service.ts` |
+| Wrong field in a list response | `application/catalog/catalog.mapper.ts` |
+| Wrong query, sort order or count, data not saved | `infrastructure/persistence/prisma-scope.repository.ts`, `prisma-api-resource.repository.ts`, `prisma-token-policy.repository.ts` |
+
+Each aggregate has its own repository and service, so a fix in one cannot affect the others.
+Create/update return the stored row rather than a DTO (as the API always has); the audit entry of
+`permission.deleted` has no `targetName`. Both are pinned by `test/integration/catalog.test.ts`.
+Editing a token policy changes Hydra only when each affected application is next saved; the update
+response lists those applications.
+
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed). End-to-end
 behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs PostgreSQL + Hydra
 + the OIDC gateway + `yarn dev:api` running, and `ALLOW_INSECURE_DISCOVERY=true` for the
@@ -212,7 +229,8 @@ identity-provider tests, which use the local Hydra as the upstream provider).
 
 1. Put its rules in `domain/<module>/` as pure functions and unit-test them.
 2. Declare what the use cases need in `application/<module>/ports.ts`; write the use cases against those interfaces.
-3. Implement the ports in `infrastructure/` (move the Prisma queries there unchanged).
+3. Implement the ports in `infrastructure/` (move the Prisma queries there unchanged). `infrastructure/persistence/prisma-transaction.ts`
+   gives the transaction runner (unique violation → `UniqueConstraintError`) and a base unit of work with history + audit.
 4. Wire it in `composition-root.ts`; move the router to `api/controllers/` and give it the services, not `AppContext`.
 5. Run `yarn typecheck` and `RUN_INTEGRATION=1 yarn test`: behaviour must not change.
 

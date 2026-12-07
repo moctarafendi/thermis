@@ -4,6 +4,9 @@
 import { ApplicationCommandService } from "./application/applications/application-command.service.js";
 import { ApplicationProvisioner } from "./application/applications/application-provisioner.js";
 import { ApplicationQueryService } from "./application/applications/application-query.service.js";
+import { ApiResourceService } from "./application/catalog/api-resource.service.js";
+import { ScopeService } from "./application/catalog/scope.service.js";
+import { TokenPolicyService } from "./application/catalog/token-policy.service.js";
 import { EmailDomainService } from "./application/email-domains/email-domain.service.js";
 import { IdentityProviderCommandService } from "./application/identity-providers/identity-provider-command.service.js";
 import { IdentityProviderQueryService } from "./application/identity-providers/identity-provider-query.service.js";
@@ -13,10 +16,13 @@ import { ProviderMetadataResolver } from "./application/identity-providers/provi
 import type { AppContext } from "./context.js";
 import { GatewayOidcEndpointsProvider } from "./infrastructure/oidc/oidc-endpoints.provider.js";
 import { ServerKitOidcProviderProbe } from "./infrastructure/oidc/server-kit-oidc-provider-probe.js";
+import { PrismaApiResourceRepository } from "./infrastructure/persistence/prisma-api-resource.repository.js";
 import { PrismaApplicationRepository } from "./infrastructure/persistence/prisma-application.repository.js";
 import { PrismaAuditTrail } from "./infrastructure/persistence/prisma-audit-trail.js";
 import { PrismaEmailDomainRepository } from "./infrastructure/persistence/prisma-email-domain.repository.js";
 import { PrismaIdentityProviderRepository } from "./infrastructure/persistence/prisma-identity-provider.repository.js";
+import { PrismaScopeRepository } from "./infrastructure/persistence/prisma-scope.repository.js";
+import { PrismaTokenPolicyRepository } from "./infrastructure/persistence/prisma-token-policy.repository.js";
 
 export interface ApplicationServices {
   queries: ApplicationQueryService;
@@ -63,4 +69,18 @@ export function createIdentityProviderServices(ctx: AppContext): IdentityProvide
 
 export function createEmailDomainService(ctx: AppContext): EmailDomainService {
   return new EmailDomainService(new PrismaEmailDomainRepository(ctx.db));
+}
+
+export interface CatalogServices {
+  scopes: ScopeService;
+  apiResources: ApiResourceService;
+  tokenPolicies: TokenPolicyService;
+}
+
+export function createCatalogServices(ctx: AppContext): CatalogServices {
+  return {
+    scopes: new ScopeService(new PrismaScopeRepository(ctx.db)),
+    apiResources: new ApiResourceService(new PrismaApiResourceRepository(ctx.db)),
+    tokenPolicies: new TokenPolicyService(new PrismaTokenPolicyRepository(ctx.db)),
+  };
 }
