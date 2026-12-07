@@ -119,13 +119,12 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
 
     const history = await admin.get(`/api/identity-providers/${id}/history`);
     expect(history.body.map((x: { version: number }) => x.version)).toEqual([2, 1]);
-    // KNOWN BUG (kept as-is by the refactor): the "before" snapshot has a different shape than the
-    // "after" snapshot, so every update also reports metadata, slug, issuer, ... as changed.
-    expect(history.body[0].changeSummary).toMatch(/^Updated name, status, metadata, slug,/);
+    // Only fields that really changed are listed (unchanged slug, metadata, ... are not).
+    expect(history.body[0].changeSummary).toBe("Updated name, status");
 
     const audit = await h.ctx.db.auditLog.findFirstOrThrow({ where: { targetId: id, action: "identity_provider.updated" }, orderBy: { createdAt: "desc" } });
     const paths = (audit.details as { changes: { path: string }[] }).changes.map((c) => c.path);
-    expect(paths).toEqual(expect.arrayContaining(["name", "status"]));
+    expect(paths).toEqual(["name", "status"]);
     expect(paths).not.toContain("clientSecret");
   });
 
@@ -135,8 +134,7 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
     const upd = await admin.put(`/api/identity-providers/${id}`, { version: cur.body.version, provider: generic(cur.body.name, { clientSecret: "it-new-secret", slug: cur.body.slug, status: "ACTIVE" }) });
     expect(upd.status, JSON.stringify(upd.body)).toBe(200);
     const history = await admin.get(`/api/identity-providers/${id}/history`);
-    expect(history.body[0].changeSummary).toMatch(/, clientSecret$/); // see KNOWN BUG above
-    expect(history.body[0].changeSummary).not.toMatch(/\bname\b/);
+    expect(history.body[0].changeSummary).toBe("Updated clientSecret");
     expect(JSON.stringify(history.body)).not.toContain("it-new-secret");
   });
 

@@ -10,12 +10,13 @@ import {
   assertCanUpdate,
   authMethodOf,
   configSnapshot,
-  detailSnapshot,
   fallbackSlug,
   isSlugChange,
   slugCandidates,
   slugInUseError,
   slugify,
+  settingsFromInput,
+  settingsOf,
   summarizeProviderChanges,
 } from "../../domain/identity-providers/identity-provider.rules.js";
 import { AppError } from "../../lib/errors.js";
@@ -78,13 +79,13 @@ export class IdentityProviderCommandService {
       throw err;
     }
 
-    const before = this.queries.toDetail(existing);
+    const before = settingsOf(existing);
     await this.repository.inTransaction(async (uow) => {
       const updated = await uow.updateProviderIfVersion(id, expectedVersion, { ...toProviderColumns(input), ...(input.slug ? { slug: input.slug } : {}) });
       if (!updated) throw AppError.versionConflict();
       await this.writeConfiguration(uow, id, input, metadata, false);
       const after = configSnapshot(input, metadata);
-      const changes: { path: string; from: unknown; to: unknown }[] = diff(detailSnapshot(before), after);
+      const changes: { path: string; from: unknown; to: unknown }[] = diff(before, settingsFromInput(input, metadata, existing.slug));
       if ("clientSecret" in input && input.clientSecret) changes.push({ ...SECRET_REPLACED_CHANGE });
       await uow.recordHistory(actor, id, after, summarizeProviderChanges(changes));
       await uow.audit(actor, { action: "identity_provider.updated", targetType: "identity_provider", targetId: id, targetName: input.name, details: { changes } });

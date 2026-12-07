@@ -1,5 +1,5 @@
 // Business rules for identity providers. Pure functions: no database, network or logging.
-import type { DiscoveredMetadata, HealthStatus, IdentityProviderData, IdentityProviderDetail, ProviderCheck } from "@thermis/shared";
+import type { DiscoveredMetadata, HealthStatus, IdentityProviderData, ProviderCheck } from "@thermis/shared";
 import { AppError } from "../../lib/errors.js";
 import type { IdentityProvider, OidcConfig } from "./identity-provider.js";
 
@@ -141,29 +141,118 @@ export function configSnapshot(input: IdentityProviderData, md: DiscoveredMetada
 }
 
 /**
- * Comparable view of the stored provider, diffed against `configSnapshot` of the new input.
- *
- * KNOWN BUG (kept unchanged by the refactor): the two snapshots have different shapes, so every
- * update also reports keys that only exist on one side (metadata, slug, issuer, ...) as changed.
- * Covered by test/integration/identity-providers.test.ts; fix separately.
+ * Settings of a provider in one comparable shape, used to diff an update. Built both from the
+ * stored provider (`settingsOf`) and from the new input (`settingsFromInput`) with the same
+ * normalisation the columns are written with (empty string = null, tenant ids lowercase, claim
+ * mappings ordered by target claim), so only real changes show up. The client secret is never
+ * part of it; a replaced secret is reported separately (`SECRET_REPLACED_CHANGE`).
  */
-export function detailSnapshot(d: IdentityProviderDetail) {
+export interface ProviderSettings {
+  name: string;
+  slug: string;
+  description: string | null;
+  tenant: string | null;
+  status: string;
+  loginButtonLabel: string | null;
+  displayOrder: number;
+  trustEmail: boolean;
+  userLookupEnabled: boolean;
+  passwordResetUrl: string | null;
+  changePasswordUrl: string | null;
+  claimMappings: { sourceClaim: string; targetClaim: string }[];
+  client: { clientId: string; scopes: string[]; tokenEndpointAuthMethod: string; usePkce: boolean } | null;
+  metadata: {
+    issuer: string;
+    discoveryUrl: string | null;
+    authorizationEndpoint: string;
+    tokenEndpoint: string;
+    userinfoEndpoint: string | null;
+    jwksUri: string;
+    endSessionEndpoint: string | null;
+  } | null;
+  entraId: { tenantId: string; tenancy: string; allowedTenantIds: string[]; cloudInstance: string } | null;
+  azureB2c: { tenantName: string; tenantId: string; policy: string; customDomain: string | null } | null;
+  externalId: { tenantSubdomain: string; tenantId: string; customDomain: string | null } | null;
+}
+
+const blank = (v: string | null | undefined) => v || null;
+const sortedMappings = (m: readonly { sourceClaim: string; targetClaim: string }[]) =>
+  m.map((x) => ({ sourceClaim: x.sourceClaim, targetClaim: x.targetClaim })).sort((a, b) => a.targetClaim.localeCompare(b.targetClaim));
+
+/** Settings of the stored provider. */
+export function settingsOf(p: IdentityProvider): ProviderSettings {
+  const o = p.oidc;
   return {
-    name: d.name,
-    type: d.type,
-    description: d.description,
-    tenant: d.tenant,
-    status: d.status,
-    loginButtonLabel: d.loginButtonLabel,
-    displayOrder: d.displayOrder,
-    trustEmail: d.trustEmail,
-    userLookupEnabled: d.userLookupEnabled,
-    passwordResetUrl: d.passwordResetUrl,
-    changePasswordUrl: d.changePasswordUrl,
-    claimMappings: d.claimMappings,
-    clientId: d.oidc?.clientId,
-    scopes: d.oidc?.scopes,
-    metadata: d.oidc ? { issuer: d.oidc.issuer, authorizationEndpoint: d.oidc.authorizationEndpoint, tokenEndpoint: d.oidc.tokenEndpoint, jwksUri: d.oidc.jwksUri } : null,
+    name: p.name,
+    slug: p.slug,
+    description: blank(p.description),
+    tenant: blank(p.tenant),
+    status: p.status,
+    loginButtonLabel: blank(p.loginButtonLabel),
+    displayOrder: p.displayOrder,
+    trustEmail: p.trustEmail,
+    userLookupEnabled: p.userLookupEnabled,
+    passwordResetUrl: blank(p.passwordResetUrl),
+    changePasswordUrl: blank(p.changePasswordUrl),
+    claimMappings: sortedMappings(p.claimMappings),
+    client: o ? { clientId: o.clientId, scopes: o.scopes, tokenEndpointAuthMethod: o.tokenEndpointAuthMethod, usePkce: o.usePkce } : null,
+    metadata: o
+      ? {
+          issuer: o.issuer,
+          discoveryUrl: blank(o.discoveryUrl),
+          authorizationEndpoint: o.authorizationEndpoint,
+          tokenEndpoint: o.tokenEndpoint,
+          userinfoEndpoint: blank(o.userinfoEndpoint),
+          jwksUri: o.jwksUri,
+          endSessionEndpoint: blank(o.endSessionEndpoint),
+        }
+      : null,
+    entraId: p.entraId ? { tenantId: p.entraId.tenantId, tenancy: p.entraId.tenancy, allowedTenantIds: p.entraId.allowedTenantIds, cloudInstance: p.entraId.cloudInstance } : null,
+    azureB2c: p.azureB2c ? { tenantName: p.azureB2c.tenantName, tenantId: p.azureB2c.tenantId, policy: p.azureB2c.policy, customDomain: blank(p.azureB2c.customDomain) } : null,
+    externalId: p.externalId ? { tenantSubdomain: p.externalId.tenantSubdomain, tenantId: p.externalId.tenantId, customDomain: blank(p.externalId.customDomain) } : null,
+  };
+}
+
+/**
+ * Settings the update will store. `md` is the resolved metadata (null for LOCAL); `currentSlug`
+ * is kept when the input does not name a slug.
+ */
+export function settingsFromInput(input: IdentityProviderData, md: DiscoveredMetadata | null, currentSlug: string): ProviderSettings {
+  const oidc = input.type === "LOCAL" ? null : input;
+  return {
+    name: input.name,
+    slug: input.slug ?? currentSlug,
+    description: blank(input.description),
+    tenant: blank(input.tenant),
+    status: input.status,
+    loginButtonLabel: blank(input.loginButtonLabel),
+    displayOrder: input.displayOrder,
+    trustEmail: input.trustEmail,
+    userLookupEnabled: input.userLookupEnabled,
+    passwordResetUrl: blank(input.passwordResetUrl),
+    changePasswordUrl: blank(input.changePasswordUrl),
+    claimMappings: sortedMappings(input.claimMappings),
+    client: oidc
+      ? { clientId: oidc.clientId, scopes: oidc.scopes, tokenEndpointAuthMethod: authMethodOf(oidc), usePkce: oidc.type === "GENERIC_OIDC" ? oidc.usePkce : true }
+      : null,
+    metadata:
+      oidc && md
+        ? {
+            issuer: md.issuer,
+            discoveryUrl: blank(md.discoveryUrl),
+            authorizationEndpoint: md.authorizationEndpoint,
+            tokenEndpoint: md.tokenEndpoint,
+            userinfoEndpoint: blank(md.userinfoEndpoint),
+            jwksUri: md.jwksUri,
+            endSessionEndpoint: blank(md.endSessionEndpoint),
+          }
+        : null,
+    entraId:
+      input.type === "ENTRA_ID"
+        ? { tenantId: input.tenantId, tenancy: input.tenancy, allowedTenantIds: input.allowedTenantIds.map((t) => t.toLowerCase()), cloudInstance: input.cloudInstance }
+        : null,
+    azureB2c: input.type === "AZURE_AD_B2C" ? { tenantName: input.tenantName, tenantId: input.tenantId, policy: input.policy, customDomain: blank(input.customDomain) } : null,
+    externalId: input.type === "ENTRA_EXTERNAL_ID" ? { tenantSubdomain: input.tenantSubdomain, tenantId: input.tenantId, customDomain: blank(input.customDomain) } : null,
   };
 }
 

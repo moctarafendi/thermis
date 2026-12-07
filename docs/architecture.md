@@ -197,9 +197,11 @@ interfaces in `application/<module>/ports.ts`. A use case never imports Prisma o
 | "Does this account exist?" lookup in Microsoft Graph (login page) | `infrastructure/microsoft-graph/directory-lookup.ts` |
 | Wrong query or data not saved | `infrastructure/persistence/prisma-identity-provider.repository.ts`, `prisma-email-domain.repository.ts` |
 
-Known issue: every provider update also reports `metadata`, `slug`, `issuer`, ... as changed in the
-history summary and audit details, because `detailSnapshot` and `configSnapshot` have different
-shapes (see `identity-provider.rules.ts`). Kept unchanged by the refactor; fix separately.
+An update's "what changed" (history summary and audit `details.changes`) diffs `settingsOf(stored)`
+against `settingsFromInput(input, metadata)` in `identity-provider.rules.ts`. Both build the same shape
+with the same normalisation the columns are written with (empty string = null, tenant ids lowercase,
+claim mappings sorted), so a field that shows up as changed when it was not is fixed there. The
+history row itself still stores `configSnapshot` (the input without the secret, plus metadata).
 
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed). End-to-end
 behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs PostgreSQL + Hydra

@@ -1,6 +1,8 @@
 // Identity-provider rules are pure functions: no database or network needed.
 import { describe, expect, it } from "vitest";
 import { identityProviderInputSchema, type IdentityProviderData } from "@thermis/shared";
+import type { DiscoveredMetadata } from "@thermis/shared";
+import { diff } from "../../src/security/redact.js";
 import { assertProviderCanOwnDomains } from "../../src/domain/identity-providers/email-domain.rules.js";
 import type { IdentityProvider } from "../../src/domain/identity-providers/identity-provider.js";
 import {
@@ -14,6 +16,8 @@ import {
   localStoreChecks,
   manualScopesCheck,
   overallHealth,
+  settingsFromInput,
+  settingsOf,
   slugCandidates,
   slugify,
   summarizeProviderChanges,
@@ -99,6 +103,69 @@ describe("updating and deleting providers", () => {
   it("summarizes changed top-level fields", () => {
     expect(summarizeProviderChanges([])).toBe("No effective changes");
     expect(summarizeProviderChanges([{ path: "name" }, { path: "metadata.issuer" }, { path: "metadata.jwksUri" }])).toBe("Updated name, metadata");
+  });
+});
+
+describe("update diff", () => {
+  const md: DiscoveredMetadata = {
+    issuer: "https://login.microsoftonline.com/t/v2.0",
+    discoveryUrl: "https://login.microsoftonline.com/t/v2.0/.well-known/openid-configuration",
+    authorizationEndpoint: "https://login.microsoftonline.com/t/oauth2/v2.0/authorize",
+    tokenEndpoint: "https://login.microsoftonline.com/t/oauth2/v2.0/token",
+    userinfoEndpoint: null,
+    jwksUri: "https://login.microsoftonline.com/t/discovery/v2.0/keys",
+    endSessionEndpoint: null,
+    scopesSupported: [],
+    responseTypesSupported: ["code"],
+    codeChallengeMethodsSupported: ["S256"],
+    tokenEndpointAuthMethodsSupported: [],
+    idTokenSigningAlgValuesSupported: ["RS256"],
+  };
+  // What the repository holds after saving `input` (empty strings stored as null, tenant ids lowercased).
+  const stored = provider({
+    name: "Contoso",
+    slug: "contoso",
+    type: "ENTRA_ID",
+    oidc: {
+      issuer: md.issuer, discoveryUrl: md.discoveryUrl, clientId: "c", clientSecretEnvelope: "env", tokenEndpointAuthMethod: "client_secret_post",
+      authorizationEndpoint: md.authorizationEndpoint, tokenEndpoint: md.tokenEndpoint, userinfoEndpoint: null, jwksUri: md.jwksUri,
+      endSessionEndpoint: null, scopes: ["openid", "profile", "email"], responseType: "code", usePkce: true, metadataFetchedAt: new Date(),
+    },
+    entraId: { tenantId: "contoso.com", tenancy: "MULTI_TENANT", allowedTenantIds: ["0b6e2d8c-1111-4a4a-9c9c-aaaaaaaaaaaa"], cloudInstance: "https://login.microsoftonline.com" },
+    claimMappings: [{ sourceClaim: "mail", targetClaim: "email" }, { sourceClaim: "given", targetClaim: "given_name" }],
+  });
+  const input = (extra: Record<string, unknown> = {}) =>
+    entra({
+      status: "ACTIVE",
+      tenancy: "MULTI_TENANT",
+      allowedTenantIds: ["0B6E2D8C-1111-4A4A-9C9C-AAAAAAAAAAAA"],
+      claimMappings: [{ sourceClaim: "given", targetClaim: "given_name" }, { sourceClaim: "mail", targetClaim: "email" }],
+      ...extra,
+    });
+
+  it("reports nothing when the input matches what is stored", () => {
+    // no slug in the input (keep current), "" vs null, tenant id case and claim order all normalise away
+    expect(diff(settingsOf(stored), settingsFromInput(input(), md, stored.slug))).toEqual([]);
+  });
+
+  it("reports only the fields that changed", () => {
+    const changes = diff(settingsOf(stored), settingsFromInput(input({ name: "Contoso EU", description: "EU tenant", scopes: ["openid"] }), md, stored.slug));
+    expect(changes.map((c) => c.path)).toEqual(["name", "description", "client.scopes"]);
+    expect(summarizeProviderChanges(changes)).toBe("Updated name, description, client");
+  });
+
+  it("reports changed metadata and slug", () => {
+    const moved = { ...md, tokenEndpoint: "https://login.microsoftonline.com/t/oauth2/v2.0/token2" };
+    const changes = diff(settingsOf(stored), settingsFromInput(input({ slug: "contoso-eu" }), moved, stored.slug));
+    expect(changes).toEqual([
+      { path: "slug", from: "contoso", to: "contoso-eu" },
+      { path: "metadata.tokenEndpoint", from: md.tokenEndpoint, to: moved.tokenEndpoint },
+    ]);
+  });
+
+  it("never contains the client secret", () => {
+    expect(JSON.stringify(settingsFromInput(input({ clientSecret: "top-secret" }), md, "x"))).not.toContain("top-secret");
+    expect(JSON.stringify(settingsOf(stored))).not.toContain("env");
   });
 });
 
