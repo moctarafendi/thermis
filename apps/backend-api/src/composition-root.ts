@@ -11,6 +11,7 @@ import { SessionService } from "./application/security/session.service.js";
 import { SigningKeyService } from "./application/security/signing-key.service.js";
 import { TokenService } from "./application/security/token.service.js";
 import { DashboardQueryService } from "./application/dashboard/dashboard-query.service.js";
+import { AdminSignInService } from "./application/auth/admin-sign-in.service.js";
 import { ReconciliationService } from "./application/reconciliation/reconciliation.service.js";
 import { ApiResourceService } from "./application/catalog/api-resource.service.js";
 import { ScopeService } from "./application/catalog/scope.service.js";
@@ -23,10 +24,13 @@ import { ProviderHealthService } from "./application/identity-providers/provider
 import { ProviderMetadataResolver } from "./application/identity-providers/provider-metadata.resolver.js";
 import type { AppContext } from "./context.js";
 import { hashPassword } from "./security/password.js";
+import { newSessionToken, sha256 } from "./http/middleware.js";
 import { GatewayOidcEndpointsProvider } from "./infrastructure/oidc/oidc-endpoints.provider.js";
+import { OpenIdAdminOidcClient } from "./infrastructure/oidc/openid-admin-oidc-client.js";
 import { ServerKitOidcProviderProbe } from "./infrastructure/oidc/server-kit-oidc-provider-probe.js";
 import { PrismaAdministratorRepository } from "./infrastructure/persistence/prisma-administrator.repository.js";
 import { PrismaDashboardReadModel } from "./infrastructure/persistence/prisma-dashboard.read-model.js";
+import { PrismaAdminSessionRepository, PrismaLoginTransactionStore } from "./infrastructure/persistence/prisma-admin-sign-in.repository.js";
 import { PrismaApiResourceRepository } from "./infrastructure/persistence/prisma-api-resource.repository.js";
 import { PrismaApplicationRepository } from "./infrastructure/persistence/prisma-application.repository.js";
 import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-audit-log.repository.js";
@@ -133,4 +137,22 @@ export function createSecurityServices(ctx: AppContext) {
 
 export function createDashboardQueryService(ctx: AppContext): DashboardQueryService {
   return new DashboardQueryService(new PrismaDashboardReadModel(ctx.db), ctx.hydra);
+}
+
+/** Administrator sign-in (BFF). One OIDC client per app instance: it caches Hydra's discovery for 5 minutes. */
+export function createAdminSignInService(ctx: AppContext): AdminSignInService {
+  const oidc = new OpenIdAdminOidcClient(ctx.hydra, {
+    clientId: ctx.env.ADMIN_PORTAL_CLIENT_ID,
+    clientSecret: ctx.env.ADMIN_PORTAL_CLIENT_SECRET,
+    redirectUri: `${ctx.env.PORTAL_ORIGIN}/api/auth/callback`,
+    hydraPublicUrl: ctx.env.HYDRA_PUBLIC_URL,
+    allowInsecure: ctx.env.NODE_ENV !== "production",
+  });
+  const tokens = {
+    create: () => {
+      const token = newSessionToken();
+      return { token, hash: sha256(token) };
+    },
+  };
+  return new AdminSignInService(oidc, new PrismaLoginTransactionStore(ctx.db), new PrismaAdminSessionRepository(ctx.db), tokens, ctx.env.SESSION_TTL_MINUTES * 60_000, ctx.logger);
 }

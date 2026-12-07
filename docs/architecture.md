@@ -152,11 +152,12 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 
 ## Code structure of the management API (`apps/backend-api`)
 
-The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
-uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
-**applications**, **identity providers**, **e-mail domains**, the **catalog** (scopes, API
-resources + permissions, token policies), the **audit log**, **reconciliation**, **administrators + local accounts**, **security** (keys, tokens, sessions), the **dashboard** and **password history**; only **auth** (admin sign-in) still lives in
-`src/modules/auth`.
+The API uses a layered (Clean Architecture) structure, the same split a .NET solution uses with
+`*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Every module follows it:
+applications, identity providers, e-mail domains, the catalog (scopes, API resources + permissions,
+token policies), the audit log, reconciliation, administrators + local accounts, security (keys,
+tokens, sessions), the dashboard, password history and administrator sign-in. Hydra-facing callbacks
+that are not portal features (token hook, login-app endpoints) stay in `src/internal/`.
 
 ```
 src/
@@ -165,7 +166,7 @@ src/
   domain/<module>/      entities and business rules; no Prisma, Express or Hydra SDK   (≈ Thermis.Domain)
   infrastructure/       Prisma repositories, Hydra/OIDC clients                         (≈ Thermis.Infrastructure)
   composition-root.ts   picks the implementation for every port                        (≈ Program.cs service registration)
-  modules/<module>/     not yet migrated (routes + service + Prisma in one place)
+  internal/             endpoints for Hydra and the login app (token hook, login context, ...)
 ```
 
 Dependencies point inwards only: `api → application → domain`, and `infrastructure` implements the
@@ -296,20 +297,39 @@ without rotating real keys. Known quirk kept by the refactor: `redact` treats ev
 | Concurrency / locking per username, query order | `infrastructure/persistence/prisma-password-history.store.ts` |
 | Endpoint, logging | `internal/internal.routes.ts` (`/internal/v1/password-history`) |
 
+### Where to look when fixing a bug (administrator sign-in)
+
+| Symptom | File |
+|---|---|
+| Redirect, session cookie (HttpOnly, SameSite, Max-Age), `/me`, logout response | `api/controllers/auth.controller.ts` (rate limit 30/min per IP in `app.ts`) |
+| Who may sign in, invitation linking, unsafe `returnTo`, error reasons | `domain/auth/admin-sign-in.ts` |
+| Order of the sign-in steps, session row, audit entries | `application/auth/admin-sign-in.service.ts` |
+| Authorization URL, PKCE/nonce, code exchange, ID token validation, internal Hydra address | `infrastructure/oidc/openid-admin-oidc-client.ts`, `backchannel-url.ts` |
+| Login transactions / sessions not stored | `infrastructure/persistence/prisma-admin-sign-in.repository.ts` |
+
+`test/integration/auth.test.ts` runs the real authorization-code flow against the local Hydra and
+accepts the login/consent requests through the Hydra admin API (no login app needed), so every
+callback branch is covered with genuinely signed ID tokens.
+
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed); use cases
 with fakes for their ports go in `test/application/`. End-to-end
 behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs PostgreSQL + Hydra
 + the OIDC gateway + `yarn dev:api` running, and `ALLOW_INSECURE_DISCOVERY=true` for the
 identity-provider tests, which use the local Hydra as the upstream provider).
 
-### Moving another module
+### Adding a module or a feature
 
-1. Put its rules in `domain/<module>/` as pure functions and unit-test them.
-2. Declare what the use cases need in `application/<module>/ports.ts`; write the use cases against those interfaces.
-3. Implement the ports in `infrastructure/` (move the Prisma queries there unchanged). `infrastructure/persistence/prisma-transaction.ts`
-   gives the transaction runner (unique violation → `UniqueConstraintError`) and a base unit of work with history + audit.
-4. Wire it in `composition-root.ts`; move the router to `api/controllers/` and give it the services, not `AppContext`.
-5. Run `yarn typecheck` and `RUN_INTEGRATION=1 yarn test`: behaviour must not change.
+1. Put the rules in `domain/<module>/` as pure functions and unit-test them in `test/domain/`.
+2. Declare what the use cases need in `application/<module>/ports.ts`; write the use cases against
+   those interfaces (test them with fakes in `test/application/`).
+3. Implement the ports in `infrastructure/`. `infrastructure/persistence/prisma-transaction.ts` gives
+   the transaction runner (unique violation → `UniqueConstraintError`) and a base unit of work with
+   history + audit; `PrismaAuditTrail` writes audit records outside a transaction.
+4. Wire it in `composition-root.ts`; add the router in `api/controllers/` and give it the services,
+   not `AppContext`.
+5. Run `yarn typecheck` and `RUN_INTEGRATION=1 yarn test` (integration files run one at a time:
+   they share the local PostgreSQL + Hydra stack). When changing existing behaviour, write a
+   characterization test against the old code first.
 
 ## Data ownership and consistency
 

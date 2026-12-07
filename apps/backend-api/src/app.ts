@@ -12,10 +12,10 @@ import { apiResourcesController, scopesController, tokenPoliciesController } fro
 import { auditLogsController } from "./api/controllers/audit-logs.controller.js";
 import { reconciliationController } from "./api/controllers/reconciliation.controller.js";
 import { administratorsController } from "./api/controllers/administrators.controller.js";
+import { authController } from "./api/controllers/auth.controller.js";
 import { dashboardController } from "./api/controllers/dashboard.controller.js";
 import { securityController } from "./api/controllers/security.controller.js";
-import { createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createDashboardQueryService, createEmailDomainService, createIdentityProviderServices, createReconciliationService, createSecurityServices } from "./composition-root.js";
-import { authRouter } from "./modules/auth/auth.routes.js";
+import { createAdminSignInService, createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createDashboardQueryService, createEmailDomainService, createIdentityProviderServices, createReconciliationService, createSecurityServices } from "./composition-root.js";
 import { emailDomainsController } from "./api/controllers/email-domains.controller.js";
 import { identityProvidersController } from "./api/controllers/identity-providers.controller.js";
 
@@ -59,7 +59,13 @@ export function createApiApp(ctx: AppContext): Express {
   });
   api.use(sessionLoader(ctx));
   api.use(csrfProtection(ctx));
-  api.use("/auth", rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }), authRouter(ctx));
+  const auth = authController(createAdminSignInService(ctx), {
+    name: ctx.env.SESSION_COOKIE_NAME,
+    secure: ctx.env.COOKIE_SECURE,
+    ttlMs: ctx.env.SESSION_TTL_MINUTES * 60_000,
+    portalOrigin: ctx.env.PORTAL_ORIGIN,
+  });
+  api.use("/auth", rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }), auth);
   api.use(requireAdmin);
   api.use("/dashboard", dashboardController(createDashboardQueryService(ctx)));
   api.use("/applications", applicationsController(createApplicationServices(ctx)));

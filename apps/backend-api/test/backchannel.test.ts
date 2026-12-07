@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backchannelUrl } from "../src/modules/auth/backchannel.js";
+import { backchannelUrl } from "../src/infrastructure/oidc/backchannel-url.js";
 
 describe("backchannelUrl", () => {
   const internal = "http://hydra:4446";
