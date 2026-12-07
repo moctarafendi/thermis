@@ -755,3 +755,60 @@ describe("GATEWAY_WORKERS", () => {
     assert.equal(workerCount("500", 8), 64);
   });
 });
+
+describe("upstream concurrency limit (UPSTREAM_MAX_INFLIGHT)", () => {
+  it("createLimiter: grants up to max, queues FIFO, times out, and can be disabled", async () => {
+    const { createLimiter } = await import("../server.mjs");
+    const l = createLimiter(2, 50);
+    const a = await l.acquire();
+    const b = await l.acquire();
+    assert.deepEqual(l.stats(), { active: 2, waiting: 0 });
+    const c = l.acquire();
+    assert.equal(l.stats().waiting, 1);
+    a();
+    a(); // releasing twice is harmless
+    const cr = await c;
+    assert.equal(typeof cr, "function");
+    assert.deepEqual(l.stats(), { active: 2, waiting: 0 });
+    assert.equal(await l.acquire(), null); // waited 50 ms, nothing freed
+    b();
+    cr();
+    assert.deepEqual(l.stats(), { active: 0, waiting: 0 });
+    const off = createLimiter(0, 10);
+    await Promise.all(Array.from({ length: 100 }, () => off.acquire()));
+  });
+
+  it("holds requests beyond the limit in a queue and answers 503 when the wait is too long", async () => {
+    let open = 0;
+    let maxOpen = 0;
+    const hydra = http.createServer((req, res) => {
+      open++;
+      maxOpen = Math.max(maxOpen, open);
+      setTimeout(() => {
+        open--;
+        res.end(`ok:${req.url}`);
+      }, 120);
+    });
+    const port = await listen(hydra);
+    const make = (queueTimeoutMs) =>
+      createGateway({ upstreamUrl: `http://127.0.0.1:${port}`, adminUrl: "http://127.0.0.1:9", dynamicCors: false, upstreamMaxInflight: 2, upstreamQueueTimeoutMs: queueTimeoutMs, log: () => {} });
+    const patient = make(5_000);
+    const impatient = make(30);
+    const pBase = `http://127.0.0.1:${await listen(patient)}`;
+    const iBase = `http://127.0.0.1:${await listen(impatient)}`;
+    try {
+      const all = await Promise.all(Array.from({ length: 6 }, (_, i) => fetch(`${pBase}/userinfo?i=${i}`).then((r) => r.text())));
+      assert.deepEqual(all, Array.from({ length: 6 }, (_, i) => `ok:/userinfo?i=${i}`));
+      assert.equal(maxOpen, 2, "never more than the limit open at Hydra");
+
+      const results = await Promise.all(Array.from({ length: 4 }, () => fetch(`${iBase}/userinfo`)));
+      const statuses = results.map((r) => r.status).sort();
+      assert.deepEqual(statuses, [200, 200, 503, 503]);
+      const busy = results.find((r) => r.status === 503);
+      assert.equal(busy.headers.get("retry-after"), "1");
+      assert.equal((await busy.json()).error, "temporarily_unavailable");
+    } finally {
+      for (const s of [patient, impatient, hydra]) s.close();
+    }
+  });
+});

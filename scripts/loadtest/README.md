@@ -81,6 +81,7 @@ k6 run --out csv=scripts/loadtest/results/raw.csv -e PROFILE=stress scripts/load
 | `SESSION_FILE` | – | Output `admin-session.mts`; dipakai `auth_code`/`refresh` untuk mendaftarkan aplikasi uji sementara |
 | `CODE_CLIENT_ID` / `CODE_CLIENT_SECRET` / `CODE_REDIRECT_URI` / `CODE_SCOPE` | – / – / `https://loadtest.thermis.test/callback` / `openid profile email offline_access` | Pakai client yang sudah ada alih-alih mendaftarkan aplikasi uji |
 | `HYDRA_ADMIN` | `http://127.0.0.1:4445` | Hydra admin API (menerima login/consent di `auth_code`/`refresh`) |
+| `REFRESH_MAX_VUS` | `100` | Batas VU skenario `refresh` (= batas login bootstrap); beban di atasnya muncul sebagai `dropped_iterations`, bukan badai login |
 | `GATEWAY` / `API` / `AUTH` | `localhost:4444/4000/3001` | Base URL (bisa diarahkan ke staging) |
 | `DEBUG` | – | `1` = cetak response yang gagal |
 

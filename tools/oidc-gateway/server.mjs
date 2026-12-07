@@ -57,6 +57,13 @@
 // when a signing key is rotated. After a rotation, the new key appears here at most that many seconds
 // later, so keep the value short (Hydra signs with a new key right away). 0 disables it.
 //
+// Upstream concurrency: UPSTREAM_MAX_INFLIGHT (default 0 = unlimited) caps the requests one worker
+// has open to Hydra at the same time (proxied requests and admin introspection). Further requests wait
+// up to UPSTREAM_QUEUE_TIMEOUT_MS (default 5000) for a slot, then get 503 temporarily_unavailable with
+// Retry-After. Hydra holds a database connection per request (sometimes two), so keep
+// UPSTREAM_MAX_INFLIGHT x workers x gateway replicas below Hydra's DSN max_conns x Hydra replicas;
+// otherwise Hydra's pool can run dry and every request times out (seen in load tests).
+//
 // Processes: GATEWAY_WORKERS (default 1) starts that many worker processes sharing the port
 // ("auto" = one per CPU). One Node process tops out at one CPU core; this gateway reached that limit
 // first in load tests. Caches are per worker. In Kubernetes, prefer more pods over more workers.
@@ -386,6 +393,50 @@ export function clientCorsOrigins({ adminUrl, ttlMs = 30_000, fetchImpl = fetch,
   };
 }
 
+/**
+ * Concurrency limiter: at most `max` holders at a time, others wait in FIFO order for at most
+ * `queueTimeoutMs`. acquire() resolves to a release function, or null when the wait timed out.
+ * `max` <= 0 disables it (acquire always succeeds at once).
+ */
+export function createLimiter(max, queueTimeoutMs) {
+  if (!(max > 0)) return { acquire: async () => () => {}, stats: () => ({ active: 0, waiting: 0 }) };
+  let active = 0;
+  const queue = [];
+  const grant = () => {
+    active++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      active--;
+      const next = queue.shift();
+      if (next) {
+        clearTimeout(next.timer);
+        next.resolve(grant());
+      }
+    };
+  };
+  return {
+    acquire: () => {
+      if (active < max) return Promise.resolve(grant());
+      return new Promise((resolve) => {
+        const entry = {
+          resolve,
+          timer: setTimeout(() => {
+            const i = queue.indexOf(entry);
+            if (i !== -1) queue.splice(i, 1);
+            resolve(null);
+          }, queueTimeoutMs),
+        };
+        queue.push(entry);
+      });
+    },
+    stats: () => ({ active, waiting: queue.length }),
+  };
+}
+
+const busyError = () => Object.assign(new Error("upstream busy"), { busy: true });
+
 export function createGateway(config) {
   const upstream = new URL(config.upstreamUrl);
   const adminUrl = config.adminUrl.replace(/\/$/, "");
@@ -394,6 +445,17 @@ export function createGateway(config) {
   const discoveryCacheMs = config.discoveryCacheMs ?? 60_000;
   const callerCacheMs = config.introspectCallerCacheMs ?? 30_000;
   const jwksCacheMs = config.jwksCacheMs ?? 30_000;
+  const limiter = createLimiter(config.upstreamMaxInflight ?? 0, config.upstreamQueueTimeoutMs ?? 5_000);
+  // Rejections are logged at most every 5 s, with the count since the last line.
+  let rejected = 0;
+  let lastRejectLog = 0;
+  const noteRejected = (what) => {
+    rejected++;
+    if (Date.now() - lastRejectLog < 5_000) return;
+    log({ level: "warn", msg: "upstream busy: requests rejected", what, rejected, ...limiter.stats() });
+    rejected = 0;
+    lastRejectLog = Date.now();
+  };
   const log = config.log ?? ((entry) => console.log(JSON.stringify(entry)));
   const staticOrigins = new Set((config.corsAllowedOrigins ?? []).map(normaliseOrigin).filter(Boolean));
   const dynamicOrigins = config.dynamicCors === false ? async () => new Set() : clientOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000, log });
@@ -428,6 +490,20 @@ export function createGateway(config) {
 
   /** Streams the request to Hydra's public port under `targetPath` and streams the response back. */
   const proxy = (req, res, targetPath, search, origin = null, body = null, shape = null) => {
+    limiter.acquire().then((release) => {
+      if (!release) {
+        noteRejected(targetPath);
+        return json(res, 503, { error: "temporarily_unavailable", error_description: "Upstream busy, retry shortly" }, { "retry-after": "1" });
+      }
+      res.on("close", release); // the slot is held until the client got the whole response (or left)
+      // Only the response tells whether the client left: a request whose body was already read
+      // (token CORS check, end session) is `destroyed` by Node once fully consumed.
+      if (res.destroyed) return release();
+      forward(req, res, targetPath, search, origin, body, shape);
+    });
+  };
+
+  const forward = (req, res, targetPath, search, origin, body, shape) => {
     if (padStates && req.method === "GET" && AUTHORIZE_PATHS.has(targetPath)) search = padState(search);
     const upstreamReq = http.request(
       {
@@ -629,6 +705,19 @@ export function createGateway(config) {
 
   /** Asks Hydra's admin API whether `token` is active. Returns the RFC 7662 response body. */
   const adminIntrospect = async (token, scope) => {
+    const release = await limiter.acquire();
+    if (!release) {
+      noteRejected("introspect");
+      throw busyError();
+    }
+    try {
+      return await adminIntrospectNow(token, scope);
+    } finally {
+      release();
+    }
+  };
+
+  const adminIntrospectNow = async (token, scope) => {
     const form = new URLSearchParams({ token });
     if (scope) form.set("scope", scope);
     const adminRes = await fetchBuffered(`${adminUrl}/admin/oauth2/introspect`, {
@@ -710,6 +799,7 @@ export function createGateway(config) {
       log({ level: "info", msg: "token introspected", caller: caller.client_id ?? null, active: result.active === true });
       return json(res, 200, result);
     } catch (err) {
+      if (err.busy) return json(res, 503, { error: "temporarily_unavailable", error_description: "Upstream busy, retry shortly" }, { "retry-after": "1" });
       log({ level: "error", msg: "introspection failed", error: err.message });
       return json(res, 502, { error: "server_error", error_description: "Introspection unavailable" });
     }
@@ -880,6 +970,8 @@ if (isMain) {
     discoveryCacheMs: Number(process.env.DISCOVERY_CACHE_SECONDS ?? 60) * 1000,
     introspectCallerCacheMs: Number(process.env.INTROSPECT_CALLER_CACHE_SECONDS ?? 30) * 1000,
     jwksCacheMs: Number(process.env.JWKS_CACHE_SECONDS ?? 30) * 1000,
+    upstreamMaxInflight: Number(process.env.UPSTREAM_MAX_INFLIGHT ?? 0),
+    upstreamQueueTimeoutMs: Number(process.env.UPSTREAM_QUEUE_TIMEOUT_MS ?? 5000),
   };
   const port = Number(process.env.PORT ?? 4444);
   const host = process.env.HOST ?? "0.0.0.0";

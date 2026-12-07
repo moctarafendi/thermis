@@ -44,6 +44,9 @@ const AUTH = env("AUTH", "http://localhost:3001").replace(/\/$/, "");
 const PROFILE = env("PROFILE", "stress");
 const SCALE = num("SCALE", 1); // kalikan semua target RPS
 const MAX_VUS = num("MAX_VUS", 400);
+// refresh: each VU logs in once (bootstrap) and then refreshes its own chain. Capping its VUs keeps a
+// slow server from causing a storm of new logins (k6 would add VUs, each starting with a full login).
+const REFRESH_MAX_VUS = num("REFRESH_MAX_VUS", 100);
 
 const CC_CLIENT_ID = env("CC_CLIENT_ID", "");
 const CC_CLIENT_SECRET = env("CC_CLIENT_SECRET", "");
@@ -134,8 +137,8 @@ function scenarioConfig(name) {
     exec: name,
     startRate: Math.min(1, rate(STEPS[0].pct)),
     timeUnit: "1s",
-    preAllocatedVUs: Math.min(MAX_VUS, Math.max(5, rate(STEPS[0].pct) * 2)),
-    maxVUs: MAX_VUS,
+    preAllocatedVUs: Math.min(name === "refresh" ? REFRESH_MAX_VUS : MAX_VUS, Math.max(5, rate(STEPS[0].pct) * 2)),
+    maxVUs: name === "refresh" ? Math.min(MAX_VUS, REFRESH_MAX_VUS) : MAX_VUS,
     stages,
     tags: { scenario: name },
   };
@@ -153,13 +156,14 @@ for (const name of ACTIVE) {
     thresholds[`http_req_duration{scenario:${name},step:${i + 1}}`] = ["p(95)>=0"];
     thresholds[`http_req_failed{scenario:${name},step:${i + 1}}`] = ["rate>=0"];
     thresholds[`iterations{scenario:${name},step:${i + 1}}`] = ["count>=0"];
+    if (name === "refresh") thresholds[`hop_token_refresh{step:${i + 1}}`] = ["p(95)>=0"];
   }
 }
 
 export const options = {
   scenarios: Object.fromEntries(ACTIVE.map((n) => [n, scenarioConfig(n)])),
   thresholds,
-  summaryTrendStats: ["avg", "med", "p(90)", "p(95)", "p(99)", "max"],
+  summaryTrendStats: ["avg", "med", "p(90)", "p(95)", "p(99)", "max", "count"],
   discardResponseBodies: false,
   noConnectionReuse: false,
   userAgent: "thermis-k6-loadtest",
@@ -487,6 +491,14 @@ export function handleSummary(data) {
           `${fmtMs(pick(`http_req_duration{scenario:${name},step:${step}}`, "p(95)"))}${fmtMs(pick(`http_req_duration{scenario:${name},step:${step}}`, "p(99)"))}` +
           `${fmtPct(pick(`http_req_failed{scenario:${name},step:${step}}`, "rate"))}`,
       );
+    });
+  }
+  if (ACTIVE.includes("refresh")) {
+    lines.push("", "▶ refresh murni (hanya POST refresh_token, tanpa login bootstrap)", "  step   jumlah/s      p95     p99");
+    STEPS.forEach((s, i) => {
+      const key = `hop_token_refresh{step:${i + 1}}`;
+      const count = m[key] && m[key].values.count !== undefined ? m[key].values.count : null;
+      lines.push(`  ${String(i + 1).padStart(4)} ${String(count === null ? "-" : (count / durations[i]).toFixed(1)).padStart(10)} ${fmtMs(pick(key, "p(95)"))}${fmtMs(pick(key, "p(99)"))}`);
     });
   }
   lines.push("", "══════ Per hop (bandingkan untuk menemukan komponen terlambat) ══════");
