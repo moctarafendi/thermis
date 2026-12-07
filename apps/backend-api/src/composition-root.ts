@@ -5,6 +5,7 @@ import { ApplicationCommandService } from "./application/applications/applicatio
 import { ApplicationProvisioner } from "./application/applications/application-provisioner.js";
 import { ApplicationQueryService } from "./application/applications/application-query.service.js";
 import { AuditLogQueryService } from "./application/audit/audit-log-query.service.js";
+import { ReconciliationService } from "./application/reconciliation/reconciliation.service.js";
 import { ApiResourceService } from "./application/catalog/api-resource.service.js";
 import { ScopeService } from "./application/catalog/scope.service.js";
 import { TokenPolicyService } from "./application/catalog/token-policy.service.js";
@@ -23,6 +24,7 @@ import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-au
 import { PrismaAuditTrail } from "./infrastructure/persistence/prisma-audit-trail.js";
 import { PrismaEmailDomainRepository } from "./infrastructure/persistence/prisma-email-domain.repository.js";
 import { PrismaIdentityProviderRepository } from "./infrastructure/persistence/prisma-identity-provider.repository.js";
+import { PrismaReconciliationRepository } from "./infrastructure/persistence/prisma-reconciliation.repository.js";
 import { PrismaScopeRepository } from "./infrastructure/persistence/prisma-scope.repository.js";
 import { PrismaTokenPolicyRepository } from "./infrastructure/persistence/prisma-token-policy.repository.js";
 
@@ -89,4 +91,9 @@ export function createCatalogServices(ctx: AppContext): CatalogServices {
 
 export function createAuditLogQueryService(ctx: AppContext): AuditLogQueryService {
   return new AuditLogQueryService(new PrismaAuditLogRepository(ctx.db));
+}
+
+/** Used by the API (endpoints + scheduled run) and by `yarn reconcile`. Restores go through the normal application update. */
+export function createReconciliationService(ctx: AppContext): ReconciliationService {
+  return new ReconciliationService(new PrismaReconciliationRepository(ctx.db), ctx.hydra, createApplicationServices(ctx).commands);
 }

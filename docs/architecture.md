@@ -155,7 +155,7 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
 uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
 **applications**, **identity providers**, **e-mail domains**, the **catalog** (scopes, API
-resources + permissions, token policies) and the **audit log**; the others still live in
+resources + permissions, token policies), the **audit log** and **reconciliation**; the others still live in
 `src/modules/<name>` and move one at a time.
 
 ```
@@ -235,6 +235,20 @@ on their unit of work (same transaction as the change), or `AuditTrail.recordFai
 that must survive a rollback. The `AuditEntry` type lives in `domain/audit`, so the application layer
 does not depend on Prisma. Modules not yet migrated import the writers from
 `infrastructure/persistence/prisma-audit-log.ts` directly.
+
+### Where to look when fixing a bug (reconciliation PostgreSQL ↔ Hydra)
+
+| Symptom | File |
+|---|---|
+| Client reported in the wrong bucket (drifted / missing / orphaned / unmanaged / stale) | `application/reconciliation/reconciliation.service.ts` (`run`) |
+| Wrong drift fields or sync detail text, stale threshold, orphan-delete rules | `domain/reconciliation/reconciliation.ts` |
+| "Restore" picks the wrong history version or fails | `application/reconciliation/reconciliation.service.ts` (`restore`, `lastRestorable`) → the normal application update |
+| Sync status not written, wrong history row read | `infrastructure/persistence/prisma-reconciliation.repository.ts` |
+| Scheduled run (every 10 min, no audit entry) / CLI `yarn reconcile` | `server.ts`, `scripts/reconcile.ts` (both use `createReconciliationService`) |
+
+A restore does not write to Hydra itself: it re-applies the newest valid history version through
+`ApplicationCommandService.update` (injected as the `ApplicationUpdater` port), so the same saga,
+history and audit apply as for an edit in the portal.
 
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed). End-to-end
 behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs PostgreSQL + Hydra

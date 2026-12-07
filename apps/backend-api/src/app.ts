@@ -11,12 +11,12 @@ import { adminRouter } from "./modules/admins/admin.routes.js";
 import { applicationsController } from "./api/controllers/applications.controller.js";
 import { apiResourcesController, scopesController, tokenPoliciesController } from "./api/controllers/catalog.controller.js";
 import { auditLogsController } from "./api/controllers/audit-logs.controller.js";
-import { createApplicationServices, createAuditLogQueryService, createCatalogServices, createEmailDomainService, createIdentityProviderServices } from "./composition-root.js";
+import { reconciliationController } from "./api/controllers/reconciliation.controller.js";
+import { createApplicationServices, createAuditLogQueryService, createCatalogServices, createEmailDomainService, createIdentityProviderServices, createReconciliationService } from "./composition-root.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { emailDomainsController } from "./api/controllers/email-domains.controller.js";
 import { identityProvidersController } from "./api/controllers/identity-providers.controller.js";
-import { reconciliationRouter } from "./modules/reconciliation/reconciliation.routes.js";
 import { securityRouter } from "./modules/security/security.routes.js";
 
 /** Compact access-log entries: no headers, no bodies, no query strings (may carry codes). */
@@ -72,7 +72,7 @@ export function createApiApp(ctx: AppContext): Express {
   api.use("/security", securityRouter(ctx));
   api.use("/audit-logs", auditLogsController(createAuditLogQueryService(ctx)));
   api.use("/administrators", adminRouter(ctx));
-  api.use("/reconciliation", reconciliationRouter(ctx));
+  api.use("/reconciliation", reconciliationController(createReconciliationService(ctx)));
   api.use(() => {
     throw AppError.notFound("Endpoint");
   });

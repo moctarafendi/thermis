@@ -6,7 +6,7 @@ import { proxySettings, setOutboundTrace } from "@thermis/server-kit";
 import { createLogger } from "./lib/logger.js";
 import { createPrisma } from "./lib/prisma.js";
 import { TokenIssuanceBuffer } from "./internal/token-stats.js";
-import { ReconciliationService } from "./modules/reconciliation/reconciliation.service.js";
+import { createReconciliationService } from "./composition-root.js";
 import { AesGcmVault } from "./security/vault.js";
 
 const env = loadEnv();
@@ -36,7 +36,7 @@ const internal = createInternalApp(ctx).listen(env.INTERNAL_PORT, env.INTERNAL_H
 );
 
 // Continuous drift detection (report only; repairs are explicit admin actions).
-const reconciliation = new ReconciliationService(ctx);
+const reconciliation = createReconciliationService(ctx);
 const timer = setInterval(() => {
   reconciliation.run(null).catch((err) => logger.warn({ err: (err as Error).message }, "scheduled reconciliation failed"));
 }, 10 * 60_000);
