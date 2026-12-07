@@ -153,8 +153,9 @@ The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. 
 ## Code structure of the management API (`apps/backend-api`)
 
 The API is being moved to a layered (Clean Architecture) structure, the same split a .NET solution
-uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. **Applications** is
-the first module moved; the others still live in `src/modules/<name>` and move one at a time.
+uses with `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Moved so far:
+**applications**, **identity providers** and **e-mail domains**; the others still live in
+`src/modules/<name>` and move one at a time.
 
 ```
 src/
@@ -182,9 +183,28 @@ interfaces in `application/<module>/ports.ts`. A use case never imports Prisma o
 | Wrong endpoint URLs shown to app owners | `infrastructure/oidc/oidc-endpoints.provider.ts` |
 | Hydra client document (scopes, lifespans, metadata) | `hydra/client-mapper.ts` |
 
+### Where to look when fixing a bug (identity providers, e-mail domains)
+
+| Symptom | File |
+|---|---|
+| Wrong status code, permission, rate limit or request validation | `api/controllers/identity-providers.controller.ts`, `email-domains.controller.ts` (schemas: `packages/shared/src/identity-providers.ts`) |
+| A rule is wrong (secret required, one local provider, slug, delete blocked, health roll-up) | `domain/identity-providers/identity-provider.rules.ts` |
+| Wrong Microsoft authority / discovery URL / issuer check (Entra ID, B2C, External ID, generic) | `domain/identity-providers/provider-adapters.ts` |
+| Domain mapping rejected or "already mapped" | `domain/identity-providers/email-domain.rules.ts`, `application/email-domains/email-domain.service.ts` |
+| Create/update/delete flow, secret encryption, history or audit entry | `application/identity-providers/identity-provider-command.service.ts` |
+| "Discover" / "Test" results and their logs | `application/identity-providers/provider-health.service.ts`, `provider-metadata.resolver.ts` |
+| Network call to the upstream provider (SSRF guard, proxy, TLS/JWKS/token checks) | `infrastructure/oidc/server-kit-oidc-provider-probe.ts` → `packages/server-kit` |
+| "Does this account exist?" lookup in Microsoft Graph (login page) | `infrastructure/microsoft-graph/directory-lookup.ts` |
+| Wrong query or data not saved | `infrastructure/persistence/prisma-identity-provider.repository.ts`, `prisma-email-domain.repository.ts` |
+
+Known issue: every provider update also reports `metadata`, `slug`, `issuer`, ... as changed in the
+history summary and audit details, because `detailSnapshot` and `configSnapshot` have different
+shapes (see `identity-provider.rules.ts`). Kept unchanged by the refactor; fix separately.
+
 Domain rules are pure functions with unit tests in `test/domain/` (no database needed). End-to-end
-behaviour is covered by `test/integration/applications.test.ts` (`RUN_INTEGRATION=1`, needs
-PostgreSQL + Hydra + `yarn dev:api` running).
+behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs PostgreSQL + Hydra
++ the OIDC gateway + `yarn dev:api` running, and `ALLOW_INSECURE_DISCOVERY=true` for the
+identity-provider tests, which use the local Hydra as the upstream provider).
 
 ### Moving another module
 

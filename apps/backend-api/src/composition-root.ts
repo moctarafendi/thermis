@@ -4,10 +4,19 @@
 import { ApplicationCommandService } from "./application/applications/application-command.service.js";
 import { ApplicationProvisioner } from "./application/applications/application-provisioner.js";
 import { ApplicationQueryService } from "./application/applications/application-query.service.js";
+import { EmailDomainService } from "./application/email-domains/email-domain.service.js";
+import { IdentityProviderCommandService } from "./application/identity-providers/identity-provider-command.service.js";
+import { IdentityProviderQueryService } from "./application/identity-providers/identity-provider-query.service.js";
+import type { IdentityProviderOptions } from "./application/identity-providers/ports.js";
+import { ProviderHealthService } from "./application/identity-providers/provider-health.service.js";
+import { ProviderMetadataResolver } from "./application/identity-providers/provider-metadata.resolver.js";
 import type { AppContext } from "./context.js";
 import { GatewayOidcEndpointsProvider } from "./infrastructure/oidc/oidc-endpoints.provider.js";
+import { ServerKitOidcProviderProbe } from "./infrastructure/oidc/server-kit-oidc-provider-probe.js";
 import { PrismaApplicationRepository } from "./infrastructure/persistence/prisma-application.repository.js";
 import { PrismaAuditTrail } from "./infrastructure/persistence/prisma-audit-trail.js";
+import { PrismaEmailDomainRepository } from "./infrastructure/persistence/prisma-email-domain.repository.js";
+import { PrismaIdentityProviderRepository } from "./infrastructure/persistence/prisma-identity-provider.repository.js";
 
 export interface ApplicationServices {
   queries: ApplicationQueryService;
@@ -22,4 +31,36 @@ export function createApplicationServices(ctx: AppContext): ApplicationServices 
   const provisioner = new ApplicationProvisioner(repository, ctx.hydra, auditTrail, ctx.logger);
   const commands = new ApplicationCommandService(repository, ctx.hydra, auditTrail, provisioner, queries, ctx.logger);
   return { queries, commands };
+}
+
+export interface IdentityProviderServices {
+  queries: IdentityProviderQueryService;
+  commands: IdentityProviderCommandService;
+  health: ProviderHealthService;
+}
+
+/** Identity-provider settings from the environment (≈ binding IOptions from appsettings). */
+export function identityProviderOptions(env: AppContext["env"]): IdentityProviderOptions {
+  return {
+    authAppPublicUrl: env.AUTH_APP_PUBLIC_URL,
+    adapters: {
+      allowInsecure: env.ALLOW_INSECURE_DISCOVERY,
+      genericHostAllowlist: env.DISCOVERY_HOST_ALLOWLIST.split(",").map((s) => s.trim()).filter(Boolean),
+    },
+  };
+}
+
+export function createIdentityProviderServices(ctx: AppContext): IdentityProviderServices {
+  const options = identityProviderOptions(ctx.env);
+  const repository = new PrismaIdentityProviderRepository(ctx.db);
+  const probe = new ServerKitOidcProviderProbe();
+  const metadata = new ProviderMetadataResolver(probe, options.adapters);
+  const queries = new IdentityProviderQueryService(repository, options);
+  const commands = new IdentityProviderCommandService(repository, metadata, ctx.vault, new PrismaAuditTrail(ctx.db), queries, ctx.logger);
+  const health = new ProviderHealthService(repository, metadata, probe, ctx.vault, queries, ctx.logger);
+  return { queries, commands, health };
+}
+
+export function createEmailDomainService(ctx: AppContext): EmailDomainService {
+  return new EmailDomainService(new PrismaEmailDomainRepository(ctx.db));
 }

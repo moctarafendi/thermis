@@ -2,7 +2,6 @@
 // Implementations live in src/infrastructure and are wired in src/composition-root.ts.
 // Use cases never import Prisma, fetch or the Hydra SDK directly: only these interfaces.
 import type { APPLICATION_PROFILES, ApplicationData, ApplicationStatus, ApplicationType, OidcEndpoints, applicationListQuerySchema } from "@thermis/shared";
-import type { Logger } from "pino";
 import type { z } from "zod";
 import type { Actor } from "../../context.js";
 import type {
@@ -106,12 +105,6 @@ export interface ApplicationUnitOfWork {
   audit(actor: Actor, entry: AuditEntry): Promise<void>;
 }
 
-/** Audit records written outside a transaction, e.g. for failed operations. */
-export interface AuditTrail {
-  /** Best effort: never throws, so the original error is what reaches the caller. */
-  recordFailure(actor: Actor, entry: AuditEntry, error: unknown): Promise<void>;
-}
-
 /** OAuth client operations of the authorization server (Ory Hydra admin API). */
 export interface OAuthClientRegistry {
   createClient(client: OAuth2Client): Promise<OAuth2Client>;
@@ -129,4 +122,4 @@ export interface OidcEndpointsProvider {
   endpoints(): Promise<OidcEndpoints>;
 }
 
-export type ErrorLogger = Pick<Logger, "error">;
+export type { AuditTrail, ErrorLogger } from "../common/ports.js";

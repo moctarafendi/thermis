@@ -1,4 +1,4 @@
-import type { AuditTrail } from "../../application/applications/ports.js";
+import type { AuditTrail } from "../../application/common/ports.js";
 import type { Actor } from "../../context.js";
 import type { Db } from "../../lib/prisma.js";
 import { auditFailure, type AuditEntry } from "../../modules/audit/audit.service.js";

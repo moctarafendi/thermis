@@ -17,8 +17,7 @@ import { SYSTEM_ACTOR } from "../context.js";
 import { HydraAdmin } from "../hydra/hydra-admin.js";
 import { createLogger } from "../lib/logger.js";
 import { createPrisma } from "../lib/prisma.js";
-import { createApplicationServices } from "../composition-root.js";
-import { IdentityProviderService } from "../modules/identity-providers/identity-provider.service.js";
+import { createApplicationServices, createIdentityProviderServices } from "../composition-root.js";
 import { AesGcmVault } from "../security/vault.js";
 
 const env = loadEnv();
@@ -37,7 +36,7 @@ const PROVIDERS = [
 ];
 
 async function providers(): Promise<Record<string, string>> {
-  const svc = new IdentityProviderService(ctx);
+  const { commands: svc } = createIdentityProviderServices(ctx);
   const ids: Record<string, string> = {};
   for (const p of PROVIDERS) {
     const input = {

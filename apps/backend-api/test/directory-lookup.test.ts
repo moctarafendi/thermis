@@ -1,6 +1,6 @@
 import pino from "pino";
 import { describe, expect, it, vi } from "vitest";
-import { DirectoryLookup, lookupRequest, odataString, type DirectoryTarget } from "../src/modules/identity-providers/directory-lookup.js";
+import { DirectoryLookup, lookupRequest, odataString, type DirectoryTarget } from "../src/infrastructure/microsoft-graph/directory-lookup.js";
 
 const entra: DirectoryTarget = {
   providerId: "p1",

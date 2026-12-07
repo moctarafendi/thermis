@@ -6,6 +6,8 @@ Tujuan: mencari **bottleneck** — di beban berapa tiap endpoint mulai melambat/
 | File | Isi |
 |---|---|
 | `thermis.k6.js` | Script k6: 4 skenario, beban dinaikkan bertahap, ringkasan per step & per hop |
+| `admin-api.k6.js` | Script k6 untuk API admin (`/api/applications`, `/api/identity-providers`, `/api/email-domains`) |
+| `admin-session.mts` | Membuat akun + session SUPER_ADMIN untuk load test API admin |
 | `monitor.ps1` | Mencatat CPU/RAM/thread per service + koneksi TCP ke CSV selama tes |
 | `results/` | Output ringkasan (`summary-*.json/.txt`) dan CSV monitor (di-gitignore) |
 
@@ -97,3 +99,83 @@ Catatan:
   produksi: `yarn build` lalu jalankan `node dist/...`, atau stack Docker di `infra/docker`.
 - Skenario `authorize` membuat satu baris login flow Hydra per iterasi dan `token` menambah token di
   DB Hydra. Jalankan di DB lokal/staging, bukan produksi.
+
+## API admin (`admin-api.k6.js`)
+
+Menguji endpoint management API yang dipakai portal. Semua request memakai session admin (cookie +
+header `x-csrf-token` + `Origin`), sama seperti browser.
+
+| Skenario | Request | Default RPS pada 100% |
+|---|---|---|
+| `app_read` | GET list aplikasi → detail (memanggil Hydra `getClient`) → history | 60 |
+| `idp_read` | GET list identity provider → detail → list email domain | 60 |
+| `domain_write` | POST → PUT → DELETE email domain (transaksi DB + audit) | 20 |
+| `app_write` | POST aplikasi SPA (buat client Hydra) → PUT → DELETE | 4 |
+
+### 1. Buat session admin (DB lokal/staging saja)
+
+```powershell
+cd apps/backend-api
+npx tsx --env-file=.env ../../scripts/loadtest/admin-session.mts > ../../scripts/loadtest/results/admin-session.json
+cd ../..
+```
+
+Script ini membuat (atau mengaktifkan lagi) akun `loadtest-admin@thermis.test` dengan role SUPER_ADMIN
+dan satu session yang berlaku 8 jam. Ganti email dengan `$env:LOADTEST_ADMIN_EMAIL`.
+
+### 2. Matikan rate limit, lalu jalankan
+
+API membatasi 300 request/menit per IP (`RATE_LIMIT_MAX`). Satu PC pasti kena 429, jadi jalankan
+instance terpisah dengan batas yang dinaikkan. Pakai build produksi supaya angkanya realistis:
+
+```powershell
+cd apps/backend-api; yarn build
+$env:PORT=4100; $env:INTERNAL_PORT=4101; $env:RATE_LIMIT_MAX=100000000
+node --env-file=.env dist/server.js          # terminal terpisah
+```
+
+```powershell
+k6 run -e API=http://localhost:4100 -e PROFILE=smoke  scripts/loadtest/admin-api.k6.js   # cek semua hijau
+k6 run -e API=http://localhost:4100 -e PROFILE=stress scripts/loadtest/admin-api.k6.js   # ±5 menit, cari titik jenuh
+k6 run -e API=http://localhost:4100 -e PROFILE=steady -e LABEL=v2 scripts/loadtest/admin-api.k6.js
+```
+
+| Env | Default | Arti |
+|---|---|---|
+| `PROFILE` | `stress` | `smoke` (5%, 30 dtk), `steady` (25% selama 60 dtk, di bawah titik jenuh), `stress` (10→25→50→75→100→150→200%, 40 dtk/step) |
+| `SCENARIO` | `all` | `app_read,idp_read,domain_write,app_write` (pisah koma) |
+| `RPS_APP_READ` / `RPS_IDP_READ` / `RPS_DOMAIN_WRITE` / `RPS_APP_WRITE` | 60 / 60 / 20 / 4 | RPS iterasi pada 100% |
+| `SCALE`, `MAX_VUS` | `1`, `300` | Pengali RPS, batas VU per skenario |
+| `API` | `http://localhost:4000` | Base URL API |
+| `SESSION_FILE` | `./results/admin-session.json` | Output `admin-session.mts` (relatif ke folder script) |
+| `LABEL` | `admin` | Masuk ke nama file hasil `results/admin-<LABEL>-<PROFILE>-<waktu>.json/.txt` |
+
+### Membandingkan dua versi kode (A/B)
+
+1. Checkout versi lama ke worktree terpisah: `git worktree add ../thermis-old <commit>`, lalu
+   `yarn install` dan `yarn build` di sana (atau salin `.env` dan `node_modules`).
+2. Jalankan versi lama di port 4100, tes `-e LABEL=lama`, matikan. Ulangi untuk versi baru dengan `-e LABEL=baru`.
+   Jalankan bergantian minimal 2× per versi, karena hasil satu run bisa bervariasi ±10%.
+3. Bandingkan:
+   - `PROFILE=steady`: p95, median, dan CPU per request. CPU per request = selisih `TotalProcessorTime`
+     proses node sebelum/sesudah tes ÷ jumlah request.
+   - `PROFILE=stress`: step knee dan error rate.
+
+Data uji diberi awalan `LT ` (aplikasi) dan `lt-` (domain), dihapus di iterasi yang sama, dan sisanya
+dibersihkan di `teardown`.
+
+Catatan dari pengukuran pertama (refactor modul applications + identity providers, Desember 2026):
+- Di bawah titik jenuh, versi refactor ±13% lebih hemat CPU per request.
+- Saat kelebihan beban, bottleneck pindah ke pool koneksi DB: Prisma melempar `P2028` (transaksi gagal
+  mendapat koneksi dalam 2 detik). `DATABASE_POOL_MAX=20` menghilangkan error tersebut. Pastikan
+  pool × jumlah replika tetap di bawah `max_connections` Postgres.
+
+### Bersihkan setelah selesai
+
+```sql
+DELETE FROM "AdminSession" WHERE "administratorId" IN (SELECT id FROM "Administrator" WHERE email = 'loadtest-admin@thermis.test');
+UPDATE "Administrator" SET status = 'SUSPENDED' WHERE email = 'loadtest-admin@thermis.test';
+```
+
+Akun tidak dihapus agar jejak audit (aksi yang dicatat atas nama akun ini) tetap utuh. Menjalankan
+`admin-session.mts` lagi akan mengaktifkannya kembali.

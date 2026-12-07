@@ -11,7 +11,7 @@
 import type { IdentityProviderData } from "@thermis/shared";
 import { identityProviderInputSchema } from "@thermis/shared";
 import { SYSTEM_ACTOR, type AppContext } from "../context.js";
-import { IdentityProviderService } from "../modules/identity-providers/identity-provider.service.js";
+import { createIdentityProviderServices } from "../composition-root.js";
 
 type Env = Record<string, string | undefined>;
 const val = (env: Env, k: string) => env[k]?.trim() || undefined;
@@ -92,7 +92,7 @@ export function azureProvidersFromEnv(env: Env): AzureProviderFromEnv[] {
 export async function seedAzureProviders(ctx: AppContext, env: Env, log: (...a: unknown[]) => void) {
   const wanted = azureProvidersFromEnv(env);
   if (!wanted.length) return log("azure providers: none configured in env (AZURE_AD_* / AZURE_B2C_*), skipped");
-  const svc = new IdentityProviderService(ctx);
+  const { commands: svc } = createIdentityProviderServices(ctx);
   for (const { slug, input, emailDomains, applications } of wanted) {
     const existing = await ctx.db.identityProvider.findUnique({ where: { slug }, select: { id: true, version: true } });
     const parsed = identityProviderInputSchema.safeParse(input);

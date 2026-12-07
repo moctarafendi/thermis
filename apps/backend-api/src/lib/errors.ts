@@ -53,3 +53,14 @@ export class AppError extends Error {
     return new AppError(502, "UPSTREAM_ERROR", message);
   }
 }
+
+/**
+ * Thrown by repositories when a write violates a unique constraint, so use cases can turn it
+ * into a meaningful conflict without knowing the database driver.
+ */
+export class UniqueConstraintError extends Error {
+  constructor(cause: unknown) {
+    super("Unique constraint violated", { cause });
+    this.name = "UniqueConstraintError";
+  }
+}
