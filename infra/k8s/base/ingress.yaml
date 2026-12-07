@@ -1,5 +1,6 @@
 # Only three hosts are public. The management API is reachable solely through the portal
-# (same-origin /api proxy); Hydra admin and the internal API are never routed.
+# (same-origin /api proxy); Hydra admin and the internal API are never routed. The issuer host goes
+# to the OIDC gateway (Duende-style /connect/* endpoints), which forwards to Hydra's public port.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -18,4 +19,4 @@ spec:
     - host: login.thermis.example.com
       http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: auth, port: { name: http } } } }] }
     - host: id.thermis.example.com
-      http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: hydra-public, port: { name: public } } } }] }
+      http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: gateway, port: { name: http } } } }] }

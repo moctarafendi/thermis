@@ -7,14 +7,18 @@ import type { OAuth2Api } from "@ory/hydra-client-fetch";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import type { AuthEnv } from "./env.js";
-import type { InternalApi } from "./internal-api.js";
-import { accountRouter } from "./routes/account.js";
-import { flowRouter } from "./routes/flows.js";
-import { html, layout } from "./views.js";
+import type { ManagementApi } from "./application/ports.js";
+import { createFlowKit } from "./api/flow-kit.js";
+import { accountRouter } from "./api/routes/account.routes.js";
+import { consentRoutes } from "./api/routes/consent.routes.js";
+import { federationRoutes } from "./api/routes/federation.routes.js";
+import { loginRoutes } from "./api/routes/login.routes.js";
+import { logoutRoutes } from "./api/routes/logout.routes.js";
+import { html, layout } from "./api/views.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: InternalApi; logger: Logger }): Express {
+export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: ManagementApi; logger: Logger }): Express {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", deps.env.TRUST_PROXY);
@@ -53,7 +57,11 @@ export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: Inter
   app.get("/health/live", (_req, res) => res.json({ status: "ok" }));
   // Duende-compatible /api/PasswordHistory and /Account/* (routed here from the issuer host).
   app.use(accountRouter(deps));
-  app.use(flowRouter(deps));
+  const kit = createFlowKit(deps);
+  app.use(loginRoutes(deps, kit));
+  app.use(federationRoutes(deps, kit));
+  app.use(consentRoutes(deps, kit));
+  app.use(logoutRoutes(deps, kit));
   app.use((_req, res) => res.status(404).type("html").send(layout("Not found", html`<h1>Page not found</h1>`, { basePath: deps.env.basePath })));
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     deps.logger.error({ err }, "unhandled error in login app");

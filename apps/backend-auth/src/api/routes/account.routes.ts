@@ -3,9 +3,9 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { EncryptJWT, jwtDecrypt } from "jose";
 import type { OAuth2Api } from "@ory/hydra-client-fetch";
 import type { Logger } from "pino";
-import type { AuthEnv } from "../env.js";
-import { isGone } from "../hydra.js";
-import type { InternalApi } from "../internal-api.js";
+import type { AuthEnv } from "../../env.js";
+import { isGone } from "../../infrastructure/hydra-admin.js";
+import type { ManagementApi } from "../../application/ports.js";
 import { dotnetLocalIso, errorMessage, pickCaseInsensitive, problemDetails, queryValue, traceIdentifier } from "../duende-compat.js";
 import { html, layout } from "../views.js";
 
@@ -24,7 +24,7 @@ import { html, layout } from "../views.js";
 interface Deps {
   env: AuthEnv;
   hydra: OAuth2Api;
-  api: InternalApi;
+  api: ManagementApi;
   logger: Logger;
 }
 

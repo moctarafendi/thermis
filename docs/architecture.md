@@ -160,8 +160,8 @@ The API uses a layered (Clean Architecture) structure, the same split a .NET sol
 `*.Api`, `*.Application`, `*.Domain` and `*.Infrastructure` projects. Every module follows it:
 applications, identity providers, e-mail domains, the catalog (scopes, API resources + permissions,
 token policies), the audit log, reconciliation, administrators + local accounts, security (keys,
-tokens, sessions), the dashboard, password history and administrator sign-in. Hydra-facing callbacks
-that are not portal features (token hook, login-app endpoints) stay in `src/internal/`.
+tokens, sessions), the dashboard, password history, administrator sign-in, and the private API of
+the login app and Hydra's token hook (`application/login-support`, `api/controllers/internal.controller.ts`).
 
 ```
 src/
@@ -170,7 +170,6 @@ src/
   domain/<module>/      entities and business rules; no Prisma, Express or Hydra SDK   (≈ Thermis.Domain)
   infrastructure/       Prisma repositories, Hydra/OIDC clients                         (≈ Thermis.Infrastructure)
   composition-root.ts   picks the implementation for every port                        (≈ Program.cs service registration)
-  internal/             endpoints for Hydra and the login app (token hook, login context, ...)
 ```
 
 Dependencies point inwards only: `api → application → domain`, and `infrastructure` implements the
@@ -299,7 +298,7 @@ without rotating real keys. Known quirk kept by the refactor: `redact` treats ev
 | Password wrongly accepted/rejected (username parts, reuse, expiry date, trimming) | `domain/password-history/password-history.ts` |
 | API key check, order of checks, response outcome | `application/password-history/record-password-change.ts` |
 | Concurrency / locking per username, query order | `infrastructure/persistence/prisma-password-history.store.ts` |
-| Endpoint, logging | `internal/internal.routes.ts` (`/internal/v1/password-history`) |
+| Endpoint, logging | `api/controllers/internal.controller.ts` (`/internal/v1/password-history`) |
 
 ### Where to look when fixing a bug (administrator sign-in)
 
@@ -321,6 +320,20 @@ behaviour is covered by `test/integration/*.test.ts` (`RUN_INTEGRATION=1`, needs
 + the OIDC gateway + `yarn dev:api` running, and `ALLOW_INSECURE_DISCOVERY=true` for the
 identity-provider tests, which use the local Hydra as the upstream provider).
 
+### Where to look when fixing a bug (login app support API, token hook)
+
+| Symptom | File |
+|---|---|
+| Wrong status, service-token / hook-key check, request validation on `/internal/v1/*` | `api/controllers/internal.controller.ts` |
+| Login page shows the wrong providers, home-realm routing, provider config, consent page data | `application/login-support/login-page.service.ts` |
+| Local password check, lockout, federated subject, profile of a subject, auth events | `application/login-support/sign-in.service.ts`; rules in `domain/login/login.ts` |
+| Token refused or missing permissions/static claims | `domain/token-hook/token-hook.ts`, `application/login-support/token-hook.service.ts` (5 s policy cache) |
+| Wrong query | `infrastructure/persistence/prisma-login-support.repository.ts` |
+| Token statistics on the dashboard | `infrastructure/persistence/token-issuance-buffer.ts` |
+
+Login context and the token-hook policy are cached for 5 seconds: disabling an application or a
+provider takes effect within that time. Covered by `test/integration/internal.test.ts`.
+
 ### Adding a module or a feature
 
 1. Put the rules in `domain/<module>/` as pure functions and unit-test them in `test/domain/`.
@@ -334,6 +347,70 @@ identity-provider tests, which use the local Hydra as the upstream provider).
 5. Run `yarn typecheck` and `RUN_INTEGRATION=1 yarn test` (integration files run one at a time:
    they share the local PostgreSQL + Hydra stack). When changing existing behaviour, write a
    characterization test against the old code first.
+
+## Login app (`apps/backend-auth`)
+
+Same layering as the API, for an HTML application:
+
+```
+src/
+  api/routes/        login (page, local, e-mail first, password reset), federation (upstream IdP +
+                     callback), consent, logout, account (Duende-compatible endpoints)
+  api/flow-kit.ts    shared pages, the login gate as HTTP, the login page, CSRF, reset cookie
+  api/               cookies (CSRF, federation transaction), views, public path, Duende formats
+  application/       ports.ts (management API + Hydra admin), login-gate.ts (policy + accept/deny in Hydra)
+  domain/            login-policy, consent-session (token claims), federation (claims -> profile),
+                     home-realm, reauth
+  infrastructure/    Hydra admin client, management API client, upstream OIDC (openid-client), B2C fix
+```
+
+| Symptom | File |
+|---|---|
+| Application refused at sign-in (not registered, disabled, PKCE) | `domain/login-policy.ts`, `application/login-gate.ts` |
+| Wrong claims in ID / access token after consent | `domain/consent-session.ts` |
+| Wrong profile, subject or tenant check for an upstream sign-in | `domain/federation.ts` |
+| E-mail-first routing, password reset target | `domain/home-realm.ts` |
+| Page content, redirects, cookies | `api/routes/*.routes.ts`, `api/flow-kit.ts` |
+
+Flows are covered end to end with a fake Hydra and management API in `test/flows.test.ts`. Known
+behaviour: the federation transaction cookie is stateless (JWE); a replayed callback within its 10
+minutes passes the cookie check and then fails at the (single-use) upstream code exchange.
+
+## Logging
+
+All Node services follow one convention (`packages/server-kit/src/logging.ts`; the dependency-free
+gateway mirrors it in `tools/oidc-gateway/src/logger.mjs`):
+
+| Variable | Values | Effect |
+|---|---|---|
+| `LOG_ENABLED` | `true` (default) / `false` | logging on/off |
+| `LOG_LEVEL` | `error`, `warn`, `info` (default), `debug`, `trace` | lowest level written |
+| `LOG_FORMAT` | `json` (default; `pretty` in development) | one JSON line per event, or human readable |
+
+Every line carries `time` (ISO), `level` (text), `service` (`thermis-api`, `thermis-auth`,
+`oidc-gateway`) and `msg`; errors carry `err` with type, message and stack; secrets are redacted.
+Errors reach the log from one place per service: the API's `errorHandler` (5xx and unhandled), the
+login app's error handler, the gateway's request handler, plus `uncaughtException` (fatal, process
+exits and is restarted) and `unhandledRejection` handlers. To ship to Grafana, run Grafana Alloy (or
+Promtail) next to the containers and send stdout to Loki: no application change is needed.
+
+## Operations
+
+- **Hydra janitor.** Hydra never deletes expired tokens or finished login/consent requests; the
+  tables grow until every query slows down. `hydra janitor` (part of the Hydra binary, free) removes
+  rows that can no longer be used and are older than 24 hours: Kubernetes CronJob
+  `infra/k8s/base/hydra-janitor.yaml` (daily 02:17), docker-compose service `hydra-janitor`
+  (`HYDRA_JANITOR_INTERVAL_SECONDS`), local `scripts/hydra-janitor.sh`.
+- **Gateway in Kubernetes.** The issuer host routes to the `gateway` Deployment
+  (`infra/k8s/base/gateway.yaml`, image from `infra/docker/gateway.Dockerfile`), which forwards to
+  Hydra's public port. Without it the Duende-style `/connect/*` paths do not exist.
+- **Running Hydra without `--dev`.** `--dev` allows `http://` issuer/URLs and non-secure cookies;
+  never use it in production. docker-compose keeps `--dev` by default (the default `.env` uses
+  `http://`): set `HYDRA_SERVE_FLAGS=` (empty) once the issuer, login app and portal are served over
+  HTTPS. Hydra then refuses an `http://` issuer and sets `Secure` cookies, so TLS must terminate in
+  front of it (reverse proxy) and the public URLs (`HYDRA_ISSUER`, login/consent/logout URLs,
+  `PORTAL_ORIGIN`, `AUTH_APP_PUBLIC_URL`) must all be `https://`. The Kubernetes manifests already run
+  without `--dev`.
 
 ## Data ownership and consistency
 

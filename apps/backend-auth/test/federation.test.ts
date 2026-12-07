@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mapProfile, upstreamAddresses } from "../src/federation.js";
-import type { ProviderRuntime } from "../src/internal-api.js";
+import { mapProfile, upstreamAddresses } from "../src/domain/federation.js";
+import type { ProviderRuntime } from "../src/infrastructure/internal-api.js";
 
 const provider = (type: ProviderRuntime["type"], claimMappings: ProviderRuntime["claimMappings"] = []) =>
   ({ id: "p", slug: "p", name: "P", type, trustEmail: true, claimMappings }) as unknown as ProviderRuntime;

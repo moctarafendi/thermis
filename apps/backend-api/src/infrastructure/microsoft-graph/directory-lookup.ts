@@ -16,17 +16,9 @@ import type { Logger } from "pino";
  */
 export type LookupOutcome = "found" | "not_found" | "unavailable";
 
-export interface DirectoryTarget {
-  providerId: string;
-  type: "ENTRA_ID" | "AZURE_AD_B2C" | "ENTRA_EXTERNAL_ID";
-  clientId: string;
-  clientSecret: string;
-  /** Directory (tenant) GUID or verified domain used for the client-credentials token. */
-  tenantId: string;
-  cloudInstance: string;
-  /** B2C / External ID: issuer of local-account identities, e.g. contoso.onmicrosoft.com */
-  identityIssuer: string | null;
-}
+import type { DirectoryTarget } from "../../domain/login/login.js";
+
+export type { DirectoryTarget };
 
 /** Graph host for each Microsoft cloud Thermis supports. */
 const GRAPH_HOSTS: Record<string, string> = {

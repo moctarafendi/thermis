@@ -12,6 +12,10 @@ import { SigningKeyService } from "./application/security/signing-key.service.js
 import { TokenService } from "./application/security/token.service.js";
 import { DashboardQueryService } from "./application/dashboard/dashboard-query.service.js";
 import { AdminSignInService } from "./application/auth/admin-sign-in.service.js";
+import { LoginPageService } from "./application/login-support/login-page.service.js";
+import { SignInService } from "./application/login-support/sign-in.service.js";
+import { TokenHookService } from "./application/login-support/token-hook.service.js";
+import type { InternalServices } from "./api/controllers/internal.controller.js";
 import { ReconciliationService } from "./application/reconciliation/reconciliation.service.js";
 import { ApiResourceService } from "./application/catalog/api-resource.service.js";
 import { ScopeService } from "./application/catalog/scope.service.js";
@@ -23,7 +27,7 @@ import type { IdentityProviderOptions } from "./application/identity-providers/p
 import { ProviderHealthService } from "./application/identity-providers/provider-health.service.js";
 import { ProviderMetadataResolver } from "./application/identity-providers/provider-metadata.resolver.js";
 import type { AppContext } from "./context.js";
-import { hashPassword } from "./security/password.js";
+import { dummyPasswordHash, hashPassword, verifyPassword } from "./security/password.js";
 import { newSessionToken, sha256 } from "./http/middleware.js";
 import { GatewayOidcEndpointsProvider } from "./infrastructure/oidc/oidc-endpoints.provider.js";
 import { OpenIdAdminOidcClient } from "./infrastructure/oidc/openid-admin-oidc-client.js";
@@ -31,6 +35,10 @@ import { ServerKitOidcProviderProbe } from "./infrastructure/oidc/server-kit-oid
 import { PrismaAdministratorRepository } from "./infrastructure/persistence/prisma-administrator.repository.js";
 import { PrismaDashboardReadModel } from "./infrastructure/persistence/prisma-dashboard.read-model.js";
 import { PrismaAdminSessionRepository, PrismaLoginTransactionStore } from "./infrastructure/persistence/prisma-admin-sign-in.repository.js";
+import { DirectoryLookup } from "./infrastructure/microsoft-graph/directory-lookup.js";
+import { PrismaLoginSupportRepository } from "./infrastructure/persistence/prisma-login-support.repository.js";
+import { prismaHistoryStore } from "./infrastructure/persistence/prisma-password-history.store.js";
+import { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
 import { PrismaApiResourceRepository } from "./infrastructure/persistence/prisma-api-resource.repository.js";
 import { PrismaApplicationRepository } from "./infrastructure/persistence/prisma-application.repository.js";
 import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-audit-log.repository.js";
@@ -155,4 +163,20 @@ export function createAdminSignInService(ctx: AppContext): AdminSignInService {
     },
   };
   return new AdminSignInService(oidc, new PrismaLoginTransactionStore(ctx.db), new PrismaAdminSessionRepository(ctx.db), tokens, ctx.env.SESSION_TTL_MINUTES * 60_000, ctx.logger);
+}
+
+/** The private API of the login app and Hydra's token hook. */
+export function createInternalServices(ctx: AppContext): InternalServices {
+  const repository = new PrismaLoginSupportRepository(ctx.db);
+  const directory = new DirectoryLookup(ctx.logger.child({ component: "directory-lookup" }));
+  const tokenStats = ctx.tokenStats ?? new TokenIssuanceBuffer(ctx.db, ctx.logger).start();
+  return {
+    loginPage: new LoginPageService(repository, ctx.vault, directory, ctx.env.ALLOW_INSECURE_DISCOVERY, ctx.logger),
+    signIn: new SignInService(repository, { verify: verifyPassword, dummyHash: dummyPasswordHash }),
+    tokenHook: new TokenHookService(repository, tokenStats),
+    passwordHistory: {
+      store: prismaHistoryStore(ctx.db),
+      config: { apiSecret: ctx.env.PASSWORD_HISTORY_API_SECRET, pepper: ctx.env.PASSWORD_HISTORY_PEPPER, limit: ctx.env.PASSWORD_HISTORY_LIMIT },
+    },
+  };
 }

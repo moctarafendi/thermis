@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createLogger } from "../src/lib/logger.js";
 import { Prisma, type Db } from "../src/lib/prisma.js";
-import { TokenIssuanceBuffer } from "../src/internal/token-stats.js";
+import { TokenIssuanceBuffer } from "../src/infrastructure/persistence/token-issuance-buffer.js";
 
 interface Call {
   sql: string;

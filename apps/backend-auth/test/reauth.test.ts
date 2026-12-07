@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reauthenticationUrl } from "../src/reauth.js";
+import { reauthenticationUrl } from "../src/domain/reauth.js";
 
 const base = "http://localhost:4444/oauth2/auth?response_type=code&client_id=portal&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&scope=openid&state=abc12345xyz";
 

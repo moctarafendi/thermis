@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MESSAGES, decideHomeRealm, isB2cForgotPassword, passwordResetTarget, usesHomeRealmDiscovery } from "../src/home-realm.js";
-import type { HomeRealmResult } from "../src/internal-api.js";
+import { MESSAGES, decideHomeRealm, isB2cForgotPassword, passwordResetTarget, usesHomeRealmDiscovery } from "../src/domain/home-realm.js";
+import type { HomeRealmResult } from "../src/infrastructure/internal-api.js";
 
 const AAD = { id: "aad", slug: "astra-aad", name: "Astra AD", type: "ENTRA_ID", label: "Astra", isDefault: true, hasEmailDomains: true };
 const B2C = { id: "b2c", slug: "astra-b2c", name: "Affco", type: "AZURE_AD_B2C", label: "Affco", isDefault: false, hasEmailDomains: true };

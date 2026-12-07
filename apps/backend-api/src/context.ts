@@ -1,7 +1,7 @@
 import type { Logger } from "pino";
 import type { Env } from "./config/env.js";
 import type { HydraAdmin } from "./hydra/hydra-admin.js";
-import type { TokenIssuanceBuffer } from "./internal/token-stats.js";
+import type { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
 import type { Db } from "./lib/prisma.js";
 import type { SecretVault } from "./security/vault.js";
 

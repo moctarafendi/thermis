@@ -7,6 +7,8 @@ resources:
   - namespace.yaml
   - config.yaml
   - hydra.yaml
+  - hydra-janitor.yaml
+  - gateway.yaml
   - api.yaml
   - auth.yaml
   - portal.yaml
@@ -22,4 +24,6 @@ images:
   - name: thermis/auth
     newTag: 0.1.0
   - name: thermis/portal
+    newTag: 0.1.0
+  - name: thermis/gateway
     newTag: 0.1.0

@@ -1,7 +1,8 @@
-import * as oidc from "openid-client";
-import { safeFetch, type SafeFetchOptions } from "@thermis/server-kit";
-import type { ProviderRuntime } from "./internal-api.js";
-import { fillMissingAccessToken } from "./b2c-token-response.js";
+// Claims of an upstream identity provider -> the Thermis profile and subject (pure functions).
+import type { ProviderRuntime } from "../application/ports.js";
+
+/** Validated ID token claims (as openid-client returns them). */
+export type IdTokenClaims = { sub: string } & Record<string, unknown>;
 
 export type Profile = {
   email?: string;
@@ -14,44 +15,8 @@ export type Profile = {
   roles?: string[];
 };
 
-/**
- * Builds an openid-client configuration from metadata that the management API has
- * already discovered and validated (issuer, endpoint hosts, HTTPS). Every outbound
- * call goes through the SSRF-safe fetcher, restricted to that provider's hosts.
- */
-export function relyingParty(p: ProviderRuntime): oidc.Configuration {
-  const o = p.oidc!;
-  const hosts = [...new Set([o.issuer, o.authorizationEndpoint, o.tokenEndpoint, o.jwksUri, o.userinfoEndpoint].filter(Boolean).map((u) => new URL(u!).hostname))];
-  const fetchOpts: SafeFetchOptions = { allowedHostSuffixes: hosts, allowLoopbackHttp: p.allowInsecure };
-  const server: oidc.ServerMetadata = {
-    // For Entra multi-tenant this is the `{tenantid}` template; openid-client resolves it
-    // per token from the `tid` claim, and tenantAllowed() restricts which tenants may sign in.
-    issuer: o.issuer,
-    authorization_endpoint: o.authorizationEndpoint,
-    token_endpoint: o.tokenEndpoint,
-    jwks_uri: o.jwksUri,
-    ...(o.userinfoEndpoint ? { userinfo_endpoint: o.userinfoEndpoint } : {}),
-    ...(o.endSessionEndpoint ? { end_session_endpoint: o.endSessionEndpoint } : {}),
-  };
-  const auth =
-    o.tokenEndpointAuthMethod === "none" || !o.clientSecret
-      ? oidc.None()
-      : o.tokenEndpointAuthMethod === "client_secret_basic"
-        ? oidc.ClientSecretBasic(o.clientSecret)
-        : oidc.ClientSecretPost(o.clientSecret);
-  const config = new oidc.Configuration(server, o.clientId, undefined, auth);
-  // B2C answers with an ID token only unless a resource scope is requested; see b2c-token-response.ts.
-  const idTokenOnly = p.type === "AZURE_AD_B2C";
-  config[oidc.customFetch] = (async (url: string, options: oidc.CustomFetchOptions) => {
-    const res = await safeFetch(url, { method: options.method, headers: options.headers as Record<string, string>, body: options.body as string | undefined, redirect: "manual" }, fetchOpts);
-    return idTokenOnly && String(url) === o.tokenEndpoint ? fillMissingAccessToken(res) : res;
-  }) as unknown as oidc.CustomFetch;
-  if (p.allowInsecure) oidc.allowInsecureRequests(config);
-  return config;
-}
-
 /** Stable upstream identifier. Entra `sub` is pairwise per app; `tid:oid` is not. */
-export function upstreamSubject(p: ProviderRuntime, claims: oidc.IDToken): string {
+export function upstreamSubject(p: ProviderRuntime, claims: IdTokenClaims): string {
   if ((p.type === "ENTRA_ID" || p.type === "ENTRA_EXTERNAL_ID") && typeof claims.oid === "string" && typeof claims.tid === "string") {
     return `${claims.tid}:${claims.oid}`;
   }
@@ -59,7 +24,7 @@ export function upstreamSubject(p: ProviderRuntime, claims: oidc.IDToken): strin
 }
 
 /** Entra multi-tenant: issuer validation proves *a* tenant signed in; restrict which. */
-export function tenantAllowed(p: ProviderRuntime, claims: oidc.IDToken): boolean {
+export function tenantAllowed(p: ProviderRuntime, claims: IdTokenClaims): boolean {
   if (p.type !== "ENTRA_ID" || !p.entra) return true;
   const tid = typeof claims.tid === "string" ? claims.tid.toLowerCase() : "";
   if (p.entra.tenancy === "MULTI_TENANT") return p.entra.allowedTenantIds.map((t) => t.toLowerCase()).includes(tid);

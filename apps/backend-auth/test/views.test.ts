@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { html, layout, raw } from "../src/views.js";
-import { mapProfile, tenantAllowed, upstreamSubject } from "../src/federation.js";
-import type { ProviderRuntime } from "../src/internal-api.js";
+import { html, layout, raw } from "../src/api/views.js";
+import { mapProfile, tenantAllowed, upstreamSubject } from "../src/domain/federation.js";
+import type { ProviderRuntime } from "../src/infrastructure/internal-api.js";
 
 describe("views", () => {
   it("escapes every interpolation", () => {

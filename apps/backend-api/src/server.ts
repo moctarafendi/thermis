@@ -3,14 +3,14 @@ import type { AppContext } from "./context.js";
 import { createApiApp, createInternalApp } from "./app.js";
 import { HydraAdmin } from "./hydra/hydra-admin.js";
 import { proxySettings, setOutboundTrace } from "@thermis/server-kit";
-import { createLogger } from "./lib/logger.js";
+import { createServiceLogger } from "./lib/logger.js";
 import { createPrisma } from "./lib/prisma.js";
-import { TokenIssuanceBuffer } from "./internal/token-stats.js";
+import { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
 import { createReconciliationService } from "./composition-root.js";
 import { AesGcmVault } from "./security/vault.js";
 
 const env = loadEnv();
-const logger = createLogger(env.LOG_LEVEL, env.NODE_ENV === "development");
+const logger = createServiceLogger(process.env, env.NODE_ENV === "development");
 
 // Every outbound request (discovery, JWKS, token endpoint probes, directory lookups): host, path, direct or via proxy, status, time.
 setOutboundTrace((e) => (e.error ? logger.warn({ outbound: e }, "outbound request failed") : logger.info({ outbound: e }, "outbound request")));

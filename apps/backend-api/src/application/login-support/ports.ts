@@ -1,0 +1,117 @@
+// Contracts behind the private API of the login app and Hydra's token hook
+// (≈ Thermis.Application/LoginSupport/Interfaces).
+import type { DirectoryTarget, LookupProvider } from "../../domain/login/login.js";
+import type { ClientPolicy } from "../../domain/token-hook/token-hook.js";
+
+export interface LoginContextRow {
+  application: { id: string; name: string; status: string; type: string; requirePkce: boolean; logoUrl: string | null };
+  /** Ordered by display order. */
+  providers: { id: string; slug: string; name: string; type: string; status: string; loginButtonLabel: string | null; isDefault: boolean; activeEmailDomains: number }[];
+}
+
+export interface EmailDomainRoute {
+  isActive: boolean;
+  groupLabel: string | null;
+  provider: LookupProvider & { slug: string; type: string; name: string; status: string; userLookupEnabled: boolean; passwordResetUrl: string | null };
+}
+
+export interface ProviderConfigRow {
+  id: string;
+  slug: string;
+  name: string;
+  type: string;
+  status: string;
+  trustEmail: boolean;
+  passwordResetUrl: string | null;
+  claimMappings: { sourceClaim: string; targetClaim: string }[];
+  oidc: {
+    issuer: string;
+    clientId: string;
+    clientSecretEnvelope: string | null;
+    tokenEndpointAuthMethod: string;
+    authorizationEndpoint: string;
+    tokenEndpoint: string;
+    userinfoEndpoint: string | null;
+    jwksUri: string;
+    endSessionEndpoint: string | null;
+    scopes: string[];
+    usePkce: boolean;
+  } | null;
+  entraId: { tenancy: "SINGLE_TENANT" | "MULTI_TENANT"; tenantId: string; allowedTenantIds: string[]; cloudInstance: string } | null;
+  azureB2c: { tenantName: string; tenantId: string; policy: string; customDomain: string | null } | null;
+  externalId: { tenantSubdomain: string; tenantId: string; customDomain: string | null } | null;
+}
+
+export interface ConsentContextRow {
+  application: { id: string; name: string; status: string; logoUrl: string | null };
+  claims: { claimName: string; source: string; value: string; target: string }[];
+}
+
+export interface CatalogScopeRow {
+  name: string;
+  displayName: string;
+  description: string | null;
+  kind: string;
+  claims: string[];
+  showInConsent: boolean;
+  apiResourceName: string | null;
+}
+
+export interface LocalAccountRow {
+  id: string;
+  email: string;
+  displayName: string;
+  passwordHash: string;
+  status: string;
+  failedAttempts: number;
+  lockedUntil: Date | null;
+}
+
+export type AuthEventType = "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "LOGIN_REJECTED" | "CONSENT_GRANTED" | "CONSENT_DENIED" | "LOGOUT";
+
+/** Queries and writes of the login-support use cases. */
+export interface LoginSupportRepository {
+  findLoginContext(clientId: string): Promise<LoginContextRow | null>;
+  findEmailDomainRoute(domain: string): Promise<EmailDomainRoute | null>;
+  /** The provider of the domain (whatever its state), or null when the domain is not registered. */
+  findDomainProvider(domain: string): Promise<{ id: string; changePasswordUrl: string | null } | null>;
+  /** First active Azure AD B2C provider with a change-password URL (display order, then creation). */
+  findDefaultB2cChangePassword(): Promise<{ id: string; changePasswordUrl: string } | null>;
+  findProviderBySlug(slug: string): Promise<ProviderConfigRow | null>;
+  findConsentContext(clientId: string): Promise<ConsentContextRow | null>;
+  listCatalogScopes(): Promise<CatalogScopeRow[]>;
+
+  /** Creates or updates the identity; an omitted profile keeps the stored one. Returns its id (the subject). */
+  upsertFederatedIdentity(i: { providerId: string; upstreamSubject: string; email: string | null; displayName: string | null; profile: Record<string, unknown> | undefined; at: Date }): Promise<string>;
+  findFederatedIdentity(id: string): Promise<{ providerId: string; providerType: string; profileClaims: unknown; email: string | null; displayName: string | null } | null>;
+  findLocalAccountById(id: string): Promise<LocalAccountRow | null>;
+  findLocalAccountByEmail(email: string): Promise<LocalAccountRow | null>;
+  setSignInState(accountId: string, state: { failedAttempts: number; lockedUntil: Date | null }): Promise<void>;
+  /** The active LOCAL identity provider, if any. */
+  findLocalProviderId(): Promise<string | null>;
+  recordAuthEvent(e: { type: AuthEventType; clientId: string | null; providerId: string | null; subject: string | null; reason: string | null }): Promise<void>;
+
+  findClientPolicy(clientId: string): Promise<ClientPolicy | null>;
+}
+
+export interface SecretDecryptor {
+  decrypt(envelope: string, context: string): string;
+}
+
+export interface DirectoryLookupPort {
+  userExists(target: DirectoryTarget, email: string): Promise<"found" | "not_found" | "unavailable">;
+}
+
+export interface PasswordVerifier {
+  verify(password: string, hash: string): Promise<boolean>;
+  /** A valid hash of nothing, verified for unknown accounts so their timing matches known ones. */
+  dummyHash(): Promise<string>;
+}
+
+export interface TokenStatsRecorder {
+  record(clientId: string, grantType: string, denied: boolean): void;
+}
+
+export interface Warner {
+  warn(obj: object, msg: string): void;
+}

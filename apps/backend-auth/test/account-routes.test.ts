@@ -4,9 +4,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { pino } from "pino";
 import { ResponseError } from "@ory/hydra-client-fetch";
 import { createAuthApp } from "../src/app.js";
-import { dotnetLocalIso, pickCaseInsensitive, queryValue } from "../src/duende-compat.js";
+import { dotnetLocalIso, pickCaseInsensitive, queryValue } from "../src/api/duende-compat.js";
 import { loadEnv } from "../src/env.js";
-import type { ChangePasswordTarget, PasswordHistoryResult } from "../src/internal-api.js";
+import type { ChangePasswordTarget, PasswordHistoryResult } from "../src/infrastructure/internal-api.js";
 
 const env = loadEnv({
   PUBLIC_URL: "https://stg-thermis.astra.co.id/auth",

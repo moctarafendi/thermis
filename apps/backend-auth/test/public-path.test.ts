@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadEnv } from "../src/env.js";
-import { basePathOf, publicPath, publicUrl } from "../src/public-path.js";
-import { layout, html } from "../src/views.js";
+import { basePathOf, publicPath, publicUrl } from "../src/api/public-path.js";
+import { layout, html } from "../src/api/views.js";
 
 describe("public path helpers", () => {
   it("derives the base path from PUBLIC_URL", () => {
@@ -41,7 +41,7 @@ describe("public path helpers", () => {
   });
 });
 
-import { incomingCallbackUrl } from "../src/public-path.js";
+import { incomingCallbackUrl } from "../src/api/public-path.js";
 
 describe("incomingCallbackUrl", () => {
   it("keeps the /auth prefix although the proxy stripped it from req.originalUrl", () => {

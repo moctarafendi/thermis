@@ -1,0 +1,61 @@
+# OIDC gateway: the public issuer host (id.thermis...) points here, not at Hydra. It serves the
+# Duende-style /connect/* endpoints, rewrites discovery, answers /connect/introspect and caches
+# discovery/JWKS (see tools/oidc-gateway/server.mjs). One Node process uses one CPU core, so it
+# scales with pods (HPA), one worker each.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels: { app: gateway }
+spec:
+  # replicas is managed by the HorizontalPodAutoscaler below (min 2).
+  selector: { matchLabels: { app: gateway } }
+  template:
+    metadata: { labels: { app: gateway } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: gateway
+          image: thermis/gateway
+          env:
+            - { name: UPSTREAM_URL, value: "http://hydra-public:4444" }
+            - { name: HYDRA_ADMIN_URL, value: "http://hydra-admin:4445" }
+            - { name: GATEWAY_WORKERS, value: "1" }
+            # Requests one pod keeps open at Hydra. Keep UPSTREAM_MAX_INFLIGHT x gateway pods (max 6)
+            # below Hydra's DSN max_conns x Hydra pods (min 2), leaving room for the API and login
+            # app: 8 x 6 = 48 < 40 x 2 = 80. Raise both together.
+            - { name: UPSTREAM_MAX_INFLIGHT, value: "8" }
+            - { name: JWKS_CACHE_SECONDS, value: "30" }
+            - name: LOG_LEVEL
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_LEVEL, optional: true } }
+          ports: [{ name: http, containerPort: 4444 }]
+          # Ready when Hydra answers through it (discovery is cached, so this is cheap).
+          readinessProbe: { httpGet: { path: /.well-known/openid-configuration, port: http }, periodSeconds: 10 }
+          livenessProbe: { tcpSocket: { port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: 200m, memory: 96Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway }
+spec:
+  selector: { app: gateway }
+  ports: [{ name: http, port: 4444, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: gateway }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: gateway }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: gateway }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: gateway } }

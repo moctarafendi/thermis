@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as oidc from "openid-client";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
-import { ID_TOKEN_ONLY_PLACEHOLDER, fillMissingAccessToken } from "../src/b2c-token-response.js";
+import { ID_TOKEN_ONLY_PLACEHOLDER, fillMissingAccessToken } from "../src/infrastructure/b2c-token-response.js";
 
 const json = (body: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json; charset=utf-8" }, ...init });

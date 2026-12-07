@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { basePathOf } from "./public-path.js";
+import { basePathOf } from "./api/public-path.js";
 
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),

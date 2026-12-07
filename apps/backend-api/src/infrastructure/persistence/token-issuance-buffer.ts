@@ -1,5 +1,5 @@
 import type { Logger } from "pino";
-import { Prisma, type Db } from "../lib/prisma.js";
+import { Prisma, type Db } from "../../lib/prisma.js";
 
 interface Pending {
   clientId: string;

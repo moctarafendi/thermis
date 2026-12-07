@@ -10,7 +10,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-ingress-controller }
 spec:
-  podSelector: { matchExpressions: [{ key: app, operator: In, values: [portal, auth, hydra] }] }
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [portal, auth, gateway] }] }
   ingress:
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } } }]
       ports: [{ port: 3000 }, { port: 3001 }, { port: 4444 }]
@@ -34,3 +34,7 @@ spec:
   ingress:
     - from: [{ podSelector: { matchLabels: { app: api } } }, { podSelector: { matchLabels: { app: auth } } }]
       ports: [{ port: 4445 }, { port: 4444 }]
+    # The gateway forwards public traffic (4444) and uses the admin API for introspection and the
+    # per-client CORS lookup (4445).
+    - from: [{ podSelector: { matchLabels: { app: gateway } } }]
+      ports: [{ port: 4444 }, { port: 4445 }]

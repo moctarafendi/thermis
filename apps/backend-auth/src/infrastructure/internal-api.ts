@@ -1,69 +1,9 @@
-/** Client for the management API's private listener. */
-export interface LoginContext {
-  registered: boolean;
-  application?: { id: string; name: string; status: string; type: string; requirePkce: boolean; logoUrl: string | null };
-  providers?: { id: string; slug: string; name: string; type: string; label: string; isDefault: boolean; hasEmailDomains: boolean }[];
-}
+/** Client for the management API's private listener (implements ManagementApi). */
+import type { LoginContext, HomeRealmResult, ProviderRuntime, ConsentContext, PasswordHistoryResult, ChangePasswordTarget, AuthEventType, ManagementApi } from "../application/ports.js";
 
-export type HomeRealmResult =
-  | { result: "invalid_email" }
-  | { result: "unknown_domain" }
-  | { result: "inactive_domain" }
-  | {
-      result: "ok";
-      email: string;
-      provider: { id: string; slug: string; type: string; name: string };
-      lookup: "found" | "not_found" | "unavailable" | "skipped";
-      passwordResetUrl: string | null;
-      groupLabel: string | null;
-    };
+export type { LoginContext, HomeRealmResult, ProviderRuntime, ConsentContext, PasswordHistoryResult, ChangePasswordTarget, AuthEventType } from "../application/ports.js";
 
-export interface ProviderRuntime {
-  id: string;
-  slug: string;
-  name: string;
-  type: "ENTRA_ID" | "AZURE_AD_B2C" | "ENTRA_EXTERNAL_ID" | "GENERIC_OIDC" | "LOCAL";
-  trustEmail: boolean;
-  passwordResetUrl: string | null;
-  claimMappings: { sourceClaim: string; targetClaim: string }[];
-  oidc: {
-    issuer: string;
-    clientId: string;
-    clientSecret: string | null;
-    tokenEndpointAuthMethod: string;
-    authorizationEndpoint: string;
-    tokenEndpoint: string;
-    userinfoEndpoint: string | null;
-    jwksUri: string;
-    endSessionEndpoint: string | null;
-    scopes: string[];
-    usePkce: boolean;
-  } | null;
-  entra: { tenancy: "SINGLE_TENANT" | "MULTI_TENANT"; tenantId: string; allowedTenantIds: string[] } | null;
-  allowInsecure: boolean;
-}
-
-export interface ConsentContext {
-  registered: boolean;
-  application?: { id: string; name: string; status: string; logoUrl: string | null };
-  scopes?: { name: string; displayName: string; description: string | null; kind: string; claims: string[]; showInConsent: boolean; apiResource: string | null }[];
-  claims?: { claimName: string; source: "STATIC" | "USER_CLAIM"; value: string; target: "ID_TOKEN" | "ACCESS_TOKEN" | "BOTH" }[];
-}
-
-export type PasswordHistoryResult =
-  | { outcome: "unauthorized" }
-  | { outcome: "invalid"; userMessage: string }
-  | { outcome: "rejected"; code: string; userMessage: string }
-  | { outcome: "ok"; row: { id: number; username: string; password: string; createdDate: string | null; expiredDate: string | null } };
-
-export type ChangePasswordTarget =
-  | { result: "invalid_email" }
-  | { result: "not_configured"; providerId?: string; source: "email_domain" | "default_b2c" }
-  | { result: "ok"; url: string; providerId: string; source: "email_domain" | "default_b2c" };
-
-export type AuthEventType = "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "LOGIN_REJECTED" | "CONSENT_GRANTED" | "CONSENT_DENIED" | "LOGOUT";
-
-export class InternalApi {
+export class InternalApi implements ManagementApi {
   constructor(private readonly baseUrl: string, private readonly token: string) {}
 
   private async call<T>(path: string, init: RequestInit = {}): Promise<T> {

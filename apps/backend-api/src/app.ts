@@ -5,17 +5,17 @@ import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import type { AppContext } from "./context.js";
 import { csrfProtection, errorHandler, requestId, requireAdmin, sessionLoader } from "./http/middleware.js";
-import { internalRouter } from "./internal/internal.routes.js";
 import { AppError } from "./lib/errors.js";
 import { applicationsController } from "./api/controllers/applications.controller.js";
 import { apiResourcesController, scopesController, tokenPoliciesController } from "./api/controllers/catalog.controller.js";
 import { auditLogsController } from "./api/controllers/audit-logs.controller.js";
 import { reconciliationController } from "./api/controllers/reconciliation.controller.js";
 import { administratorsController } from "./api/controllers/administrators.controller.js";
+import { internalController } from "./api/controllers/internal.controller.js";
 import { authController } from "./api/controllers/auth.controller.js";
 import { dashboardController } from "./api/controllers/dashboard.controller.js";
 import { securityController } from "./api/controllers/security.controller.js";
-import { createAdminSignInService, createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createDashboardQueryService, createEmailDomainService, createIdentityProviderServices, createReconciliationService, createSecurityServices } from "./composition-root.js";
+import { createAdminSignInService, createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createDashboardQueryService, createEmailDomainService, createIdentityProviderServices, createInternalServices, createReconciliationService, createSecurityServices } from "./composition-root.js";
 import { emailDomainsController } from "./api/controllers/email-domains.controller.js";
 import { identityProvidersController } from "./api/controllers/identity-providers.controller.js";
 
@@ -96,7 +96,7 @@ export function createInternalApp(ctx: AppContext): Express {
   app.use(pinoHttp({ logger: ctx.logger.child({ listener: "internal" }), genReqId: (req) => (req as express.Request).id, serializers: httpSerializers, autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false } }));
   app.use(express.json({ limit: "512kb" }));
   app.use("/health", healthRouter(ctx));
-  app.use("/internal", internalRouter(ctx));
+  app.use("/internal", internalController(createInternalServices(ctx), { serviceToken: ctx.env.INTERNAL_SERVICE_TOKEN, tokenHookKey: ctx.env.TOKEN_HOOK_KEY }, ctx.logger));
   app.use(errorHandler(ctx));
   return app;
 }

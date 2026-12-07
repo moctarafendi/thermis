@@ -1,4 +1,4 @@
-import type { HomeRealmResult, LoginContext } from "./internal-api.js";
+import type { HomeRealmResult, LoginContext } from "../application/ports.js";
 
 /**
  * Home-realm discovery decisions for the e-mail-first sign-in page.

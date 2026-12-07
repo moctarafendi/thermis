@@ -52,7 +52,9 @@ services:
 
   hydra:
     image: oryd/hydra:v26.2.0
-    command: serve all --config /etc/config/hydra/hydra.yml --dev
+    # --dev allows the http:// issuer and URLs this compose file uses by default. Behind HTTPS set
+    # HYDRA_SERVE_FLAGS= (empty) in .env: see docs/architecture.md "Running Hydra without --dev".
+    command: serve all --config /etc/config/hydra/hydra.yml ${HYDRA_SERVE_FLAGS---dev}
     volumes:
       - ../hydra/hydra.yml:/etc/config/hydra/hydra.yml:ro
     environment:
@@ -81,17 +83,43 @@ services:
       test: ["CMD", "hydra", "version"]
       interval: 10s
 
+  # Daily clean-up of Hydra's database (expired tokens, finished login/consent requests, expired
+  # grants). Hydra never deletes them itself. Interval: HYDRA_JANITOR_INTERVAL_SECONDS (default 1 day).
+  hydra-janitor:
+    image: oryd/hydra:v26.2.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        while true; do
+        hydra janitor -e -c /etc/config/hydra/hydra.yml --tokens --requests --grants --keep-if-younger 24h --batch-size 500 --limit 200000 || echo "hydra janitor failed";
+        sleep $${HYDRA_JANITOR_INTERVAL_SECONDS:-86400};
+        done
+    volumes:
+      - ../hydra/hydra.yml:/etc/config/hydra/hydra.yml:ro
+    environment:
+      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/hydra?sslmode=disable
+      HYDRA_JANITOR_INTERVAL_SECONDS: ${HYDRA_JANITOR_INTERVAL_SECONDS:-86400}
+    depends_on:
+      hydra-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   gateway:
     image: node:22-alpine
     working_dir: /app
     command: ["node", "server.mjs"]
     volumes:
-      - ../../tools/oidc-gateway/server.mjs:/app/server.mjs:ro
+      # server.mjs + src/ (the gateway is split into modules; no npm dependencies)
+      - ../../tools/oidc-gateway:/app:ro
     environment:
       PORT: "4444"
       HOST: 0.0.0.0
       UPSTREAM_URL: http://hydra:4446
       HYDRA_ADMIN_URL: http://hydra:4445
+      GATEWAY_WORKERS: ${GATEWAY_WORKERS:-1}
+      UPSTREAM_MAX_INFLIGHT: ${GATEWAY_UPSTREAM_MAX_INFLIGHT:-0}
+      LOG_ENABLED: ${LOG_ENABLED:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
 
     ports:
       - "4444:4444"
