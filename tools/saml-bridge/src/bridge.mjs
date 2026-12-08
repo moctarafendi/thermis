@@ -178,15 +178,28 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
     postToSp(res, tx.acs, signed, tx.relayState);
   };
 
-  const page = (res, status, title, text) => {
+  const page = (res, status, title, text, reference) => {
     res.writeHead(status, {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",
+      ...(reference ? { "x-correlation-id": reference } : {}),
     });
     res.end(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head>` +
-      `<body style="font-family:sans-serif;max-width:40rem;margin:4rem auto"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p></body></html>`);
+      `<body style="font-family:sans-serif;max-width:40rem;margin:4rem auto"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>` +
+      (reference ? `<p style="color:#666;font-size:.85em">Reference: <code>${escapeHtml(reference)}</code> (give this to support)</p>` : "") +
+      `</body></html>`);
+  };
+
+  /**
+   * Error page for a request the bridge will not answer with SAML (nothing verified to answer to). The
+   * page shows a correlation id; the log line with the same id has the cause.
+   */
+  const fail = (res, status, title, text, fields) => {
+    const correlationId = randomUUID();
+    log({ level: status >= 500 ? "error" : "warn", correlationId, status, ...fields });
+    page(res, status, title, text, correlationId);
   };
 
   async function handleAuthnRequest(req, res) {
@@ -195,11 +208,11 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
     let bindingName, xml, request, relayState;
     if (req.method === "GET") {
       bindingName = "redirect";
-      if (!query.SAMLRequest) return page(res, 400, "Invalid sign-in request", "SAMLRequest is missing.");
+      if (!query.SAMLRequest) return fail(res, 400, "Invalid sign-in request", "SAMLRequest is missing.", { msg: "AuthnRequest rejected", reason: "no_saml_request" });
       try {
         xml = zlib.inflateRawSync(Buffer.from(query.SAMLRequest, "base64"), { maxOutputLength: MAX_MESSAGE_BYTES }).toString("utf8");
       } catch {
-        return page(res, 400, "Invalid sign-in request", "SAMLRequest could not be decoded.");
+        return fail(res, 400, "Invalid sign-in request", "SAMLRequest could not be decoded.", { msg: "AuthnRequest rejected", reason: "undecodable" });
       }
       // The detached signature covers the query exactly as sent, minus Signature.
       request = { query, octetString: rawQuery.split("&").filter((kv) => !kv.startsWith("Signature=")).join("&") };
@@ -207,26 +220,31 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
     } else {
       bindingName = "post";
       const body = await readForm(req);
-      if (!body.SAMLRequest) return page(res, 400, "Invalid sign-in request", "SAMLRequest is missing.");
+      if (!body.SAMLRequest) return fail(res, 400, "Invalid sign-in request", "SAMLRequest is missing.", { msg: "AuthnRequest rejected", reason: "no_saml_request" });
       xml = Buffer.from(body.SAMLRequest, "base64").toString("utf8");
       request = { body };
       relayState = body.RelayState ?? "";
     }
-    if (relayState.length > MAX_RELAY_STATE) return page(res, 400, "Invalid sign-in request", "RelayState is too long.");
+    if (relayState.length > MAX_RELAY_STATE) {
+      return fail(res, 400, "Invalid sign-in request", "RelayState is too long.", { msg: "AuthnRequest rejected", reason: "relay_state_too_long", length: relayState.length });
+    }
 
     const issuer = requestIssuer(xml);
     const sp = issuer ? await serviceProviders.get(issuer) : null;
     if (!sp) {
-      log({ level: "warn", msg: "AuthnRequest from unknown service provider", issuer: issuer ?? null });
-      return page(res, 400, "Unknown application", "This application is not registered for SAML sign-in.");
+      return fail(res, 400, "Unknown application", "This application is not registered for SAML sign-in.", { msg: "AuthnRequest from unknown service provider", issuer: issuer ?? null });
     }
     const parser = sp.requireSignedAuthnRequests ? idp.signed : idp.unsigned;
     let info;
     try {
       info = await parser.parseLoginRequest(sp.sp, bindingName, request); // schema, signature, issuer
     } catch (err) {
-      log({ level: "warn", msg: "AuthnRequest rejected", sp: sp.name, error: String(err?.message ?? err) });
-      return page(res, 400, "Invalid sign-in request", "The sign-in request could not be verified.");
+      return fail(res, 400, "Invalid sign-in request", "The sign-in request could not be verified.", {
+        msg: "AuthnRequest rejected",
+        sp: sp.name,
+        reason: "verification_failed",
+        error: String(err?.message ?? err),
+      });
     }
     // Attributes samlify does not extract, read from the verified message.
     const ar =
@@ -235,10 +253,13 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
       ]).request ?? {};
     // A response only ever goes to an HTTP-POST ACS from the SP's metadata.
     if (ar.assertionConsumerServiceUrl && !sp.acsUrls.includes(ar.assertionConsumerServiceUrl)) {
-      log({ level: "warn", msg: "AuthnRequest asks for an unregistered ACS", sp: sp.name, acs: ar.assertionConsumerServiceUrl });
-      return page(res, 400, "Invalid sign-in request", "The response address is not registered for this application.");
+      return fail(res, 400, "Invalid sign-in request", "The response address is not registered for this application.", {
+        msg: "AuthnRequest asks for an unregistered ACS",
+        sp: sp.name,
+        acs: ar.assertionConsumerServiceUrl,
+      });
     }
-    if (!ar.id) return page(res, 400, "Invalid sign-in request", "The sign-in request has no ID.");
+    if (!ar.id) return fail(res, 400, "Invalid sign-in request", "The sign-in request has no ID.", { msg: "AuthnRequest rejected", sp: sp.name, reason: "no_id" });
 
     const secrets = oidc.newSecrets();
     const acs = ar.assertionConsumerServiceUrl || sp.acs;
@@ -251,11 +272,25 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
 
   async function handleCallback(req, res, url) {
     const state = url.searchParams.get("state") ?? "";
-    const { data: tx, clear } = transactions.finish(state, req.headers.cookie);
+    const { data: tx, clear, reason } = transactions.finish(state, req.headers.cookie);
     if (clear) res.setHeader("set-cookie", clear); // the transaction is over, whatever happens next
-    if (!tx) return page(res, 400, "Sign-in expired", "This sign-in is unknown, already finished or expired. Start again from the application.");
+    if (!tx) {
+      // no_cookie: another browser, cookies blocked, or the callback opened twice; expired: took longer than
+      // SAML_TRANSACTION_SECONDS; invalid: tampered or SAML_TRANSACTION_SECRET differs between pods.
+      return fail(res, 400, "Sign-in expired", "This sign-in is unknown, already finished or expired. Start again from the application.", {
+        msg: "sign-in callback without a usable transaction",
+        reason,
+        oidcError: url.searchParams.get("error")?.slice(0, 64) ?? null,
+      });
+    }
     const sp = await serviceProviders.get(tx.sp);
-    if (!sp || !sp.acsUrls.includes(tx.acs)) return page(res, 400, "Unknown application", "This application is no longer registered for SAML sign-in.");
+    if (!sp || !sp.acsUrls.includes(tx.acs)) {
+      return fail(res, 400, "Unknown application", "This application is no longer registered for SAML sign-in.", {
+        msg: "service provider removed or changed during sign-in",
+        entityId: tx.sp,
+        requestId: tx.requestId,
+      });
+    }
     const oidcError = url.searchParams.get("error");
     if (oidcError) {
       const error = oidcError === "access_denied" ? SAML_ERRORS.accessDenied : LOGIN_REQUIRED_ERRORS.has(oidcError) ? SAML_ERRORS.loginRequired : SAML_ERRORS.signInFailed;
@@ -329,11 +364,15 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
       if (path === CALLBACK_PATH && req.method === "GET") return await handleCallback(req, res, url);
       res.writeHead(404, { "content-type": "text/plain" }).end("not found");
     } catch (err) {
-      log({ level: "error", msg: "request failed", path, error: String(err?.message ?? err) });
-      if (!res.headersSent) {
-        if (path === "/health/ready") res.writeHead(503, { "content-type": "text/plain" }).end("not ready");
-        else page(res, err.status ?? 500, "Sign-in failed", "Something went wrong. Try again later.");
-      } else res.destroy();
+      if (res.headersSent) {
+        log({ level: "error", msg: "request failed", path, error: String(err?.message ?? err) });
+        return void res.destroy();
+      }
+      if (path === "/health/ready") {
+        log({ level: "warn", msg: "not ready", error: String(err?.message ?? err) });
+        return void res.writeHead(503, { "content-type": "text/plain" }).end("not ready");
+      }
+      fail(res, err.status ?? 500, "Sign-in failed", "Something went wrong. Try again later.", { msg: "request failed", path, error: String(err?.message ?? err) });
     }
   });
   return { server, entityID, metadataXml };

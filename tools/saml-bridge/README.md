@@ -92,6 +92,25 @@ The correlation id is in the bridge's log line `SAML error response issued` with
 the bridge cannot trust (unknown SP, bad signature, unregistered ACS, expired or foreign sign-in) get
 an error page instead: there is no verified address to answer to.
 
+## Debugging
+
+- **Every error page has a reference** (`Reference: <uuid>` on the page, `X-Correlation-Id` header).
+  The bridge's log line with the same `correlationId` has the cause: `AuthnRequest rejected` with
+  `reason` (`verification_failed` + samlify's error, `no_saml_request`, `undecodable`,
+  `relay_state_too_long`, `no_id`), `AuthnRequest from unknown service provider` (`issuer`),
+  `AuthnRequest asks for an unregistered ACS`, `sign-in callback without a usable transaction`
+  (`reason`: `no_cookie` = other browser / cookies blocked / callback opened twice, `expired`,
+  `invalid` = tampered or `SAML_TRANSACTION_SECRET` differs between pods, `state_mismatch`).
+- **SAML error responses** carry the correlation id in `StatusMessage`; the log line `SAML error
+  response issued` has the cause (`oidcError`, the token error, the missing NameID format).
+- **Successful sign-ins** log `AuthnRequest accepted` and `SAML response issued` with the AuthnRequest
+  ID (`requestId`) and the user's `sub`.
+- SAML messages are not logged (personal data). To see the XML exchanged with an SP, use a browser
+  extension such as SAML-tracer: both directions pass through the browser.
+- Library notices (samlify's `console.warn`) are written as JSON `library notice` lines at debug level.
+- End to end through the real login app and API: `scripts/e2e/saml-stack.mts`; load:
+  `scripts/loadtest/saml.k6.js` (both described in `scripts/loadtest/README.md`).
+
 ## Security notes
 
 - **Schema validation** uses `libxml2-wasm` (pinned). The validator samlify suggests,

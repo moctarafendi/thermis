@@ -42,19 +42,26 @@ export function createTransactionStore({ secret, lifetimeMs = 600_000, secure = 
       const value = seal({ ...data, state, exp: now() + lifetimeMs });
       return { state, setCookie: `${cookieName(state)}=${value}; ${attributes(Math.ceil(lifetimeMs / 1000))}` };
     },
-    /** Finishes a sign-in: the data for `state` from the request's cookies, or null. Always clears. */
+    /**
+     * Finishes a sign-in: { data, clear, reason } for `state` from the request's cookies. `data` is null
+     * when it cannot be used; `reason` says why (no_state, no_cookie, invalid, state_mismatch, expired).
+     * Always returns the header that clears the cookie.
+     */
     finish(state, cookieHeader) {
       const clear = state ? `${cookieName(state)}=; ${attributes(0)}` : null;
-      if (!state) return { data: null, clear };
+      if (!state) return { data: null, clear, reason: "no_state" };
       const name = cookieName(state);
       const value = String(cookieHeader ?? "")
         .split(";")
         .map((c) => c.trim())
         .find((c) => c.startsWith(`${name}=`))
         ?.slice(name.length + 1);
-      const data = value ? unseal(value) : null;
-      const valid = data && data.state === state && typeof data.exp === "number" && data.exp > now();
-      return { data: valid ? data : null, clear };
+      if (!value) return { data: null, clear, reason: "no_cookie" };
+      const data = unseal(value);
+      if (!data) return { data: null, clear, reason: "invalid" }; // tampered, or sealed with another secret
+      if (data.state !== state) return { data: null, clear, reason: "state_mismatch" };
+      if (!(typeof data.exp === "number" && data.exp > now())) return { data: null, clear, reason: "expired" };
+      return { data, clear, reason: null };
     },
   };
 }

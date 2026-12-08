@@ -245,7 +245,12 @@ test("AuthnRequest: unknown SP, foreign ACS URL, oversized RelayState are reject
   const unknown = await signIn(spLate);
   assert.equal(unknown.stoppedAt, "sso");
   assert.equal(unknown.res.status, 400);
-  assert.match(await unknown.res.text(), /not registered/);
+  const unknownPage = await unknown.res.text();
+  assert.match(unknownPage, /not registered/);
+  // The page shows a reference; the log line with the same id says why.
+  const ref = unknownPage.match(/Reference: <code>([0-9a-f-]{36})<\/code>/)[1];
+  assert.equal(unknown.res.headers.get("x-correlation-id"), ref);
+  assert.ok(logs.some((l) => l.correlationId === ref && l.msg === "AuthnRequest from unknown service provider" && l.issuer === spLate.entityID));
 
   const acs = await signIn(sp, `?acs=${encodeURIComponent("https://evil.example/acs")}`);
   assert.equal(acs.stoppedAt, "sso");
@@ -287,6 +292,8 @@ test("callback: needs the browser that started the sign-in, works once, rejects 
   const stranger = await browser()(callback);
   assert.equal(stranger.status, 400);
   assert.match(await stranger.text(), /expired/);
+  const strangerRef = stranger.headers.get("x-correlation-id");
+  assert.ok(logs.some((l) => l.correlationId === strangerRef && l.reason === "no_cookie"), "callback without the cookie is logged");
   assert.equal((await go(callback)).status, 200);
   assert.equal((await go(callback)).status, 400, "second use");
 
@@ -295,6 +302,7 @@ test("callback: needs the browser that started the sign-in, works once, rejects 
   const state = new URL(cb2).searchParams.get("state");
   const forged = await fetch(cb2, { headers: { cookie: `thermis_saml_tx_${state.slice(0, 16)}=${Buffer.from("x".repeat(64)).toString("base64url")}` }, redirect: "manual" });
   assert.equal(forged.status, 400);
+  assert.ok(logs.some((l) => l.correlationId === forged.headers.get("x-correlation-id") && l.reason === "invalid"));
 });
 
 test("sign-in cancelled or denied: B2C-style signed error Response to the SP's ACS, RelayState kept", async () => {

@@ -3502,6 +3502,7 @@ __metadata:
     "@ory/hydra-client-fetch": "npm:26.2.0"
     "@prisma/adapter-pg": "npm:7.10.1"
     "@prisma/client": "npm:7.10.1"
+    "@thermis/saml-bridge": "workspace:*"
     "@thermis/server-kit": "workspace:*"
     "@thermis/shared": "workspace:*"
     "@types/cookie-parser": "npm:1.4.9"
@@ -3609,7 +3610,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@thermis/saml-bridge@workspace:tools/saml-bridge":
+"@thermis/saml-bridge@workspace:*, @thermis/saml-bridge@workspace:tools/saml-bridge":
   version: 0.0.0-use.local
   resolution: "@thermis/saml-bridge@workspace:tools/saml-bridge"
   dependencies:

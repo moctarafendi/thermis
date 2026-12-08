@@ -5,7 +5,7 @@ metadata:
   name: saml-bridge
   labels: { app: saml-bridge }
 spec:
-  replicas: 2
+  # replicas is managed by the HorizontalPodAutoscaler below (min 2).
   selector: { matchLabels: { app: saml-bridge } }
   template:
     metadata: { labels: { app: saml-bridge } }
@@ -54,6 +54,19 @@ metadata: { name: saml-bridge }
 spec:
   selector: { app: saml-bridge }
   ports: [{ name: http, port: 4600, targetPort: http }]
+---
+# One Node process per pod (one core). Per sign-in the bridge verifies an XML signature, signs one
+# response and makes three calls to the gateway; scale on CPU like the gateway.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: saml-bridge }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: saml-bridge }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

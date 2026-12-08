@@ -201,3 +201,29 @@ UPDATE "Administrator" SET status = 'SUSPENDED' WHERE email = 'loadtest-admin@th
 
 Akun tidak dihapus agar jejak audit (aksi yang dicatat atas nama akun ini) tetap utuh. Menjalankan
 `admin-session.mts` lagi akan mengaktifkannya kembali.
+
+## Login SAML (`saml.k6.js`)
+
+Login SAML lewat stack sungguhan: SP tiruan → gateway `/saml` → SAML bridge → Hydra → consent login app
+→ bridge → SP tiruan. Login user diterima lewat Hydra admin API (seperti `auth_code`), karena
+`/login/local` login app dibatasi per alamat IP.
+
+Prasyarat: Hydra, login app, gateway dengan `SAML_BRIDGE_URL=http://127.0.0.1:4600`, API dengan
+`SAML_BRIDGE_PUBLIC_URL=http://localhost:4444` dan `SAML_BRIDGE_JWKS_URI=http://127.0.0.1:4600/saml/jwks`.
+
+```powershell
+# Terminal 1: daftarkan aplikasi SAML uji, jalankan bridge + SP tiruan (dibersihkan otomatis di akhir)
+cd apps/backend-api
+npx tsx --env-file=.env ../../scripts/e2e/saml-stack.mts --serve 300
+
+# Terminal 2
+cd scripts/loadtest
+k6 run -e RATES=5,10,20 -e STEP=30s saml.k6.js
+```
+
+Tanpa `--serve`, `saml-stack.mts` hanya menjalankan satu login lewat form login app (akun lokal
+sungguhan) sebagai uji end-to-end, lalu membersihkan semuanya.
+
+Hasil pertama (laptop, semua service + k6 di satu mesin, bridge dan SP tiruan dalam satu proses Node):
+5 dan 10 login/detik p95 sekitar 220 ms tanpa error; 20 login/detik jenuh (p95 6 detik, SP tiruan
+memutus koneksi). Hydra mengambil `/saml/jwks` bridge sekali lalu meng-cache-nya.

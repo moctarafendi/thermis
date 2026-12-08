@@ -23,6 +23,8 @@ export { createBridge } from "./src/bridge.mjs";
 
 export function start(env = process.env) {
   const log = createLog(logOptionsFromEnv(env));
+  // samlify writes some notices with console.warn; keep every log line JSON (Loki/Grafana).
+  console.warn = (...args) => log({ level: "debug", msg: "library notice", detail: args.map(String).join(" ").slice(0, 500) });
   process.on("uncaughtException", (err) => {
     log({ level: "fatal", msg: "uncaught exception", error: err.message, stack: err.stack });
     process.exit(1);
