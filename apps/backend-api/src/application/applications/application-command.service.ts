@@ -22,6 +22,7 @@ import {
 import { buildHydraClient, buildLifespans, canonicalClient } from "../../hydra/client-mapper.js";
 import type { OAuth2Client } from "../../hydra/hydra-admin.js";
 import { AppError } from "../../lib/errors.js";
+import { assertValidSamlSettings, withManagedSamlClient, type SamlBridgeSettings } from "../../domain/applications/saml.js";
 import { diff } from "../../security/redact.js";
 import type { ApplicationQueryService } from "./application-query.service.js";
 import type { ApplicationProvisioner } from "./application-provisioner.js";
@@ -36,11 +37,12 @@ export class ApplicationCommandService {
     private readonly provisioner: ApplicationProvisioner,
     private readonly queries: ApplicationQueryService,
     private readonly logger: ErrorLogger,
+    private readonly samlBridge: SamlBridgeSettings | null = null,
   ) {}
 
   /** Registers an application and its Hydra client. The secret is returned only here. */
-  async create(data: ApplicationData, actor: Actor): Promise<IssuedCredentials> {
-    const refs = await this.resolve(data);
+  async create(input: ApplicationData, actor: Actor): Promise<IssuedCredentials> {
+    const { data, refs } = await this.prepare(input);
     const app = await this.repository.inTransaction(async (uow) => {
       const created = await uow.createApplication({
         ...toApplicationColumns(data, refs),
@@ -60,10 +62,11 @@ export class ApplicationCommandService {
    * subsequent DB transaction fails, the previous Hydra configuration is restored.
    * A FAILED registration (no Hydra client yet) re-runs provisioning instead.
    */
-  async update(id: string, data: ApplicationData, expectedVersion: number, actor: Actor): Promise<ApplicationDetail | IssuedCredentials> {
+  async update(id: string, input: ApplicationData, expectedVersion: number, actor: Actor): Promise<ApplicationDetail | IssuedCredentials> {
     const app = await this.queries.load(id);
+    if (app.type !== input.general.type) assertCanUpdate(app, input, expectedVersion); // the type check comes first
+    const { data, refs } = await this.prepare(input, id);
     assertCanUpdate(app, data, expectedVersion);
-    const refs = await this.resolve(data);
 
     if (!app.oauthClient) {
       await this.repository.inTransaction(async (uow) => {
@@ -215,6 +218,26 @@ export class ApplicationCommandService {
 
   private async resolve(data: ApplicationData): Promise<ResolvedReferences> {
     return resolveReferences(data, await this.repository.findCatalogReferences(data));
+  }
+
+  /**
+   * Input as it will be stored and sent to Hydra, with its validated references. SAML applications
+   * get the OAuth client Thermis manages for them, and their SP metadata is checked; an entityID may
+   * belong to one application only.
+   */
+  private async prepare(input: ApplicationData, applicationId?: string): Promise<{ data: ApplicationData; refs: ResolvedReferences }> {
+    if (input.general.type !== "SAML") return { data: input, refs: await this.resolve(input) };
+    if (!this.samlBridge) {
+      throw AppError.conflict("The SAML bridge is not configured in the API (SAML_BRIDGE_PUBLIC_URL, SAML_BRIDGE_JWKS_URI)");
+    }
+    const metadata = assertValidSamlSettings(input);
+    const owner = await this.repository.findSamlEntityOwner(metadata.entityId);
+    if (owner && owner.applicationId !== applicationId) {
+      throw AppError.validation([{ path: "saml.metadataXml", message: `entityID ${metadata.entityId} is already registered by '${owner.name}'` }]);
+    }
+    const data = withManagedSamlClient(input, this.samlBridge);
+    const refs = await this.resolve(data);
+    return { data, refs: { ...refs, saml: { entityId: metadata.entityId, acsUrl: metadata.acsUrl } } };
   }
 
   /** Puts the previous client configuration back into Hydra. Failures are logged; reconciliation reports the drift. */

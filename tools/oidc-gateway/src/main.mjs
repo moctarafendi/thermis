@@ -34,6 +34,8 @@ export const configFromEnv = (env = process.env) => ({
   cacheStoreUrl: env.CACHE_STORE_URL ?? "",
   cacheKeySecret: env.CACHE_KEY_SECRET ?? "",
   cacheStoreTimeoutMs: Number(env.CACHE_STORE_TIMEOUT_MS ?? 100),
+  // SAML bridge (tools/saml-bridge) behind /saml/*; empty = /saml/* answers 404.
+  samlBridgeUrl: env.SAML_BRIDGE_URL ?? "",
 });
 
 /** Starts the gateway (one process, or a primary with GATEWAY_WORKERS workers sharing the port). */

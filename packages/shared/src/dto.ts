@@ -11,6 +11,8 @@ import type {
   ProviderCheck,
   ProviderStatus,
   RoleKey,
+  SamlAttributeClaim,
+  SamlNameIdFormat,
   ScopeKind,
 } from "./index";
 
@@ -132,6 +134,8 @@ export interface ApplicationDetail {
   credentials: CredentialMetadata[];
   sync: { status: "UNKNOWN" | "IN_SYNC" | "DRIFTED" | "MISSING_IN_HYDRA"; detail: string | null; lastSyncedAt: string | null };
   endpoints: OidcEndpoints;
+  /** SAML applications only. */
+  saml?: SamlApplicationDetail;
   createdAt: string;
   updatedAt: string;
   disabledAt: string | null;
@@ -342,4 +346,36 @@ export interface EmailDomainDto {
   isActive: boolean;
   description: string;
   updatedAt: string;
+}
+
+/** SAML settings of an application plus what was read from the SP metadata and our IdP addresses. */
+export interface SamlApplicationDetail {
+  metadataXml: string;
+  nameIdFormat: SamlNameIdFormat;
+  attributes: { name: string; claim: SamlAttributeClaim }[];
+  requireSignedAuthnRequests: boolean;
+  signResponse: boolean;
+  /** From the SP metadata. */
+  entityId: string;
+  acsUrl: string;
+  spSignsAuthnRequests: boolean;
+  spWantsAssertionsSigned: boolean;
+  spSigningCertificates: number;
+  /** What to give the service provider (null when the SAML bridge is not configured in the API). */
+  idp: { entityId: string; metadataUrl: string; ssoUrl: string } | null;
+}
+
+/** One SAML service provider as the SAML bridge reads it (internal API). */
+export interface SamlServiceProviderConfig {
+  applicationId: string;
+  name: string;
+  /** The bridge's OAuth client for this application. */
+  clientId: string;
+  entityId: string;
+  acsUrl: string;
+  metadataXml: string;
+  nameIdFormat: SamlNameIdFormat;
+  attributes: { name: string; claim: SamlAttributeClaim }[];
+  requireSignedAuthnRequests: boolean;
+  signResponse: boolean;
 }

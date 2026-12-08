@@ -12,6 +12,8 @@
 //   /connect/revocation                        -> /oauth2/revoke
 //   /connect/introspect                        -> handled here (Hydra only has it on the admin API)
 //
+//   /saml/*                                    -> SAML bridge (SAML_BRIDGE_URL; 404 when unset)
+//
 // Everything else (including the native Hydra paths) is passed through unchanged, so existing
 // Hydra-based flows keep working. The discovery document is rewritten so clients that use
 // discovery pick up the new paths automatically. The Hydra admin API is never proxied.

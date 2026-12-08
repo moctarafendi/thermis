@@ -13,6 +13,7 @@ import type {
 import type { CredentialDescriptor } from "../../domain/applications/application.rules.js";
 import type { JsonPatch, OAuth2Client, OAuth2ClientTokenLifespans } from "../../hydra/hydra-admin.js";
 import type { AuditEntry } from "../../domain/audit/audit-entry.js";
+import type { SamlServiceProvider } from "../../domain/applications/application.js";
 
 export type ApplicationListQuery = z.output<typeof applicationListQuerySchema>;
 
@@ -76,6 +77,10 @@ export interface ApplicationRepository {
   findActivity(applicationId: string, hydraClientId: string | null): Promise<ApplicationActivity>;
   findCatalogReferences(data: ApplicationData): Promise<CatalogReferences>;
   findPermissions(ids: string[]): Promise<{ id: string; name: string }[]>;
+  /** The application that registered this SAML entityID, if any. */
+  findSamlEntityOwner(entityId: string): Promise<{ applicationId: string; name: string } | null>;
+  /** Active SAML applications with their Hydra client, for the SAML bridge. */
+  listActiveSamlServiceProviders(): Promise<{ id: string; name: string; hydraClientId: string; saml: SamlServiceProvider }[]>;
   /** Outside any transaction: marks a registration that could not be completed. */
   markFailed(applicationId: string, reason: string): Promise<void>;
   /** Runs `work` in one database transaction; everything is rolled back if it throws. */
@@ -92,7 +97,7 @@ export interface ApplicationUnitOfWork {
     change: { status: ApplicationStatus; statusReason: string | null; disabledAt?: Date | null },
     options?: { incrementVersion?: boolean },
   ): Promise<void>;
-  /** Replaces scope, audience, identity provider and claim assignments. */
+  /** Replaces scope, audience, identity provider and claim assignments, and the SAML settings. */
   replaceAssignments(applicationId: string, data: ApplicationData, refs: ResolvedReferences): Promise<void>;
   createOAuthClient(applicationId: string, hydraClientId: string, mirror: OAuthClientMirror, uris: ClientUris): Promise<{ id: string }>;
   /** Updates the mirror and replaces the redirect URIs. */

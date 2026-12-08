@@ -20,6 +20,9 @@ export async function createHarness() {
   if (existsSync(".env")) process.loadEnvFile(".env");
   // The password-history endpoint rejects every call without a secret; tests only need some value.
   process.env.PASSWORD_HISTORY_API_SECRET ||= "integration-test-only-secret";
+  // SAML applications need the SAML bridge's addresses (the bridge itself is not called by the API).
+  process.env.SAML_BRIDGE_PUBLIC_URL ||= "http://localhost:4444";
+  process.env.SAML_BRIDGE_JWKS_URI ||= "http://127.0.0.1:4600/saml/jwks";
   const env = loadEnv();
   const ctx: AppContext = {
     env,

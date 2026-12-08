@@ -1,0 +1,20 @@
+{
+  "name": "@thermis/saml-bridge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SAML 2.0 IdP bridge: lets SAML-only service providers sign in through Thermis (an OIDC client of Hydra, served under /saml on the issuer host).",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:stack": "node --test test/stack.e2e.mjs"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "libxml2-wasm": "0.7.2",
+    "samlify": "2.15.1"
+  }
+}

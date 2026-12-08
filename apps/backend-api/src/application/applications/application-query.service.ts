@@ -1,8 +1,9 @@
 // Read-only use cases for applications (≈ query handlers / a read service in .NET).
-import type { ApplicationDetail, ApplicationSummary, OidcEndpoints, Paginated } from "@thermis/shared";
+import type { ApplicationDetail, ApplicationSummary, OidcEndpoints, Paginated, SamlServiceProviderConfig } from "@thermis/shared";
+import type { SamlBridgeSettings } from "../../domain/applications/saml.js";
 import type { Application } from "../../domain/applications/application.js";
 import { AppError } from "../../lib/errors.js";
-import { toApplicationDetail, toApplicationSummary } from "./application.mapper.js";
+import { toApplicationDetail, toApplicationSummary, toSamlServiceProviderConfig } from "./application.mapper.js";
 import type { ApplicationListQuery, ApplicationRepository, OAuthClientRegistry, OidcEndpointsProvider } from "./ports.js";
 
 export class ApplicationQueryService {
@@ -10,6 +11,7 @@ export class ApplicationQueryService {
     private readonly repository: ApplicationRepository,
     private readonly clients: Pick<OAuthClientRegistry, "getClient">,
     private readonly oidc: OidcEndpointsProvider,
+    private readonly samlBridge: SamlBridgeSettings | null = null,
   ) {}
 
   async list(query: ApplicationListQuery): Promise<Paginated<ApplicationSummary>> {
@@ -21,7 +23,12 @@ export class ApplicationQueryService {
   async get(id: string): Promise<ApplicationDetail> {
     const app = await this.load(id);
     const live = app.oauthClient ? await this.clients.getClient(app.oauthClient.hydraClientId) : null;
-    return toApplicationDetail(app, live, await this.oidc.endpoints());
+    return toApplicationDetail(app, live, await this.oidc.endpoints(), this.samlBridge);
+  }
+
+  /** Active SAML applications, as the SAML bridge needs them (internal API). */
+  async samlServiceProviders(): Promise<SamlServiceProviderConfig[]> {
+    return (await this.repository.listActiveSamlServiceProviders()).map(toSamlServiceProviderConfig);
   }
 
   async history(id: string) {

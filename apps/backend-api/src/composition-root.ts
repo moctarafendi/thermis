@@ -41,6 +41,7 @@ import { prismaHistoryStore } from "./infrastructure/persistence/prisma-password
 import { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
 import { PrismaApiResourceRepository } from "./infrastructure/persistence/prisma-api-resource.repository.js";
 import { PrismaApplicationRepository } from "./infrastructure/persistence/prisma-application.repository.js";
+import type { SamlBridgeSettings } from "./domain/applications/saml.js";
 import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-audit-log.repository.js";
 import { PrismaAuditTrail } from "./infrastructure/persistence/prisma-audit-trail.js";
 import { PrismaEmailDomainRepository } from "./infrastructure/persistence/prisma-email-domain.repository.js";
@@ -60,10 +61,17 @@ export function createApplicationServices(ctx: AppContext): ApplicationServices 
   const repository = new PrismaApplicationRepository(ctx.db);
   const auditTrail = new PrismaAuditTrail(ctx.db);
   const oidc = new GatewayOidcEndpointsProvider(ctx.hydra);
-  const queries = new ApplicationQueryService(repository, ctx.hydra, oidc);
+  const samlBridge = samlBridgeSettings(ctx);
+  const queries = new ApplicationQueryService(repository, ctx.hydra, oidc, samlBridge);
   const provisioner = new ApplicationProvisioner(repository, ctx.hydra, auditTrail, ctx.logger);
-  const commands = new ApplicationCommandService(repository, ctx.hydra, auditTrail, provisioner, queries, ctx.logger);
+  const commands = new ApplicationCommandService(repository, ctx.hydra, auditTrail, provisioner, queries, ctx.logger, samlBridge);
   return { queries, commands };
+}
+
+/** SAML bridge addresses, or null when SAML applications cannot be registered (not configured). */
+function samlBridgeSettings(ctx: AppContext): SamlBridgeSettings | null {
+  const { SAML_BRIDGE_PUBLIC_URL: publicUrl, SAML_BRIDGE_JWKS_URI: jwksUri } = ctx.env;
+  return publicUrl && jwksUri ? { publicUrl, jwksUri } : null;
 }
 
 export interface IdentityProviderServices {
@@ -174,6 +182,7 @@ export function createInternalServices(ctx: AppContext): InternalServices {
     loginPage: new LoginPageService(repository, ctx.vault, directory, ctx.env.ALLOW_INSECURE_DISCOVERY, ctx.logger),
     signIn: new SignInService(repository, { verify: verifyPassword, dummyHash: dummyPasswordHash }),
     tokenHook: new TokenHookService(repository, tokenStats),
+    saml: { serviceProviders: () => createApplicationServices(ctx).queries.samlServiceProviders() },
     passwordHistory: {
       store: prismaHistoryStore(ctx.db),
       config: { apiSecret: ctx.env.PASSWORD_HISTORY_API_SECRET, pepper: ctx.env.PASSWORD_HISTORY_PEPPER, limit: ctx.env.PASSWORD_HISTORY_LIMIT },

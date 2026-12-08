@@ -12,11 +12,11 @@
 //    Hydra client secrets are never stored at all (Hydra hashes them).
 
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
-  moduleFormat = "esm"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
   importFileExtension = "js"
-  runtime = "nodejs"
+  runtime             = "nodejs"
 }
 
 datasource db {
@@ -30,6 +30,7 @@ enum ApplicationType {
   SPA
   NATIVE
   M2M
+  SAML // SAML 2.0 service provider, signs in through the SAML bridge (tools/saml-bridge)
 }
 
 enum DeploymentEnvironment {
@@ -74,12 +75,13 @@ model Application {
   updatedAt   DateTime       @updatedAt
   disabledAt  DateTime?
 
-  oauthClient       OAuthClient?
-  scopes            ApplicationScope[]
-  audiences         ApplicationAudience[]
-  identityProviders ApplicationIdentityProvider[]
-  permissions       ApplicationPermission[]
-  claims            ApplicationClaim[]
+  oauthClient         OAuthClient?
+  scopes              ApplicationScope[]
+  audiences           ApplicationAudience[]
+  identityProviders   ApplicationIdentityProvider[]
+  permissions         ApplicationPermission[]
+  claims              ApplicationClaim[]
+  samlServiceProvider SamlServiceProvider?
 
   @@index([status])
   @@index([businessDomain])
@@ -282,21 +284,39 @@ model ApplicationClaim {
   @@unique([applicationId, claimName])
 }
 
+// Service provider settings of a SAML application (type SAML), read by the SAML bridge through the
+// internal API. entityId and acsUrl are extracted from metadataXml when it is saved.
+model SamlServiceProvider {
+  id                         String      @id @default(uuid()) @db.Uuid
+  applicationId              String      @unique @db.Uuid
+  application                Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  entityId                   String      @unique
+  acsUrl                     String
+  metadataXml                String
+  nameIdFormat               String      @default("emailAddress")
+  /// [{ name, claim }]: SAML attribute name -> user claim
+  attributes                 Json        @default("[]")
+  requireSignedAuthnRequests Boolean     @default(true)
+  signResponse               Boolean     @default(true)
+  createdAt                  DateTime    @default(now())
+  updatedAt                  DateTime    @updatedAt
+}
+
 // ─────────────────────────────── Token policies ───────────────────────────────
 
 model TokenPolicy {
-  id                     String   @id @default(uuid()) @db.Uuid
-  name                   String   @unique
-  description            String?
-  accessTokenTtl         Int // seconds
-  idTokenTtl             Int
-  refreshTokenTtl        Int
-  clientCredentialsTtl   Int
-  issueRefreshToken      Boolean  @default(true)
-  accessTokenStrategy    String   @default("opaque") // opaque | jwt (Hydra per-client setting)
-  system                 Boolean  @default(false)
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  id                   String   @id @default(uuid()) @db.Uuid
+  name                 String   @unique
+  description          String?
+  accessTokenTtl       Int // seconds
+  idTokenTtl           Int
+  refreshTokenTtl      Int
+  clientCredentialsTtl Int
+  issueRefreshToken    Boolean  @default(true)
+  accessTokenStrategy  String   @default("opaque") // opaque | jwt (Hydra per-client setting)
+  system               Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   applications Application[]
 }
@@ -529,9 +549,9 @@ model Administrator {
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 
-  roles                AdministratorRole[]
-  sessions             AdminSession[]
-  applicationsCreated  Application[]       @relation("ApplicationCreatedBy")
+  roles               AdministratorRole[]
+  sessions            AdminSession[]
+  applicationsCreated Application[]       @relation("ApplicationCreatedBy")
 }
 
 model Role {
@@ -644,15 +664,15 @@ enum ConfigEntityType {
 }
 
 model ConfigurationHistory {
-  id            String           @id @default(uuid()) @db.Uuid
-  entityType    ConfigEntityType
-  entityId      String
-  version       Int
-  snapshot      Json // sanitized desired state incl. Hydra protocol config (no secrets)
-  changeSummary String?
-  changedById   String?
+  id             String           @id @default(uuid()) @db.Uuid
+  entityType     ConfigEntityType
+  entityId       String
+  version        Int
+  snapshot       Json // sanitized desired state incl. Hydra protocol config (no secrets)
+  changeSummary  String?
+  changedById    String?
   changedByEmail String?
-  createdAt     DateTime         @default(now())
+  createdAt      DateTime         @default(now())
 
   @@unique([entityType, entityId, version])
   @@index([entityType, entityId])

@@ -34,6 +34,7 @@ import { formatDate, formatDuration, humanize } from "@/lib/format";
 import { qk, useApiResources, useApplication, useApplicationActivity, useApplicationHistory } from "@/lib/queries";
 import { applyServerErrors, GeneralSection, OAuthSection, ProvidersSection, TokenSection, type AppForm } from "./application-form";
 import { EndpointList, SecretOnce } from "./credentials-panel";
+import { SamlIdpInfo, SamlSection, SamlSpSummary } from "./saml-section";
 
 const TABS = [
   ["overview", "Overview"],
@@ -43,6 +44,14 @@ const TABS = [
   ["providers", "Identity providers"],
   ["tokens", "Token configuration"],
   ["credentials", "Credentials"],
+  ["activity", "Activity logs"],
+] as const;
+// SAML applications: the bridge's OAuth client is managed by Thermis, so its OAuth, redirect, scope,
+// token and credential tabs are replaced by the SAML configuration.
+const SAML_TABS = [
+  ["overview", "Overview"],
+  ["saml", "SAML configuration"],
+  ["providers", "Identity providers"],
   ["activity", "Activity logs"],
 ] as const;
 
@@ -73,6 +82,17 @@ export function toInput(d: ApplicationDetail): ApplicationInput {
       accessTokenStrategy: d.token.accessTokenStrategy,
       claims: d.token.claims,
     },
+    ...(d.saml
+      ? {
+          saml: {
+            metadataXml: d.saml.metadataXml,
+            nameIdFormat: d.saml.nameIdFormat,
+            attributes: d.saml.attributes,
+            requireSignedAuthnRequests: d.saml.requireSignedAuthnRequests,
+            signResponse: d.saml.signResponse,
+          },
+        }
+      : {}),
   };
 }
 
@@ -164,6 +184,8 @@ export function ApplicationDetailView() {
   const d = q.data;
   const canEdit = can("applications:write");
   const secretClient = d.oauth.tokenEndpointAuthMethod === "client_secret_basic" || d.oauth.tokenEndpointAuthMethod === "client_secret_post";
+  const isSaml = d.general.type === "SAML";
+  const tabs = isSaml ? SAML_TABS : TABS;
 
   return (
     <>
@@ -245,7 +267,7 @@ export function ApplicationDetailView() {
       <Tabs value={tab} onValueChange={(v) => { setTab(v); router.replace(`/applications/${id}?tab=${v}`, { scroll: false }); }}>
         <div className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:px-0">
           <TabsList className="w-max">
-            {TABS.map(([k, label]) => <TabsTrigger key={k} value={k}>{label}</TabsTrigger>)}
+            {tabs.map(([k, label]) => <TabsTrigger key={k} value={k}>{label}</TabsTrigger>)}
           </TabsList>
         </div>
 
@@ -253,9 +275,9 @@ export function ApplicationDetailView() {
           <Section title="Application">
             <KeyValue
               items={[
-                { label: "Client ID", value: d.oauth.clientId ?? "—", copy: d.oauth.clientId ?? undefined, mono: true },
+                { label: isSaml ? "Bridge client ID" : "Client ID", value: d.oauth.clientId ?? "—", copy: d.oauth.clientId ?? undefined, mono: true },
                 { label: "Type", value: APPLICATION_TYPE_LABELS[d.general.type] },
-                { label: "Client type", value: d.oauth.clientType === "PUBLIC" ? "Public" : "Confidential" },
+                ...(isSaml ? [] : [{ label: "Client type", value: d.oauth.clientType === "PUBLIC" ? "Public" : "Confidential" }]),
                 { label: "Owner", value: d.general.owner },
                 { label: "Business domain", value: d.general.businessDomain },
                 { label: "Environment", value: humanize(d.general.environment.toLowerCase()) },
@@ -266,10 +288,33 @@ export function ApplicationDetailView() {
               ]}
             />
           </Section>
-          <Section title="OpenID Connect endpoints">
-            <EndpointList endpoints={d.endpoints} />
-          </Section>
+          {isSaml && d.saml ? (
+            <div className="grid content-start gap-6">
+              <Section title="Identity provider (give this to the application)">
+                <SamlIdpInfo idp={d.saml.idp} />
+              </Section>
+              <Section title="Service provider">
+                <SamlSpSummary saml={d.saml} />
+              </Section>
+            </div>
+          ) : (
+            <Section title="OpenID Connect endpoints">
+              <EndpointList endpoints={d.endpoints} />
+            </Section>
+          )}
         </TabsContent>
+
+        {isSaml && (
+          <TabsContent value="saml" className="mt-6">
+            <Section title="SAML configuration" description="Read by the SAML bridge within seconds of saving.">
+              <EditableTab form={form} saving={saving} onSave={save} canEdit={canEdit}>
+                <GeneralSection form={form} lockType />
+                <hr />
+                <SamlSection form={form} idp={d.saml?.idp ?? null} />
+              </EditableTab>
+            </Section>
+          </TabsContent>
+        )}
 
         <TabsContent value="oauth" className="mt-6">
           <Section title="OAuth configuration" description="Stored in Hydra; Hydra is the source of truth for these settings.">

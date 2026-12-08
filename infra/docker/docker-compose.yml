@@ -45,6 +45,10 @@ x-api-env: &api-env
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
 
   TRUST_PROXY: uniquelocal
+  # SAML applications (profile "saml"): the bridge's public base (= HYDRA_ISSUER) and where Hydra fetches
+  # its client keys. Empty = SAML applications cannot be registered.
+  SAML_BRIDGE_PUBLIC_URL: ${SAML_BRIDGE_PUBLIC_URL:-}
+  SAML_BRIDGE_JWKS_URI: ${SAML_BRIDGE_JWKS_URI:-}
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@thermis.local}
   BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
 
@@ -137,6 +141,8 @@ services:
       TOKEN_CACHE_USERINFO: ${GATEWAY_TOKEN_CACHE_USERINFO:-true}
       CACHE_STORE_URL: ${CACHE_STORE_URL:-}
       CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:-}
+      # SAML bridge behind /saml/* (profile "saml"): http://saml-bridge:4600. Empty = /saml/* is 404.
+      SAML_BRIDGE_URL: ${GATEWAY_SAML_BRIDGE_URL:-}
       <<: *log-env
 
     ports:
@@ -260,6 +266,43 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 10s
+    restart: unless-stopped
+
+  # --- Optional SAML IdP for SAML-only applications: docker compose --profile saml up -d -------------
+  # tools/saml-bridge, served under /saml on the issuer host (the gateway forwards /saml/* when
+  # GATEWAY_SAML_BRIDGE_URL=http://saml-bridge:4600). SAML applications are registered in the portal;
+  # the bridge reads them from the API's internal listener. Setup: infra/docker/saml/README.md.
+  saml-bridge:
+    build:
+      context: ../..
+      dockerfile: infra/docker/saml-bridge.Dockerfile
+      args: *build-proxy
+    image: thermis-saml-bridge:local
+    profiles: [saml]
+    environment:
+      <<: *log-env
+      PORT: "4600"
+      SAML_PUBLIC_URL: ${HYDRA_ISSUER}
+      OIDC_ISSUER: ${HYDRA_ISSUER}
+      # Server-to-server OIDC calls (discovery, token, userinfo, JWKS) stay inside the compose network.
+      OIDC_INTERNAL_URL: http://gateway:4444
+      # Hydra checks the client assertion's audience against its own token URL.
+      OIDC_TOKEN_AUDIENCE: ${HYDRA_ISSUER}/oauth2/token
+      # SAML applications registered in the portal (internal API, same token as the login app).
+      THERMIS_INTERNAL_API_URL: http://api:4001
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}
+      SAML_TRANSACTION_SECRET: ${SAML_TRANSACTION_SECRET:-}
+      SAML_SIGNING_KEY_FILE: /config/saml-signing.key
+      SAML_SIGNING_CERT_FILE: /config/saml-signing.crt
+      SAML_WANT_AUTHN_REQUESTS_SIGNED: ${SAML_WANT_AUTHN_REQUESTS_SIGNED:-true}
+    volumes:
+      # Signing key pair (also used for private_key_jwt unless OIDC_CLIENT_KEY_FILE is set).
+      - ./saml:/config:ro
+    depends_on:
+      gateway:
+        condition: service_healthy
+      api:
+        condition: service_started
     restart: unless-stopped
 
   # --- Optional log shipping: docker compose --profile observability up -d -----------------------

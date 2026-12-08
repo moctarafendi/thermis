@@ -1,6 +1,6 @@
 // String-literal mirrors of the database enums, shared by the API and the portal.
 
-export const APPLICATION_TYPES = ["WEB", "SPA", "NATIVE", "M2M"] as const;
+export const APPLICATION_TYPES = ["WEB", "SPA", "NATIVE", "M2M", "SAML"] as const;
 export type ApplicationType = (typeof APPLICATION_TYPES)[number];
 
 export const APPLICATION_TYPE_LABELS: Record<ApplicationType, string> = {
@@ -8,6 +8,7 @@ export const APPLICATION_TYPE_LABELS: Record<ApplicationType, string> = {
   SPA: "Single Page Application",
   NATIVE: "Native / Mobile Application",
   M2M: "Machine-to-Machine Application",
+  SAML: "SAML 2.0 Application",
 };
 
 export const ENVIRONMENTS = ["DEVELOPMENT", "UAT", "PRODUCTION"] as const;
@@ -96,6 +97,20 @@ export const PROFILE_CLAIMS = [
   "groups",
   "roles",
 ] as const;
+
+/** NameID formats the SAML bridge can issue (short names; the bridge maps them to the SAML URNs). */
+export const SAML_NAMEID_FORMATS = ["emailAddress", "persistent", "unspecified"] as const;
+export type SamlNameIdFormat = (typeof SAML_NAMEID_FORMATS)[number];
+
+export const SAML_NAMEID_FORMAT_LABELS: Record<SamlNameIdFormat, string> = {
+  emailAddress: "Email address",
+  persistent: "Persistent (Thermis subject)",
+  unspecified: "Unspecified (email, else subject)",
+};
+
+/** User claims a SAML attribute can be filled from (userinfo / ID token of the bridge). */
+export const SAML_ATTRIBUTE_CLAIMS = ["sub", ...PROFILE_CLAIMS] as const;
+export type SamlAttributeClaim = (typeof SAML_ATTRIBUTE_CLAIMS)[number];
 
 export const ROLE_KEYS = ["SUPER_ADMIN", "IDENTITY_ADMIN", "APPLICATION_ADMIN", "AUDITOR"] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];

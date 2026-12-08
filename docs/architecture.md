@@ -58,10 +58,11 @@ flowchart LR
 | **Internal listener** (`apps/backend-api`, :4001) | Login-app support (login context, provider runtime config, identity resolution, local-account verification, auth events) and Hydra's **token hook**. Bearer service token / hook key. | Private; login app + Hydra only |
 | **Login & Consent app** (`apps/backend-auth`) | Implements Hydra's login, consent and logout challenge flows, provider selection, upstream OIDC federation, local login. | Public |
 | **OIDC gateway** (`tools/oidc-gateway`, :4444) | Reverse proxy in front of Hydra's public port. Serves the `/connect/*` endpoint paths, rewrites the discovery document and implements `/connect/introspect`. No dependencies. | Public (this is the issuer URL) |
+| **SAML bridge** (`tools/saml-bridge`, :4600, optional) | SAML 2.0 IdP for SAML applications registered in the portal (e.g. UL360). Signs in as each application's OAuth client (code + PKCE, `private_key_jwt`) and turns the result into a signed SAML Response. samlify + libxml2-wasm. | Public under `/saml` on the issuer host (gateway or ingress forwards it) |
 | **Ory Hydra v26.2** | OAuth 2.0 / OIDC authorization server: clients, tokens, signing keys, sessions. | Public port (:4446) reachable only by the gateway; admin port private |
 | **PostgreSQL** | `thermis` (Prisma) and `hydra` (Hydra migrations) databases. | Private |
 | **Ory Kratos** | Optional local-identity backend, not deployed in Phase 1–4; see roadmap. Bootstrap/break-glass local accounts use the built-in store. | — |
-| **Ory Polis** | Evaluated for SAML→OIDC federation; it would plug in as a Generic OIDC provider. | — |
+| **Ory Polis** | Evaluated for SAML→OIDC federation (an external SAML IdP signing users *into* Thermis); it would plug in as a Generic OIDC provider. The opposite direction (Thermis as SAML IdP) is the SAML bridge. | — |
 
 ## Capability classification
 
@@ -132,7 +133,40 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
 - **Processes.** One Node process saturates one CPU core; in load tests the gateway reached that limit before Hydra. `GATEWAY_WORKERS=N` (or `auto` = one per CPU) starts N worker processes sharing the port (round-robin); caches are per worker. On Kubernetes prefer more pods with one worker each.
 - **Upstream concurrency.** `UPSTREAM_MAX_INFLIGHT` (default 0 = unlimited) caps the requests each worker has open to Hydra (proxied requests and admin introspection); others wait up to `UPSTREAM_QUEUE_TIMEOUT_MS` (5000) and then get `503 temporarily_unavailable` with `Retry-After: 1`. Hydra holds a database connection per request, sometimes two; when more requests reach it than its pool has connections, every connection ends up *idle in transaction* and all requests time out (load test: 16–20% errors at ~30 logins/s with the default pool). Keep `UPSTREAM_MAX_INFLIGHT × workers × gateway replicas` well below Hydra's pool, leaving room for admin calls that do not pass the gateway (login app, API).
 - **Hydra database pool.** Always set `max_conns`/`max_idle_conns` in Hydra's DSN (`…?sslmode=…&max_conns=40&max_idle_conns=20`; docker-compose: `HYDRA_DB_MAX_CONNS`). Hydra's default is 2 × CPUs, only 4 on a 2-CPU pod. Budget: Hydra `max_conns` × replicas + API `DATABASE_POOL_MAX` × replicas + others < Postgres `max_connections` (PgBouncer for many replicas). In shell-sourced env files quote the DSN: an unquoted `&` ends the assignment.
+- **`/saml/*` → SAML bridge.** With `SAML_BRIDGE_URL` set, the gateway streams `/saml` and `/saml/…` (decoded path, so `%73aml` counts) to the bridge unchanged — query byte for byte (the HTTP-Redirect binding signs the raw query), body, `Set-Cookie` — outside the Hydra concurrency limiter. Unset: `/saml/*` answers 404 and never reaches Hydra.
 - Tests: `yarn workspace @thermis/oidc-gateway test`.
+
+## SAML bridge (`tools/saml-bridge`, optional)
+
+SAML-only applications sign in through Thermis like any OIDC application; the bridge translates. Details,
+configuration and security notes: `tools/saml-bridge/README.md`.
+
+```
+SP ─AuthnRequest─► <issuer>/saml/sso ─► bridge ─► <issuer>/connect/authorize ─► Hydra ⇄ login app (Entra, local, MFA)
+SP ◄─signed SAML Response (auto-POST, RelayState)─ bridge ◄─ <issuer>/saml/oidc-callback (code)
+```
+
+- **Own container**, not part of the gateway or the login app: SAML/XML parsing of foreign messages is
+  kept out of the token path, it has dependencies (samlify, libxml2-wasm) the gateway does not, and it
+  can be switched off. docker-compose: profile `saml` + `GATEWAY_SAML_BRIDGE_URL`
+  (`infra/docker/saml/README.md`); Kubernetes: component `infra/k8s/components/saml-bridge` (Deployment,
+  ingress path `/saml` on the issuer host, network policies).
+- **One public address**: entityID `<issuer>/saml/metadata`, SSO `<issuer>/saml/sso`. Fix the issuer URL
+  before registering with an SP; changing it means every SP re-imports the metadata.
+- **SAML applications are applications** (type `SAML`, managed in the portal): SP metadata, NameID
+  format, attribute map and signature rules (table `SamlServiceProvider`), plus the usual identity
+  providers, audit and history. The API parses the metadata (`domain/applications/saml.ts`), keeps one
+  application per entityID, and gives each SAML application its own Hydra client configured by
+  Thermis: `private_key_jwt` with the bridge's JWKS (`SAML_BRIDGE_JWKS_URI`), redirect
+  `<issuer>/saml/oidc-callback`, code + PKCE, no consent screen, no refresh tokens. No secret exists.
+- **The bridge reads them** from `GET /internal/v1/saml/service-providers` (service token; active
+  applications only), every `SP_REFRESH_SECONDS` and at once for an unknown entityID. Server-to-server
+  OIDC calls use `OIDC_INTERNAL_URL` (the gateway service), the browser the public endpoints.
+- **Failures after a valid AuthnRequest** (cancelled, passive without session, token error, missing
+  NameID value) go back to the SP as a signed SAML Response with status `Responder`, `StatusMessage`
+  `Id:<correlation id> ; Message: THERMIS-SAML-00x: …` and `StatusDetail/IsPolicySpecificError` (the
+  Azure AD B2C format); untrusted requests get an error page.
+- **Stateless**: the sign-in in progress is an encrypted, browser-bound cookie; any number of pods.
 
 ## Key flows
 

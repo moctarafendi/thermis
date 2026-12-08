@@ -1,0 +1,33 @@
+# Optional component: SAML 2.0 IdP for SAML-only applications (tools/saml-bridge), served under /saml
+# on the issuer host (id.thermis...). Enable it in an overlay:
+#
+#   resources: [../../base]
+#   components: [../../components/saml-bridge]
+#
+# and create the Secret described in secret.example.yaml. SAML applications are then registered in the
+# portal (type "SAML 2.0 Application"); the bridge reads them from the API's internal listener.
+# See tools/saml-bridge/README.md.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - saml-bridge.yaml
+images:
+  - name: thermis/saml-bridge
+    newTag: 0.1.0
+patches:
+  # The API needs the bridge's addresses to register SAML applications (their OAuth clients use
+  # private_key_jwt with the bridge's JWKS, fetched by Hydra inside the cluster).
+  - target: { kind: ConfigMap, name: thermis-config }
+    patch: |-
+      - op: add
+        path: /data/SAML_BRIDGE_PUBLIC_URL
+        value: https://id.thermis.example.com
+      - op: add
+        path: /data/SAML_BRIDGE_JWKS_URI
+        value: http://saml-bridge:4600/saml/jwks
+  # /saml on the issuer host goes to the bridge (the rest of the host stays with the gateway).
+  - target: { kind: Ingress, name: thermis }
+    patch: |-
+      - op: add
+        path: /spec/rules/2/http/paths/0
+        value: { path: /saml, pathType: Prefix, backend: { service: { name: saml-bridge, port: { name: http } } } }

@@ -68,6 +68,18 @@ export interface ProviderAssignment {
   provider: { id: string; name: string; type: IdentityProviderType };
 }
 
+/** SAML service provider settings of a SAML application (see domain/applications/saml.ts). */
+export interface SamlServiceProvider {
+  entityId: string;
+  acsUrl: string;
+  metadataXml: string;
+  nameIdFormat: string;
+  /** [{ name, claim }] as stored (JSON). */
+  attributes: unknown;
+  requireSignedAuthnRequests: boolean;
+  signResponse: boolean;
+}
+
 /** An application with everything needed to show, edit or provision it. */
 export interface Application {
   id: string;
@@ -98,6 +110,8 @@ export interface Application {
   permissions: { permission: { id: string; name: string; apiResource: { name: string } } }[];
   /** Sorted by claim name. */
   claims: ApplicationClaim[];
+  /** SAML applications only. */
+  samlServiceProvider: SamlServiceProvider | null;
 }
 
 /** Row of the application list. */
@@ -142,6 +156,8 @@ export interface ResolvedReferences {
   providerIds: string[];
   tokenPolicyId: string;
   token: EffectiveTokenSettings;
+  /** SAML applications: what was read from the SP metadata. */
+  saml?: { entityId: string; acsUrl: string };
 }
 
 /** A single field difference between two configurations. */

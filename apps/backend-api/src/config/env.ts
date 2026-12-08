@@ -4,6 +4,9 @@ const bool = z
   .enum(["true", "false", "1", "0"])
   .transform((v) => v === "true" || v === "1");
 
+/** An optional URL; empty (as docker-compose passes an unset `${VAR:-}`) counts as not set. */
+const optionalUrl = z.preprocess((v) => (v === "" ? undefined : v), z.string().url().optional());
+
 const schema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -58,6 +61,15 @@ const schema = z
     PASSWORD_HISTORY_API_SECRET: z.string().min(1).optional(),
     PASSWORD_HISTORY_PEPPER: z.string().default(""),
     PASSWORD_HISTORY_LIMIT: z.coerce.number().int().min(1).max(100).default(3),
+
+    /**
+     * SAML bridge (tools/saml-bridge), needed to register SAML applications. PUBLIC_URL: its public
+     * base = the issuer host (entityID <url>/saml/metadata, callback <url>/saml/oidc-callback).
+     * JWKS_URI: where Hydra fetches the bridge's client-authentication keys (cluster-internal is fine,
+     * e.g. http://saml-bridge:4600/saml/jwks).
+     */
+    SAML_BRIDGE_PUBLIC_URL: optionalUrl,
+    SAML_BRIDGE_JWKS_URI: optionalUrl,
 
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().default(300),

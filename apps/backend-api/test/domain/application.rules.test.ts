@@ -101,6 +101,7 @@ function app(over: Partial<Application> = {}): Application {
     identityProviders: [],
     permissions: [],
     claims: [],
+    samlServiceProvider: null,
     ...over,
   };
 }

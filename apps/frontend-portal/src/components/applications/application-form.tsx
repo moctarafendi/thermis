@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDuration, humanize } from "@/lib/format";
 import { useApiResources, useProviders, useScopes, useTokenPolicies } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { emptySamlSettings } from "./saml-section";
 
 export type AppForm = UseFormReturn<ApplicationInput>;
 
@@ -47,6 +48,7 @@ export const STEP_FIELDS = {
   oauth: ["oauth"],
   identityProviders: ["identityProviders"],
   token: ["token"],
+  saml: ["saml"],
 } as const;
 
 export function emptyApplication(type: ApplicationType = "WEB"): ApplicationInput {
@@ -127,6 +129,16 @@ export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: b
                   setValue("identityProviders.providerIds", []);
                 }
                 if (!APPLICATION_PROFILES[t].corsAllowed) setValue("oauth.allowedCorsOrigins", []);
+                // SAML applications: the OAuth client is managed by Thermis; SP settings instead.
+                if (t === "SAML") {
+                  setValue("saml", emptySamlSettings());
+                  setValue("oauth.redirectUris", []);
+                  setValue("oauth.postLogoutRedirectUris", []);
+                  setValue("oauth.jwksUri", "");
+                  setValue("oauth.tokenEndpointAuthSigningAlg", "RS256");
+                } else {
+                  setValue("saml", undefined);
+                }
               }}
             >
               {APPLICATION_TYPES.map((t) => {
@@ -141,7 +153,13 @@ export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: b
                     <span>
                       <span className="block font-medium">{APPLICATION_TYPE_LABELS[t]}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {p.clientType === "PUBLIC" ? "Public client · PKCE required · no secret" : t === "M2M" ? "Confidential · client credentials grant" : "Confidential · authorization code"}
+                        {t === "SAML"
+                          ? "SAML 2.0 service provider · signs in through the SAML bridge"
+                          : p.clientType === "PUBLIC"
+                            ? "Public client · PKCE required · no secret"
+                            : t === "M2M"
+                              ? "Confidential · client credentials grant"
+                              : "Confidential · authorization code"}
                       </span>
                     </span>
                   </Label>

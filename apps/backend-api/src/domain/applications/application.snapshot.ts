@@ -1,4 +1,5 @@
 // Comparable "business" view of an application, used to describe what an update changed.
+import { createHash } from "node:crypto";
 import type { ApplicationData } from "@thermis/shared";
 import type { Application, ConfigChange, ResolvedReferences } from "./application.js";
 
@@ -13,7 +14,13 @@ export interface BusinessSnapshot {
   claims: string[];
   tokenPolicyId: string | null;
   requirePkce: boolean;
+  /** SAML applications: SP settings (metadata as a hash), so an update reports what changed. */
+  saml?: { entityId: string; acsUrl: string; metadataSha256: string; nameIdFormat: string; attributes: string[]; requireSignedAuthnRequests: boolean; signResponse: boolean };
 }
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const attributeList = (value: unknown) =>
+  (Array.isArray(value) ? (value as { name: string; claim: string }[]) : []).map((a) => `${a.name}=${a.claim}`).sort();
 
 /** Snapshot of the application as currently stored. */
 export function businessSnapshot(app: Application): BusinessSnapshot {
@@ -28,6 +35,19 @@ export function businessSnapshot(app: Application): BusinessSnapshot {
     claims: app.claims.map((c) => `${c.claimName}=${c.source}:${c.value}@${c.target}`).sort(),
     tokenPolicyId: app.tokenPolicyId,
     requirePkce: app.requirePkce,
+    ...(app.samlServiceProvider
+      ? {
+          saml: {
+            entityId: app.samlServiceProvider.entityId,
+            acsUrl: app.samlServiceProvider.acsUrl,
+            metadataSha256: sha256(app.samlServiceProvider.metadataXml),
+            nameIdFormat: app.samlServiceProvider.nameIdFormat,
+            attributes: attributeList(app.samlServiceProvider.attributes),
+            requireSignedAuthnRequests: app.samlServiceProvider.requireSignedAuthnRequests,
+            signResponse: app.samlServiceProvider.signResponse,
+          },
+        }
+      : {}),
   };
 }
 
@@ -44,6 +64,19 @@ export function businessSnapshotFromData(data: ApplicationData, refs: ResolvedRe
     claims: data.token.claims.map((c) => `${c.claimName}=${c.source}:${c.value}@${c.target}`).sort(),
     tokenPolicyId: refs.tokenPolicyId,
     requirePkce: data.oauth.requirePkce,
+    ...(data.saml && refs.saml
+      ? {
+          saml: {
+            entityId: refs.saml.entityId,
+            acsUrl: refs.saml.acsUrl,
+            metadataSha256: sha256(data.saml.metadataXml),
+            nameIdFormat: data.saml.nameIdFormat,
+            attributes: attributeList(data.saml.attributes),
+            requireSignedAuthnRequests: data.saml.requireSignedAuthnRequests,
+            signResponse: data.saml.signResponse,
+          },
+        }
+      : {}),
   };
 }
 

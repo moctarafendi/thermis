@@ -1,5 +1,6 @@
 # Kubernetes base for Thermis. Overlay per environment (images, hosts, replicas, secrets).
 #   kubectl apply -k infra/k8s/base   (after creating the secrets described in secrets.example.yaml)
+# Optional: SAML IdP for SAML-only applications -> components: [../components/saml-bridge] in an overlay.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: thermis

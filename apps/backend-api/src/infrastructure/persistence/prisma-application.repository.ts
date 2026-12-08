@@ -31,6 +31,7 @@ const applicationInclude = {
   permissions: { include: { permission: { include: { apiResource: true } } } },
   claims: { orderBy: { claimName: "asc" } },
   tokenPolicy: true,
+  samlServiceProvider: true,
 } satisfies Prisma.ApplicationInclude;
 
 export class PrismaApplicationRepository implements ApplicationRepository {
@@ -101,6 +102,20 @@ export class PrismaApplicationRepository implements ApplicationRepository {
     return this.db.resourcePermission.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
   }
 
+  async findSamlEntityOwner(entityId: string) {
+    const row = await this.db.samlServiceProvider.findUnique({ where: { entityId }, select: { applicationId: true, application: { select: { name: true } } } });
+    return row ? { applicationId: row.applicationId, name: row.application.name } : null;
+  }
+
+  async listActiveSamlServiceProviders() {
+    const rows = await this.db.application.findMany({
+      where: { type: "SAML", status: "ACTIVE", oauthClient: { isNot: null }, samlServiceProvider: { isNot: null } },
+      select: { id: true, name: true, oauthClient: { select: { hydraClientId: true } }, samlServiceProvider: true },
+      orderBy: { name: "asc" },
+    });
+    return rows.map((r) => ({ id: r.id, name: r.name, hydraClientId: r.oauthClient!.hydraClientId, saml: r.samlServiceProvider! }));
+  }
+
   async markFailed(applicationId: string, reason: string): Promise<void> {
     await this.db.application.update({ where: { id: applicationId }, data: { status: "FAILED", statusReason: reason } });
   }
@@ -151,6 +166,20 @@ class PrismaApplicationUnitOfWork implements ApplicationUnitOfWork {
     }
     if (data.token.claims.length) {
       await tx.applicationClaim.createMany({ data: data.token.claims.map((c) => ({ applicationId, ...c })) });
+    }
+    if (data.saml && refs.saml) {
+      const settings = {
+        entityId: refs.saml.entityId,
+        acsUrl: refs.saml.acsUrl,
+        metadataXml: data.saml.metadataXml,
+        nameIdFormat: data.saml.nameIdFormat,
+        attributes: data.saml.attributes,
+        requireSignedAuthnRequests: data.saml.requireSignedAuthnRequests,
+        signResponse: data.saml.signResponse,
+      };
+      await tx.samlServiceProvider.upsert({ where: { applicationId }, create: { applicationId, ...settings }, update: settings });
+    } else {
+      await tx.samlServiceProvider.deleteMany({ where: { applicationId } });
     }
   }
 

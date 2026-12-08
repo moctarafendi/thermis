@@ -1,0 +1,4 @@
+# The signing key pair of a server. Only this README is tracked.
+*
+!.gitignore
+!README.md

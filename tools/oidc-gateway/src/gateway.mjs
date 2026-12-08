@@ -20,6 +20,7 @@ import { createLimiter, rejectionReporter } from "./limiter.mjs";
 import { createLog, logOptionsFromEnv } from "./logger.mjs";
 import { createProxy } from "./proxy.mjs";
 import { createTokenCache } from "./token-cache.mjs";
+import { createSamlForward, isSamlPath } from "./saml-forward.mjs";
 
 export function createGateway(config) {
   const upstream = new URL(config.upstreamUrl);
@@ -57,6 +58,7 @@ export function createGateway(config) {
     tokenCache,
   });
   const endSession = createEndSessionHandler({ proxy, log });
+  const saml = createSamlForward({ bridgeUrl: config.samlBridgeUrl ?? "", log });
   const userinfoOmit = new Set((config.userinfoOmitClaims ?? []).map((c) => String(c).trim()).filter((c) => c && c !== "sub"));
 
   const handle = async (req, res) => {
@@ -67,6 +69,8 @@ export function createGateway(config) {
     try {
       decodedPath = decodeURIComponent(url.pathname);
     } catch {}
+    // SAML bridge: its own service, before any OIDC handling (no CORS, no Hydra limiter).
+    if (isSamlPath(decodedPath)) return saml(req, res);
     const tokenEndpoint = TOKEN_PATHS.has(decodedPath.replace(/\/+$/, "") || "/");
     const hasOrigin = req.headers.origin !== undefined;
 

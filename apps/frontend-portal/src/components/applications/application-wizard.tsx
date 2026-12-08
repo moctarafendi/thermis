@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -16,12 +16,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { applyServerErrors, emptyApplication, GeneralSection, OAuthSection, ProvidersSection, STEP_FIELDS, TokenSection } from "./application-form";
 import { EndpointList, SecretOnce } from "./credentials-panel";
+import { SamlIdpInfo, SamlSection } from "./saml-section";
 
-const STEPS = [
+const OIDC_STEPS = [
   { key: "general", title: "General information", description: "Identify the application and its owner." },
   { key: "oauth", title: "OAuth 2.0 configuration", description: "Client authentication, grants, redirect URIs, scopes and audiences." },
   { key: "identityProviders", title: "Identity providers", description: "Which sign-in methods users of this application can use." },
   { key: "token", title: "Token configuration", description: "Lifetimes, refresh behaviour and custom claims." },
+] as const;
+// SAML applications: no OAuth/token steps (the bridge's client is managed by Thermis).
+const SAML_STEPS = [
+  OIDC_STEPS[0],
+  { key: "saml", title: "SAML configuration", description: "Service provider metadata, NameID and attributes." },
+  OIDC_STEPS[2],
 ] as const;
 
 export function ApplicationWizard() {
@@ -31,6 +38,8 @@ export function ApplicationWizard() {
   const [result, setResult] = useState<IssuedCredentials | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<ApplicationInput>({ resolver: zodResolver(applicationInputSchema) as never, defaultValues: emptyApplication(), mode: "onTouched" });
+  const type = useWatch({ control: form.control, name: "general.type" });
+  const STEPS: readonly { key: keyof typeof STEP_FIELDS; title: string; description: string }[] = type === "SAML" ? SAML_STEPS : OIDC_STEPS;
 
   async function next() {
     const key = STEPS[step]!.key;
@@ -63,6 +72,23 @@ export function ApplicationWizard() {
     },
   );
 
+  if (result && result.application.general.type === "SAML") {
+    return (
+      <>
+        <PageHeader title="SAML application registered" description={`${result.application.general.name} can now sign in through the SAML bridge.`} />
+        <div className="grid gap-6">
+          <Section title="Configure the service provider" description="Enter these values in the application's SAML / SSO settings, or give it the metadata URL.">
+            <SamlIdpInfo idp={result.application.saml?.idp ?? null} />
+          </Section>
+          <div className="flex gap-2">
+            <Button onClick={() => router.push(`/applications/${result.application.id}`)}>Open application</Button>
+            <Button variant="outline" asChild><Link href="/applications">Back to applications</Link></Button>
+          </div>
+        </div>
+      </>
+    );
+  }
+
   if (result) {
     return (
       <>
@@ -87,7 +113,7 @@ export function ApplicationWizard() {
   return (
     <>
       <PageHeader title="Register application" description="Creates an OAuth 2.0 / OpenID Connect client in Ory Hydra." back={{ href: "/applications", label: "Applications" }} />
-      <ol className="mb-6 grid gap-2 sm:grid-cols-4" aria-label="Registration steps">
+      <ol className={cn("mb-6 grid gap-2", STEPS.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-4")} aria-label="Registration steps">
         {STEPS.map((s, i) => (
           <li key={s.key}>
             <button
@@ -112,10 +138,11 @@ export function ApplicationWizard() {
       </ol>
       <form onSubmit={(e) => e.preventDefault()} noValidate>
         <Section title={`Step ${step + 1}: ${current.title}`} description={current.description}>
-          {step === 0 && <GeneralSection form={form} />}
-          {step === 1 && <OAuthSection form={form} />}
-          {step === 2 && <ProvidersSection form={form} />}
-          {step === 3 && <TokenSection form={form} />}
+          {current.key === "general" && <GeneralSection form={form} />}
+          {current.key === "oauth" && <OAuthSection form={form} />}
+          {current.key === "saml" && <SamlSection form={form} />}
+          {current.key === "identityProviders" && <ProvidersSection form={form} />}
+          {current.key === "token" && <TokenSection form={form} />}
         </Section>
         {serverError && (
           <Alert variant="destructive" className="mt-4">

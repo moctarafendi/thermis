@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { LoginPageService } from "../../application/login-support/login-page.service.js";
 import type { SignInService } from "../../application/login-support/sign-in.service.js";
 import type { TokenHookService } from "../../application/login-support/token-hook.service.js";
+import type { SamlServiceProviderConfig } from "@thermis/shared";
 import { recordPasswordChange, type HistoryStore, type PasswordHistoryConfig } from "../../application/password-history/record-password-change.js";
 import { parse } from "../../http/middleware.js";
 import { AppError } from "../../lib/errors.js";
@@ -34,6 +35,8 @@ export interface InternalServices {
   signIn: SignInService;
   tokenHook: TokenHookService;
   passwordHistory: { store: HistoryStore; config: PasswordHistoryConfig };
+  /** Service providers of the SAML bridge (tools/saml-bridge). */
+  saml: { serviceProviders(): Promise<SamlServiceProviderConfig[]> };
 }
 
 export interface InternalAuth {
@@ -80,7 +83,7 @@ const hookPayload = z.object({
 export function internalController(services: InternalServices, auth: InternalAuth, logger: Logger): Router {
   const r = Router();
   const svc = requireServiceToken(auth.serviceToken);
-  const { loginPage, signIn, tokenHook, passwordHistory } = services;
+  const { loginPage, signIn, tokenHook, passwordHistory, saml } = services;
   if (!passwordHistory.config.apiSecret) logger.warn("PASSWORD_HISTORY_API_SECRET is not set: /api/PasswordHistory rejects every call");
 
   // ───────────────────────── login / consent support ─────────────────────────
@@ -107,6 +110,14 @@ export function internalController(services: InternalServices, auth: InternalAut
   r.post("/v1/auth-events", svc, async (req, res) => {
     await signIn.recordEvent(parse(authEventBody, req.body));
     res.status(204).end();
+  });
+
+  // ───────────────────────── SAML bridge ─────────────────────────
+
+  /** Active SAML applications: SP metadata and settings, and the bridge's OAuth client per application. */
+  r.get("/v1/saml/service-providers", svc, async (_req, res) => {
+    res.setHeader("cache-control", "no-store");
+    res.json({ serviceProviders: await saml.serviceProviders() });
   });
 
   // ───────────────────────── Duende-compatible account endpoints ─────────────────────────

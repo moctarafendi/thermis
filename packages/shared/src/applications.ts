@@ -9,6 +9,8 @@ import {
   GRANT_TYPES,
   JWT_SIGNING_ALGS,
   RESERVED_CLAIMS,
+  SAML_ATTRIBUTE_CLAIMS,
+  SAML_NAMEID_FORMATS,
   type ApplicationType,
   type AuthMethod,
   type GrantType,
@@ -38,7 +40,8 @@ export interface ApplicationProfile {
   authMethods: readonly AuthMethod[];
   grantTypes: readonly GrantType[];
   requiredGrant: GrantType;
-  redirectUris: "required" | "forbidden";
+  /** "managed": set by Thermis itself (SAML applications: the bridge's callback). */
+  redirectUris: "required" | "forbidden" | "managed";
   corsAllowed: boolean;
   pkce: "always" | "configurable" | "n/a";
 }
@@ -80,15 +83,27 @@ export const APPLICATION_PROFILES: Record<ApplicationType, ApplicationProfile> =
     corsAllowed: false,
     pkce: "n/a",
   },
+  // A SAML service provider signs in through the SAML bridge (tools/saml-bridge). Its OAuth client is
+  // the bridge's client for this application and is configured by Thermis, not by the administrator:
+  // private_key_jwt with the bridge's JWKS, redirect URI = the bridge's callback.
+  SAML: {
+    clientType: "CONFIDENTIAL",
+    authMethods: ["private_key_jwt"],
+    grantTypes: ["authorization_code"],
+    requiredGrant: "authorization_code",
+    redirectUris: "managed",
+    corsAllowed: false,
+    pkce: "always",
+  },
 };
 
 export const defaultsForType = (type: ApplicationType) => {
   const p = APPLICATION_PROFILES[type];
   return {
     tokenEndpointAuthMethod: p.authMethods[0]!,
-    grantTypes: type === "M2M" ? ["client_credentials"] : ["authorization_code", "refresh_token"],
+    grantTypes: type === "M2M" ? ["client_credentials"] : type === "SAML" ? ["authorization_code"] : ["authorization_code", "refresh_token"],
     requirePkce: p.pkce !== "n/a",
-    scopes: type === "M2M" ? [] : ["openid", "profile", "email", "offline_access"],
+    scopes: type === "M2M" ? [] : type === "SAML" ? ["openid", "profile", "email"] : ["openid", "profile", "email", "offline_access"],
   };
 };
 
@@ -159,11 +174,39 @@ export const tokenSchema = z.object({
   claims: z.array(claimSchema).max(30).default([]),
 });
 
+// SAML attribute names are often URIs (http://schemas.xmlsoap.org/ws/2005/05/identity/claims/...).
+const SAML_ATTRIBUTE_NAME_RE = /^[^\s<>"&']{1,256}$/;
+
+export const DEFAULT_SAML_ATTRIBUTES = [
+  { name: "email", claim: "email" },
+  { name: "name", claim: "name" },
+  { name: "given_name", claim: "given_name" },
+  { name: "family_name", claim: "family_name" },
+] as const;
+
+/** Service provider settings of a SAML application (read by the SAML bridge). */
+export const samlSchema = z.object({
+  /** The SP's metadata XML (EntityDescriptor with an SPSSODescriptor). entityID and ACS come from it. */
+  metadataXml: z.string().trim().min(1, "Paste or upload the service provider's metadata").max(200_000),
+  nameIdFormat: z.enum(SAML_NAMEID_FORMATS).default("emailAddress"),
+  attributes: z
+    .array(z.object({ name: z.string().trim().regex(SAML_ATTRIBUTE_NAME_RE, "Invalid attribute name"), claim: z.enum(SAML_ATTRIBUTE_CLAIMS) }))
+    .max(30)
+    .default([...DEFAULT_SAML_ATTRIBUTES]),
+  /** Reject AuthnRequests that are not signed with a certificate from the SP metadata. */
+  requireSignedAuthnRequests: z.boolean().default(true),
+  /** Sign the whole Response as well as the assertion. */
+  signResponse: z.boolean().default(true),
+});
+export type SamlSettings = z.output<typeof samlSchema>;
+
 const applicationBase = z.object({
   general: generalSchema,
   oauth: oauthSchema,
   identityProviders: identityProvidersSchema.default({ providerIds: [] }),
   token: tokenSchema.default({ claims: [] }),
+  /** Required for SAML applications, not allowed for the others. */
+  saml: samlSchema.optional(),
 });
 
 type ApplicationBase = z.infer<typeof applicationBase>;
@@ -178,79 +221,90 @@ export function validateApplicationProfile(input: ApplicationBase, ctx: z.Refine
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: "custom", path, message });
 
-  if (!profile.authMethods.includes(oauth.tokenEndpointAuthMethod)) {
-    issue(
-      ["oauth", "tokenEndpointAuthMethod"],
-      profile.clientType === "PUBLIC"
-        ? "Public clients (SPA / native) must not use a client secret; use 'none' with PKCE"
-        : `Not allowed for this application type`,
-    );
-  }
-
-  for (const g of oauth.grantTypes) {
-    if (!profile.grantTypes.includes(g)) issue(["oauth", "grantTypes"], `Grant type '${g}' is not allowed for this application type`);
-  }
-  if (!oauth.grantTypes.includes(profile.requiredGrant)) {
-    issue(["oauth", "grantTypes"], `Grant type '${profile.requiredGrant}' is required for this application type`);
-  }
-  if (new Set(oauth.grantTypes).size !== oauth.grantTypes.length) issue(["oauth", "grantTypes"], "Duplicate grant types");
-
-  if (profile.pkce === "always" && !oauth.requirePkce) {
-    issue(["oauth", "requirePkce"], "PKCE is mandatory for public clients");
-  }
-
-  if (oauth.tokenEndpointAuthMethod === "private_key_jwt") {
-    const hasUri = oauth.jwksUri !== "";
-    if (hasUri === Boolean(oauth.jwks)) issue(["oauth", "jwksUri"], "Provide exactly one of a JWKS URI or an inline public JWKS");
-    if (hasUri && !checkHttpsUrl(oauth.jwksUri).ok) issue(["oauth", "jwksUri"], "JWKS URI must use https");
-    if (!oauth.tokenEndpointAuthSigningAlg) issue(["oauth", "tokenEndpointAuthSigningAlg"], "Signing algorithm is required for private_key_jwt");
-  } else if (oauth.jwksUri || oauth.jwks) {
-    issue(["oauth", "jwksUri"], "JWKS is only used with private_key_jwt");
-  }
-
-  if (profile.redirectUris === "required" && oauth.redirectUris.length === 0) {
-    issue(["oauth", "redirectUris"], "At least one redirect URI is required");
-  }
-  if (profile.redirectUris === "forbidden") {
-    if (oauth.redirectUris.length) issue(["oauth", "redirectUris"], "Machine-to-machine applications have no redirect URIs");
-    if (oauth.postLogoutRedirectUris.length) issue(["oauth", "postLogoutRedirectUris"], "Machine-to-machine applications have no logout URIs");
-    if (identityProviders.providerIds.length) issue(["identityProviders", "providerIds"], "Machine-to-machine applications do not sign users in");
-  }
-  const checkList = (key: "redirectUris" | "postLogoutRedirectUris") => {
-    const seen = new Set<string>();
-    oauth[key].forEach((u, i) => {
-      const r = checkRedirectUri(u, general.type, general.environment);
-      if (!r.ok) issue(["oauth", key, i], r.reason!);
-      if (seen.has(u)) issue(["oauth", key, i], "Duplicate URI");
-      seen.add(u);
-    });
-  };
-  checkList("redirectUris");
-  checkList("postLogoutRedirectUris");
-
-  if (!profile.corsAllowed && oauth.allowedCorsOrigins.length) {
-    issue(["oauth", "allowedCorsOrigins"], "CORS origins are only available for web and single page applications");
-  }
-  oauth.allowedCorsOrigins.forEach((o, i) => {
-    const r = checkCorsOrigin(o, general.environment);
-    if (!r.ok) issue(["oauth", "allowedCorsOrigins", i], r.reason!);
-  });
-
-  if (new Set(oauth.scopes).size !== oauth.scopes.length) issue(["oauth", "scopes"], "Duplicate scopes");
   const userFacing = general.type !== "M2M";
-  if (userFacing && !oauth.scopes.includes("openid")) {
-    issue(["oauth", "scopes"], "User-facing applications must allow the 'openid' scope");
-  }
-  if (!userFacing && ["openid", "profile", "email", "offline_access"].some((s) => oauth.scopes.includes(s))) {
-    issue(["oauth", "scopes"], "Machine-to-machine applications cannot request user identity scopes");
-  }
-  // Hydra only issues refresh tokens when `offline_access` (or `offline`) is granted.
-  const wantsRefresh = oauth.grantTypes.includes("refresh_token");
-  if (wantsRefresh && !oauth.scopes.includes("offline_access")) {
-    issue(["oauth", "scopes"], "The refresh_token grant requires the 'offline_access' scope");
-  }
-  if (token.issueRefreshToken === true && !wantsRefresh) {
-    issue(["token", "issueRefreshToken"], "Enable the refresh_token grant to issue refresh tokens");
+  if (general.type === "SAML") {
+    // The OAuth client of a SAML application is configured by Thermis (APPLICATION_PROFILES.SAML).
+    if (!input.saml) issue(["saml"], "SAML settings are required for a SAML application");
+    const names = new Set<string>();
+    input.saml?.attributes.forEach((a, i) => {
+      if (names.has(a.name)) issue(["saml", "attributes", i, "name"], "Duplicate attribute");
+      names.add(a.name);
+    });
+  } else {
+    if (input.saml) issue(["saml"], "SAML settings are only used by SAML applications");
+    if (!profile.authMethods.includes(oauth.tokenEndpointAuthMethod)) {
+      issue(
+        ["oauth", "tokenEndpointAuthMethod"],
+        profile.clientType === "PUBLIC"
+          ? "Public clients (SPA / native) must not use a client secret; use 'none' with PKCE"
+          : `Not allowed for this application type`,
+      );
+    }
+
+    for (const g of oauth.grantTypes) {
+      if (!profile.grantTypes.includes(g)) issue(["oauth", "grantTypes"], `Grant type '${g}' is not allowed for this application type`);
+    }
+    if (!oauth.grantTypes.includes(profile.requiredGrant)) {
+      issue(["oauth", "grantTypes"], `Grant type '${profile.requiredGrant}' is required for this application type`);
+    }
+    if (new Set(oauth.grantTypes).size !== oauth.grantTypes.length) issue(["oauth", "grantTypes"], "Duplicate grant types");
+
+    if (profile.pkce === "always" && !oauth.requirePkce) {
+      issue(["oauth", "requirePkce"], "PKCE is mandatory for public clients");
+    }
+
+    if (oauth.tokenEndpointAuthMethod === "private_key_jwt") {
+      const hasUri = oauth.jwksUri !== "";
+      if (hasUri === Boolean(oauth.jwks)) issue(["oauth", "jwksUri"], "Provide exactly one of a JWKS URI or an inline public JWKS");
+      if (hasUri && !checkHttpsUrl(oauth.jwksUri).ok) issue(["oauth", "jwksUri"], "JWKS URI must use https");
+      if (!oauth.tokenEndpointAuthSigningAlg) issue(["oauth", "tokenEndpointAuthSigningAlg"], "Signing algorithm is required for private_key_jwt");
+    } else if (oauth.jwksUri || oauth.jwks) {
+      issue(["oauth", "jwksUri"], "JWKS is only used with private_key_jwt");
+    }
+
+    if (profile.redirectUris === "required" && oauth.redirectUris.length === 0) {
+      issue(["oauth", "redirectUris"], "At least one redirect URI is required");
+    }
+    if (profile.redirectUris === "forbidden") {
+      if (oauth.redirectUris.length) issue(["oauth", "redirectUris"], "Machine-to-machine applications have no redirect URIs");
+      if (oauth.postLogoutRedirectUris.length) issue(["oauth", "postLogoutRedirectUris"], "Machine-to-machine applications have no logout URIs");
+      if (identityProviders.providerIds.length) issue(["identityProviders", "providerIds"], "Machine-to-machine applications do not sign users in");
+    }
+    const checkList = (key: "redirectUris" | "postLogoutRedirectUris") => {
+      const seen = new Set<string>();
+      oauth[key].forEach((u, i) => {
+        const r = checkRedirectUri(u, general.type, general.environment);
+        if (!r.ok) issue(["oauth", key, i], r.reason!);
+        if (seen.has(u)) issue(["oauth", key, i], "Duplicate URI");
+        seen.add(u);
+      });
+    };
+    checkList("redirectUris");
+    checkList("postLogoutRedirectUris");
+
+    if (!profile.corsAllowed && oauth.allowedCorsOrigins.length) {
+      issue(["oauth", "allowedCorsOrigins"], "CORS origins are only available for web and single page applications");
+    }
+    oauth.allowedCorsOrigins.forEach((o, i) => {
+      const r = checkCorsOrigin(o, general.environment);
+      if (!r.ok) issue(["oauth", "allowedCorsOrigins", i], r.reason!);
+    });
+
+    if (new Set(oauth.scopes).size !== oauth.scopes.length) issue(["oauth", "scopes"], "Duplicate scopes");
+    if (userFacing && !oauth.scopes.includes("openid")) {
+      issue(["oauth", "scopes"], "User-facing applications must allow the 'openid' scope");
+    }
+    if (!userFacing && ["openid", "profile", "email", "offline_access"].some((s) => oauth.scopes.includes(s))) {
+      issue(["oauth", "scopes"], "Machine-to-machine applications cannot request user identity scopes");
+    }
+    // Hydra only issues refresh tokens when `offline_access` (or `offline`) is granted.
+    const wantsRefresh = oauth.grantTypes.includes("refresh_token");
+    if (wantsRefresh && !oauth.scopes.includes("offline_access")) {
+      issue(["oauth", "scopes"], "The refresh_token grant requires the 'offline_access' scope");
+    }
+    if (token.issueRefreshToken === true && !wantsRefresh) {
+      issue(["token", "issueRefreshToken"], "Enable the refresh_token grant to issue refresh tokens");
+    }
   }
 
   if (identityProviders.defaultProviderId && !identityProviders.providerIds.includes(identityProviders.defaultProviderId)) {

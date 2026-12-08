@@ -1,0 +1,96 @@
+# SAML bridge: stateless (the sign-in in progress is an encrypted cookie), so any number of pods.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: saml-bridge
+  labels: { app: saml-bridge }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: saml-bridge } }
+  template:
+    metadata: { labels: { app: saml-bridge } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: saml-bridge
+          image: thermis/saml-bridge
+          env:
+            - name: SAML_PUBLIC_URL
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: URLS_SELF_ISSUER } }
+            - name: OIDC_ISSUER
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: URLS_SELF_ISSUER } }
+            # Server-to-server OIDC calls go to the gateway service, not through the ingress.
+            - { name: OIDC_INTERNAL_URL, value: "http://gateway:4444" }
+            # SAML applications registered in the portal: the API's internal listener, login-app token.
+            - name: THERMIS_INTERNAL_API_URL
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: INTERNAL_API_URL } }
+            - name: INTERNAL_SERVICE_TOKEN
+              valueFrom: { secretKeyRef: { name: thermis-secrets, key: INTERNAL_SERVICE_TOKEN } }
+            - name: SAML_TRANSACTION_SECRET
+              valueFrom: { secretKeyRef: { name: saml-bridge, key: SAML_TRANSACTION_SECRET } }
+            - { name: SAML_SIGNING_KEY_FILE, value: /secrets/saml-signing.key }
+            - { name: SAML_SIGNING_CERT_FILE, value: /secrets/saml-signing.crt }
+            - name: LOG_ENABLED
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_ENABLED, optional: true } }
+            - name: LOG_LEVEL
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_LEVEL, optional: true } }
+          ports: [{ name: http, containerPort: 4600 }]
+          readinessProbe: { httpGet: { path: /health/ready, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health/live, port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+          volumeMounts:
+            - { name: signing, mountPath: /secrets, readOnly: true }
+      volumes:
+        - name: signing
+          secret:
+            secretName: saml-bridge
+            items: [{ key: saml-signing.key, path: saml-signing.key }, { key: saml-signing.crt, path: saml-signing.crt }]
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata: { name: saml-bridge }
+spec:
+  selector: { app: saml-bridge }
+  ports: [{ name: http, port: 4600, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: saml-bridge }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: saml-bridge } }
+---
+# Public traffic to the bridge comes only through the ingress controller; Hydra fetches the bridge's
+# client keys (/saml/jwks) to verify its private_key_jwt client assertions.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: saml-bridge-access }
+spec:
+  podSelector: { matchLabels: { app: saml-bridge } }
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } } }]
+      ports: [{ port: 4600 }]
+    - from: [{ podSelector: { matchLabels: { app: hydra } } }]
+      ports: [{ port: 4600 }]
+---
+# The bridge reads the SAML applications from the API's internal listener.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: api-internal-from-saml-bridge }
+spec:
+  podSelector: { matchLabels: { app: api } }
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: saml-bridge } } }]
+      ports: [{ port: 4001 }]
+---
+# The bridge redeems codes, reads userinfo and the JWKS through the gateway service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: gateway-from-saml-bridge }
+spec:
+  podSelector: { matchLabels: { app: gateway } }
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: saml-bridge } } }]
+      ports: [{ port: 4444 }]

@@ -12,6 +12,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@authenio/xml-encryption@npm:^6.0.2":
+  version: 6.0.2
+  resolution: "@authenio/xml-encryption@npm:6.0.2"
+  dependencies:
+    "@xmldom/xmldom": "npm:^0.8.13"
+    escape-html: "npm:^1.0.3"
+  checksum: 10c0/fe5eddd53ef153929a8318f40da4d977dade807cae3a8552cf8e9c0a79591e6be80fc2871eba686f40b87ef5a81bb22dbc3cad8fd1ea87672dea52845dc3865c
+  languageName: node
+  linkType: hard
+
 "@babel/code-frame@npm:^7.29.7":
   version: 7.29.7
   resolution: "@babel/code-frame@npm:7.29.7"
@@ -3499,6 +3509,7 @@ __metadata:
     "@types/node": "npm:24.10.1"
     "@types/pg": "npm:8.15.6"
     "@types/supertest": "npm:6.0.3"
+    "@xmldom/xmldom": "npm:0.9.12"
     cookie-parser: "npm:1.4.7"
     express: "npm:5.3.0"
     express-rate-limit: "npm:8.7.3"
@@ -3595,6 +3606,16 @@ __metadata:
     tw-animate-css: "npm:^1.4.0"
     typescript: "npm:6.0.3"
     zod: "npm:4.6.7"
+  languageName: unknown
+  linkType: soft
+
+"@thermis/saml-bridge@workspace:tools/saml-bridge":
+  version: 0.0.0-use.local
+  resolution: "@thermis/saml-bridge@workspace:tools/saml-bridge"
+  dependencies:
+    "@xmldom/xmldom": "npm:0.9.12"
+    libxml2-wasm: "npm:0.7.2"
+    samlify: "npm:2.15.1"
   languageName: unknown
   linkType: soft
 
@@ -4436,6 +4457,27 @@ __metadata:
   version: 5.1.0
   resolution: "@vitest/spy@npm:5.1.0"
   checksum: 10c0/6f57b9b0cf8fcf65f89cbe7f7688ee87b2bd64d8678d888c6ea5542b66efe041a0c2be6268de89ced0ee29c685b13d4e925b2e791be435e84236cc6d0394feb6
+  languageName: node
+  linkType: hard
+
+"@xmldom/is-dom-node@npm:^1.0.1":
+  version: 1.0.1
+  resolution: "@xmldom/is-dom-node@npm:1.0.1"
+  checksum: 10c0/138d5e74441b16f065ce360d81737673986d93f14d5bb09b1e3bcfc2b18fae70b86beb9b7bfbffe916dd36b3bdab012acaa81cc0b49450acadfd66978b62827f
+  languageName: node
+  linkType: hard
+
+"@xmldom/xmldom@npm:0.9.12, @xmldom/xmldom@npm:^0.9.12":
+  version: 0.9.12
+  resolution: "@xmldom/xmldom@npm:0.9.12"
+  checksum: 10c0/0a9ef38e203213717dde8d16c62743c26c37eb4195aeb4f286550a0aec2145c063a6c3633f253c29f75202f922d7c961d1acaad4dd93e5db1ef05c813354d178
+  languageName: node
+  linkType: hard
+
+"@xmldom/xmldom@npm:^0.8.13, @xmldom/xmldom@npm:^0.8.15":
+  version: 0.8.15
+  resolution: "@xmldom/xmldom@npm:0.8.15"
+  checksum: 10c0/59d09b85824b684fba5a0a224d5b43abea1a0d745e8d8b8136a7013e996eb6da122fdbb3deb32ed1621923a10e1937b1f7917cea43481d9d5b976e8c1ff836c1
   languageName: node
   linkType: hard
 
@@ -8001,6 +8043,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"libxml2-wasm@npm:0.7.2":
+  version: 0.7.2
+  resolution: "libxml2-wasm@npm:0.7.2"
+  checksum: 10c0/eb4bc2df8855f3527f4d0736ecf41c1c9353a86efb648852e82278d5bdeeddb70801deb5205ddb2a42fa16db0835978e705c2523422f99ae8d76bf232546791e
+  languageName: node
+  linkType: hard
+
 "lightningcss-android-arm64@npm:1.33.0":
   version: 1.33.0
   resolution: "lightningcss-android-arm64@npm:1.33.0"
@@ -10105,6 +10154,20 @@ __metadata:
   languageName: node
   linkType: hard
 
+"samlify@npm:2.15.1":
+  version: 2.15.1
+  resolution: "samlify@npm:2.15.1"
+  dependencies:
+    "@authenio/xml-encryption": "npm:^6.0.2"
+    "@xmldom/xmldom": "npm:^0.9.12"
+    xml: "npm:^1.0.1"
+    xml-crypto: "npm:^6.4.0"
+    xml-escape: "npm:^1.1.0"
+    xpath: "npm:^0.0.35"
+  checksum: 10c0/1a5dbbccb9fb405222204080fe6519493808e0687d56dcc8c9116fbd96fda45891d5014c8180e0ef5b384526070c4e9b88c86abfca357e9fa8d08bbb04ddd1f6
+  languageName: node
+  linkType: hard
+
 "scheduler@npm:^0.28.0":
   version: 0.28.0
   resolution: "scheduler@npm:0.28.0"
@@ -11620,6 +11683,45 @@ __metadata:
     is-wsl: "npm:^3.1.0"
     powershell-utils: "npm:^0.2.0"
   checksum: 10c0/535a7684d63d9dd0b4349997f81ebb38705809031f354bd0d3ec2e74ebaf94d21f2fbbf4f149e1832474827867ced07b5aadc256a17f9cfd3e70d2f9047dee8e
+  languageName: node
+  linkType: hard
+
+"xml-crypto@npm:^6.4.0":
+  version: 6.4.0
+  resolution: "xml-crypto@npm:6.4.0"
+  dependencies:
+    "@xmldom/is-dom-node": "npm:^1.0.1"
+    "@xmldom/xmldom": "npm:^0.8.15"
+    xpath: "npm:^0.0.33"
+  checksum: 10c0/3ec9e16f81ae230d38b57b1f4dfcb573c0e0d0f6dc3440f41f1db28e45ee2abfa2a2993c21bdc4e8605b433c8002e1d7192bbaeae29d9948ab87403091dcf4ee
+  languageName: node
+  linkType: hard
+
+"xml-escape@npm:^1.1.0":
+  version: 1.1.0
+  resolution: "xml-escape@npm:1.1.0"
+  checksum: 10c0/973cef0e383c373d1ccbacbba33ac49e7f2afd60d2710ed1308e153d2aa3b3189477f79315eb10eed43b7221add040a5eab18107170b658559e4d29ce7653a76
+  languageName: node
+  linkType: hard
+
+"xml@npm:^1.0.1":
+  version: 1.0.1
+  resolution: "xml@npm:1.0.1"
+  checksum: 10c0/04bcc9b8b5e7b49392072fbd9c6b0f0958bd8e8f8606fee460318e43991349a68cbc5384038d179ff15aef7d222285f69ca0f067f53d071084eb14c7fdb30411
+  languageName: node
+  linkType: hard
+
+"xpath@npm:^0.0.33":
+  version: 0.0.33
+  resolution: "xpath@npm:0.0.33"
+  checksum: 10c0/ac2c04142c0f38e75f0d899b6818b08a0e8163aab5d6fd8a292f31a6e925ab08ee48feb1f447049c5bbcb8926b7241c79d1d4a51386e6f6f2d76ac5784917b9d
+  languageName: node
+  linkType: hard
+
+"xpath@npm:^0.0.35":
+  version: 0.0.35
+  resolution: "xpath@npm:0.0.35"
+  checksum: 10c0/146b51762d37e1f3dac1121e5bcfbb5c85f0e70aa8a47a2a64bd6c5e285de95549361470de4dc9170851f6ce19f79fe78bb853285cc63da6e792992ecfbe2ecc
   languageName: node
   linkType: hard
 

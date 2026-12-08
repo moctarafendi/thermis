@@ -8,7 +8,11 @@ import {
   type AuthMethod,
   type GrantType,
   type OidcEndpoints,
+  type SamlApplicationDetail,
+  type SamlServiceProviderConfig,
 } from "@thermis/shared";
+import { parseSpMetadata, samlBridgeEndpoints, type SamlBridgeSettings } from "../../domain/applications/saml.js";
+import type { SamlServiceProvider } from "../../domain/applications/application.js";
 import type { AccessTokenStrategy, Application, ApplicationListItem, ResolvedReferences } from "../../domain/applications/application.js";
 import { canonicalClient, hashClient, parseGoDuration } from "../../hydra/client-mapper.js";
 import type { OAuth2Client } from "../../hydra/hydra-admin.js";
@@ -78,7 +82,7 @@ export function toApplicationSummary(a: ApplicationListItem): ApplicationSummary
  * Detail view of an application. `live` is the client as currently stored in Hydra (null when it
  * is missing); its values win over the local mirror so the portal shows what is really enforced.
  */
-export function toApplicationDetail(app: Application, live: OAuth2Client | null, endpoints: OidcEndpoints): ApplicationDetail {
+export function toApplicationDetail(app: Application, live: OAuth2Client | null, endpoints: OidcEndpoints, samlBridge: SamlBridgeSettings | null = null): ApplicationDetail {
   const oc = app.oauthClient;
   const p = app.tokenPolicy;
   let sync: ApplicationDetail["sync"] = { status: "UNKNOWN", detail: null, lastSyncedAt: oc?.lastSyncedAt?.toISOString() ?? null };
@@ -156,8 +160,50 @@ export function toApplicationDetail(app: Application, live: OAuth2Client | null,
     })),
     sync,
     endpoints,
+    ...(app.samlServiceProvider ? { saml: toSamlDetail(app.samlServiceProvider, app.environment, samlBridge) } : {}),
     createdAt: app.createdAt.toISOString(),
     updatedAt: app.updatedAt.toISOString(),
     disabledAt: app.disabledAt?.toISOString() ?? null,
+  };
+}
+
+const samlAttributes = (value: unknown): SamlServiceProviderConfig["attributes"] =>
+  Array.isArray(value) ? (value as SamlServiceProviderConfig["attributes"]) : [];
+
+function toSamlDetail(s: SamlServiceProvider, environment: Application["environment"], bridge: SamlBridgeSettings | null): SamlApplicationDetail {
+  let md: ReturnType<typeof parseSpMetadata> | null = null;
+  try {
+    md = parseSpMetadata(s.metadataXml, environment);
+  } catch {
+    // Stored metadata was valid when saved; a later rule change must not break the detail view.
+  }
+  const idp = bridge ? samlBridgeEndpoints(bridge) : null;
+  return {
+    metadataXml: s.metadataXml,
+    nameIdFormat: s.nameIdFormat as SamlApplicationDetail["nameIdFormat"],
+    attributes: samlAttributes(s.attributes),
+    requireSignedAuthnRequests: s.requireSignedAuthnRequests,
+    signResponse: s.signResponse,
+    entityId: s.entityId,
+    acsUrl: s.acsUrl,
+    spSignsAuthnRequests: md?.spSignsAuthnRequests ?? false,
+    spWantsAssertionsSigned: md?.spWantsAssertionsSigned ?? false,
+    spSigningCertificates: md?.signingCertificates ?? 0,
+    idp: idp ? { entityId: idp.entityId, metadataUrl: idp.metadataUrl, ssoUrl: idp.ssoUrl } : null,
+  };
+}
+
+export function toSamlServiceProviderConfig(r: { id: string; name: string; hydraClientId: string; saml: SamlServiceProvider }): SamlServiceProviderConfig {
+  return {
+    applicationId: r.id,
+    name: r.name,
+    clientId: r.hydraClientId,
+    entityId: r.saml.entityId,
+    acsUrl: r.saml.acsUrl,
+    metadataXml: r.saml.metadataXml,
+    nameIdFormat: r.saml.nameIdFormat as SamlServiceProviderConfig["nameIdFormat"],
+    attributes: samlAttributes(r.saml.attributes),
+    requireSignedAuthnRequests: r.saml.requireSignedAuthnRequests,
+    signResponse: r.saml.signResponse,
   };
 }

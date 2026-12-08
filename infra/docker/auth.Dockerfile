@@ -20,6 +20,7 @@ COPY apps/frontend-portal/package.json apps/frontend-portal/
 COPY packages/shared/package.json packages/shared/
 COPY packages/server-kit/package.json packages/server-kit/
 COPY tools/mock-idp/package.json tools/mock-idp/
+COPY tools/saml-bridge/package.json tools/saml-bridge/
 
 FROM manifests AS build
 RUN $YARN workspaces focus @thermis/auth
