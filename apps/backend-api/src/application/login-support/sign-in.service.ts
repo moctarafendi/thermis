@@ -8,11 +8,32 @@ export type LocalVerifyResult =
   | { ok: false; reason: "invalid_credentials" | "locked" }
   | { ok: true; account: { id: string; email: string; displayName: string }; providerId: string | null };
 
+/** A federation transaction is remembered at most this long, whatever expiry the caller sends. */
+const MAX_TRANSACTION_LIFETIME_MS = 60 * 60 * 1000;
+/** Expired transaction rows are deleted at most this often (per process). */
+const PURGE_INTERVAL_MS = 60 * 1000;
+
 export class SignInService {
+  private lastPurge = 0;
+
   constructor(
     private readonly repository: LoginSupportRepository,
     private readonly passwords: PasswordVerifier,
   ) {}
+
+  /**
+   * Makes a federation transaction of the login app single use: true the first time its id is seen,
+   * false for every later (replayed) use. The row is kept until the transaction expires.
+   */
+  async consumeFederationTransaction(id: string, expiresAt: Date): Promise<{ firstUse: boolean }> {
+    const now = Date.now();
+    if (now - this.lastPurge >= PURGE_INTERVAL_MS) {
+      this.lastPurge = now;
+      await this.repository.purgeExpiredFederationTransactions(new Date(now));
+    }
+    const until = new Date(Math.min(Math.max(expiresAt.getTime(), now), now + MAX_TRANSACTION_LIFETIME_MS));
+    return { firstUse: await this.repository.markFederationTransactionUsed(id, until) };
+  }
 
   /** The stable Hydra subject of an upstream account (created on first sign-in). */
   async resolveIdentity(i: { providerId: string; upstreamSubject: string; email?: string | null; displayName?: string | null; profile?: Record<string, unknown> }): Promise<{ subject: string }> {

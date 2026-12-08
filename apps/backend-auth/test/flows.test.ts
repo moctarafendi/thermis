@@ -40,6 +40,7 @@ const state = {
   consentGone: false,
   consentContext: null as unknown,
   logoutRequest: null as unknown,
+  txStoreDown: false,
 };
 
 const hydra = {
@@ -71,7 +72,16 @@ const api = {
   homeRealm: async (e: string) => (calls.push(["homeRealm", e]), state.homeRealm),
   provider: async (s: string) => (calls.push(["provider", s]), state.provider),
   consentContext: async (c: string) => (calls.push(["consentContext", c]), state.consentContext),
+  consumeFederationTransaction: async (id: string, expiresAt: Date) => {
+    calls.push(["consumeTx", { id, expiresAt }]);
+    if (state.txStoreDown) throw new Error("Internal API /v1/federation-transactions/consume failed with HTTP 500");
+    const firstUse = !usedTransactions.has(id);
+    usedTransactions.add(id);
+    return { firstUse };
+  },
 } as never;
+/** Federation transactions marked used (the management API's table). */
+const usedTransactions = new Set<string>();
 
 let server: Server;
 let base: string;
@@ -96,6 +106,7 @@ beforeEach(() => {
     consentGone: false,
     consentContext: null,
     logoutRequest: { client: { client_id: "client-1", client_name: "Demo App" }, subject: "subject-1" },
+    txStoreDown: false,
   });
 });
 
@@ -369,15 +380,31 @@ describe("federation", () => {
     expect(denied.status).toBe(401);
     expect(await denied.text()).toContain("Sign-in was cancelled or denied by the identity provider.");
     expect(events.at(-1)).toEqual(["LOGIN_FAILURE", { providerId: "id-corp", reason: "upstream:access_denied" }]);
-    // The transaction cookie is stateless (JWE): the response clears it, but a replayed copy is still
-    // accepted until it expires. The upstream code itself is single use, so a replayed success fails
-    // at the code exchange.
-    expect((await get(`/federation/callback/corp?state=${tx.st}&error=access_denied`, tx.cookie)).status).toBe(401);
+    // The transaction is marked used under the SHA-256 of its state (never the state itself), until
+    // the cookie expires (10 minutes).
+    const [, used] = calls.find(([n]) => n === "consumeTx") as [string, { id: string; expiresAt: Date }];
+    expect(used.id).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(used.id).not.toBe(tx.st);
+    expect(used.expiresAt.getTime() - Date.now()).toBeGreaterThan(590_000);
+    expect(used.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(600_000);
+    // A replayed copy of the (stateless) cookie is refused, on any replica.
+    const replay = await get(`/federation/callback/corp?state=${tx.st}&error=access_denied`, tx.cookie);
+    expect(replay.status).toBe(400);
+    expect(await replay.text()).toContain("We could not match this response to a sign-in in progress.");
+    expect(events.at(-1)).toEqual(["LOGIN_REJECTED", { reason: "transaction_replayed" }]);
 
     tx = await start(runtime({ type: "AZURE_AD_B2C", passwordResetUrl: "https://b2c.test/reset" }));
     const forgot = await get(`/federation/callback/corp?state=${tx.st}&error=access_denied&error_description=AADB2C90118%3A+forgot`, tx.cookie);
     expect(forgot.status).toBe(303);
     expect(forgot.headers.get("location")).toBe("https://b2c.test/reset");
+
+    // Fails closed when the management API cannot record the use.
+    tx = await start(runtime());
+    state.txStoreDown = true;
+    const down = await get(`/federation/callback/corp?state=${tx.st}&code=abc`, tx.cookie);
+    expect(down.status).toBe(503);
+    expect(await down.text()).toContain("Sign-in is temporarily unavailable.");
+    state.txStoreDown = false;
 
     tx = await start(runtime());
     const broken = await get(`/federation/callback/corp?state=${tx.st}&code=abc`, tx.cookie);

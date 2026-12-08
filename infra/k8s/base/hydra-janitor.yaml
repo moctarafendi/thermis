@@ -15,6 +15,7 @@ spec:
     spec:
       backoffLimit: 2
       template:
+        metadata: { labels: { app: hydra-janitor } }
         spec:
           restartPolicy: OnFailure
           securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
@@ -25,6 +26,7 @@ spec:
               # locks short; --limit bounds one run (the next night continues).
               args: ["janitor", "-e", "-c", "/etc/config/hydra/hydra.yml", "--tokens", "--requests", "--grants", "--keep-if-younger", "24h", "--batch-size", "500", "--limit", "200000"]
               envFrom: [{ secretRef: { name: hydra-secrets } }]
+              env: [{ name: LOG_FORMAT, value: json }]
               resources: { requests: { cpu: 100m, memory: 64Mi }, limits: { memory: 256Mi } }
               volumeMounts: [{ name: config, mountPath: /etc/config/hydra, readOnly: true }]
               securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }

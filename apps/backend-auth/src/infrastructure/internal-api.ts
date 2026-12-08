@@ -50,6 +50,10 @@ export class InternalApi implements ManagementApi {
   async identityProvider(subject: string): Promise<string | null> {
     return (await this.identity(subject))?.providerId ?? null;
   }
+  /** Single use of a federation transaction, shared by every login-app replica. */
+  consumeFederationTransaction(id: string, expiresAt: Date) {
+    return this.call<{ firstUse: boolean }>(`/v1/federation-transactions/consume`, { method: "POST", body: JSON.stringify({ id, expiresAt: expiresAt.toISOString() }) });
+  }
   /** /api/PasswordHistory: the fields are forwarded as received; the API decides on missing values. */
   passwordHistory(body: { username: unknown; password: unknown; apiKey: unknown }) {
     return this.call<PasswordHistoryResult>(`/v1/password-history`, { method: "POST", body: JSON.stringify(body) });

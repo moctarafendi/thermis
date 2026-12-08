@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
 import { EncryptJWT, jwtDecrypt } from "jose";
 
@@ -7,6 +7,9 @@ import { EncryptJWT, jwtDecrypt } from "jose";
  * kept client-side in an encrypted + authenticated cookie (JWE dir/A256GCM).
  * Each transaction gets its own cookie keyed by a prefix of `state`, so parallel
  * logins in several tabs do not clobber each other.
+ *
+ * The cookie alone cannot be made single use (a recorded copy decrypts until it expires), so the
+ * callback also marks the transaction used through the management API: see transactionUseId().
  */
 export interface FederationTx {
   challenge: string;
@@ -21,6 +24,11 @@ export interface FederationTx {
 }
 
 const TX_TTL_SECONDS = 600;
+
+/** Id under which a transaction is marked used: SHA-256 of its state, so the state is never stored. */
+export function transactionUseId(state: string): string {
+  return createHash("sha256").update(state).digest("base64url");
+}
 
 export class TransactionStore {
   private readonly key: Uint8Array;
@@ -42,7 +50,8 @@ export class TransactionStore {
     res.cookie(this.name(tx.state), jwe, { httpOnly: true, secure: this.secure, sameSite: "lax", path: "/", maxAge: TX_TTL_SECONDS * 1000 });
   }
 
-  async take(req: Request, res: Response, state: string): Promise<FederationTx | null> {
+  /** The transaction of `state` (and when it expires), clearing its cookie; null if absent or invalid. */
+  async take(req: Request, res: Response, state: string): Promise<(FederationTx & { expiresAt: Date }) | null> {
     if (!/^[A-Za-z0-9_-]{20,100}$/.test(state)) return null;
     const name = this.name(state);
     const value = req.cookies?.[name] as string | undefined;
@@ -52,7 +61,8 @@ export class TransactionStore {
       const { payload } = await jwtDecrypt(value, this.key);
       const tx = payload as unknown as FederationTx;
       // The cookie is bound to the state it was issued for.
-      return tx.state === state ? tx : null;
+      if (tx.state !== state) return null;
+      return { ...tx, expiresAt: new Date((payload.exp ?? Math.floor(Date.now() / 1000) + TX_TTL_SECONDS) * 1000) };
     } catch {
       return null;
     }

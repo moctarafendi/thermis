@@ -6,6 +6,11 @@ metadata:
   name: thermis-config
 data:
   NODE_ENV: production
+  # Logging of api, auth, gateway and Hydra: one JSON line per event on stdout, shipped to Loki by
+  # Grafana Alloy (infra/observability/k8s/alloy-values.yaml). LOG_ENABLED=false turns it off.
+  LOG_ENABLED: "true"
+  LOG_LEVEL: info
+  LOG_FORMAT: json
   HYDRA_ADMIN_URL: http://hydra-admin:4445
   HYDRA_PUBLIC_URL: http://hydra-public:4444
   INTERNAL_HOST: 0.0.0.0

@@ -110,6 +110,8 @@ const useProxy = (extra: Record<string, string> = {}) => {
 };
 const trustTestCert = () => vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
 const MS: SafeFetchOptions = { allowedHostSuffixes: ["login.microsoftonline.com"] };
+/** The error of a request that must fail (fails the test if it succeeds). */
+const failure = (p: Promise<unknown>) => p.then(() => { throw new Error("expected the request to fail"); }, (e: unknown) => e as SafeFetchError);
 const code = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return (e as SafeFetchError).code; } };
 
 describe("outbound proxy: configuration", () => {
@@ -170,7 +172,7 @@ describe("outbound proxy: requests", () => {
     useProxy({ OUTBOUND_PROXY_URL: proxyUrl("svc:s3cr3t@") }); trustTestCert();
     expect((await safeFetch("https://login.microsoftonline.com/x", {}, MS)).status).toBe(200);
     useProxy();
-    const err = await safeFetch("https://login.microsoftonline.com/x", {}, MS).catch((e) => e as SafeFetchError);
+    const err = await failure(safeFetch("https://login.microsoftonline.com/x", {}, MS));
     expect(err).toMatchObject({ code: "NETWORK" });
     expect(err.message).toMatch(/via proxy 127\.0\.0\.1:\d+/);
     expect(err.message).toMatch(/refused the CONNECT tunnel/);
@@ -179,7 +181,7 @@ describe("outbound proxy: requests", () => {
   it("explains a proxy that blocks the host (403)", async () => {
     denyWith = 403;
     useProxy();
-    const err = await safeFetch("https://login.microsoftonline.com/x", {}, MS).catch((e) => e as SafeFetchError);
+    const err = await failure(safeFetch("https://login.microsoftonline.com/x", {}, MS));
     expect(err).toMatchObject({ code: "NETWORK" });
     expect(err.message).toMatch(/via proxy .* failed/);
     expect(err.message).toMatch(/refused the CONNECT tunnel/);
@@ -210,9 +212,10 @@ describe("outbound proxy: requests", () => {
   });
 
   it("does not use the proxy for a NO_PROXY host", async () => {
-    useProxy({ NO_PROXY: "login.microsoftonline.com" }); trustTestCert();
-    // Direct connection to a name that does not resolve: it must fail without a CONNECT reaching the proxy.
-    const err = await safeFetch("https://login.microsoftonline.com/x", {}, { ...MS, timeoutMs: 2000 }).catch((e) => e as SafeFetchError);
+    // A reserved name (RFC 2606 .invalid) never resolves, so the direct connection fails on any machine,
+    // with or without internet access, and must fail without a CONNECT reaching the proxy.
+    useProxy({ NO_PROXY: "idp.thermis-test.invalid" }); trustTestCert();
+    const err = await failure(safeFetch("https://idp.thermis-test.invalid/x", {}, { allowedHostSuffixes: ["idp.thermis-test.invalid"], timeoutMs: 2000 }));
     expect(err.message).not.toMatch(/via proxy/);
     expect(tunnels).toEqual([]);
   });
@@ -220,14 +223,14 @@ describe("outbound proxy: requests", () => {
   it("reports an unreachable proxy by name", async () => {
     const dead = await new Promise<number>((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = (s.address() as AddressInfo).port; s.close(() => r(p)); }); });
     useProxy({ OUTBOUND_PROXY_URL: `http://127.0.0.1:${dead}` });
-    const err = await safeFetch("https://login.microsoftonline.com/x", {}, MS).catch((e) => e as SafeFetchError);
+    const err = await failure(safeFetch("https://login.microsoftonline.com/x", {}, MS));
     expect(err).toMatchObject({ code: "NETWORK" });
     expect(err.message).toContain(`via proxy 127.0.0.1:${dead}`);
   });
 
   it("hints at NODE_EXTRA_CA_CERTS when the proxied TLS certificate is not trusted", async () => {
     useProxy(); // certificate verification stays on, and the test certificate is self-signed
-    const err = await safeFetch("https://login.microsoftonline.com/x", {}, MS).catch((e) => e as SafeFetchError);
+    const err = await failure(safeFetch("https://login.microsoftonline.com/x", {}, MS));
     expect(err).toMatchObject({ code: "NETWORK" });
     expect(err.message).toMatch(/NODE_EXTRA_CA_CERTS/);
   });

@@ -78,6 +78,8 @@ export interface ManagementApi {
   passwordHistory(body: { username: unknown; password: unknown; apiKey: unknown }): Promise<PasswordHistoryResult>;
   changePasswordTarget(email: string): Promise<ChangePasswordTarget>;
   consentContext(clientId: string): Promise<ConsentContext>;
+  /** Marks a federation transaction used; firstUse is false when it was used before (a replay). */
+  consumeFederationTransaction(id: string, expiresAt: Date): Promise<{ firstUse: boolean }>;
   /** Fire-and-forget: statistics must never break a login. */
   event(type: AuthEventType, data: { clientId?: string | null; providerId?: string | null; subject?: string | null; reason?: string | null }): void;
 }

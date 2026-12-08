@@ -16,8 +16,15 @@ x-proxy-env: &proxy-env
   # Proxy that inspects TLS: mount its CA certificate into api and auth and uncomment:
   # NODE_EXTRA_CA_CERTS: /etc/ssl/proxy-ca.pem
 
+# Logging of the Node services (packages/server-kit/src/logging.ts): one JSON line per event on
+# stdout. The optional "observability" profile ships them to Loki/Grafana (docs/architecture.md, Logging).
+x-log-env: &log-env
+  LOG_ENABLED: ${LOG_ENABLED:-true}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+
 x-api-env: &api-env
-  <<: *proxy-env
+  <<: [*proxy-env, *log-env]
   NODE_ENV: test
   DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/${POSTGRES_DB_NAME}?schema=public
   HYDRA_ADMIN_URL: http://hydra:4445
@@ -60,6 +67,9 @@ services:
     environment:
       DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/hydra?sslmode=disable&max_conns=${HYDRA_DB_MAX_CONNS:-40}&max_idle_conns=${HYDRA_DB_MAX_IDLE_CONNS:-20}
       SERVE_ADMIN_HOST: 0.0.0.0
+      # Hydra logs JSON too (its "warning" level is renamed "warn" by the log shipper).
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: json
       SECRETS_SYSTEM: ${HYDRA_SECRETS_SYSTEM:?Required}
       SECRETS_COOKIE: ${HYDRA_SECRETS_COOKIE:?Required}
 
@@ -99,6 +109,8 @@ services:
     environment:
       DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/hydra?sslmode=disable
       HYDRA_JANITOR_INTERVAL_SECONDS: ${HYDRA_JANITOR_INTERVAL_SECONDS:-86400}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: json
     depends_on:
       hydra-migrate:
         condition: service_completed_successfully
@@ -118,8 +130,7 @@ services:
       HYDRA_ADMIN_URL: http://hydra:4445
       GATEWAY_WORKERS: ${GATEWAY_WORKERS:-1}
       UPSTREAM_MAX_INFLIGHT: ${GATEWAY_UPSTREAM_MAX_INFLIGHT:-0}
-      LOG_ENABLED: ${LOG_ENABLED:-true}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
+      <<: *log-env
 
     ports:
       - "4444:4444"
@@ -160,7 +171,7 @@ services:
       args: *build-proxy
 
     environment:
-      <<: *proxy-env
+      <<: [*proxy-env, *log-env]
       NODE_ENV: production
       PUBLIC_URL: ${AUTH_APP_PUBLIC_URL}
       HYDRA_ADMIN_URL: http://hydra:4445
@@ -193,3 +204,52 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+  # --- Optional log shipping: docker compose --profile observability up -d -----------------------
+  # Alloy reads the stdout of every container of this project and pushes it to Loki; Grafana shows
+  # it (dashboard "Thermis / Thermis logs"). Already have Loki? Start only alloy and set LOKI_PUSH_URL.
+  loki:
+    image: grafana/loki:3.5.3
+    profiles: [observability]
+    command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]
+    environment:
+      LOKI_RETENTION: ${LOKI_RETENTION:-336h}
+    volumes:
+      - ../observability/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.10.0
+    profiles: [observability]
+    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    environment:
+      LOKI_PUSH_URL: ${LOKI_PUSH_URL:-http://loki:3100/loki/api/v1/push}
+    volumes:
+      - ../observability/alloy/docker.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      # Empty = Grafana's default "admin", which it asks to change at the first sign-in. Set it in .env.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3002}:3000"
+    depends_on: [loki]
+    restart: unless-stopped
+
+volumes:
+  loki-data:
+  alloy-data:
+  grafana-data:

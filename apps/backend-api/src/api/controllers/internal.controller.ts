@@ -100,6 +100,10 @@ export function internalController(services: InternalServices, auth: InternalAut
     const body = parse(z.object({ email: z.string().max(320), password: z.string().max(1024) }), req.body);
     res.json(await signIn.verifyLocal(body.email, body.password));
   });
+  r.post("/v1/federation-transactions/consume", svc, async (req, res) => {
+    const body = parse(z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{43}$/), expiresAt: z.iso.datetime() }), req.body);
+    res.json(await signIn.consumeFederationTransaction(body.id, new Date(body.expiresAt)));
+  });
   r.post("/v1/auth-events", svc, async (req, res) => {
     await signIn.recordEvent(parse(authEventBody, req.body));
     res.status(204).end();

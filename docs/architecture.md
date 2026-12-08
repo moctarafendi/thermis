@@ -330,6 +330,7 @@ identity-provider tests, which use the local Hydra as the upstream provider).
 | Token refused or missing permissions/static claims | `domain/token-hook/token-hook.ts`, `application/login-support/token-hook.service.ts` (5 s policy cache) |
 | Wrong query | `infrastructure/persistence/prisma-login-support.repository.ts` |
 | Token statistics on the dashboard | `infrastructure/persistence/token-issuance-buffer.ts` |
+| Federated sign-in refused as "Sign-in expired" / replay | `consumeFederationTransaction` in `sign-in.service.ts`, table `FederationTransactionUse` |
 
 Login context and the token-hook policy are cached for 5 seconds: disabling an application or a
 provider takes effect within that time. Covered by `test/integration/internal.test.ts`.
@@ -372,9 +373,15 @@ src/
 | E-mail-first routing, password reset target | `domain/home-realm.ts` |
 | Page content, redirects, cookies | `api/routes/*.routes.ts`, `api/flow-kit.ts` |
 
-Flows are covered end to end with a fake Hydra and management API in `test/flows.test.ts`. Known
-behaviour: the federation transaction cookie is stateless (JWE); a replayed callback within its 10
-minutes passes the cookie check and then fails at the (single-use) upstream code exchange.
+Flows are covered end to end with a fake Hydra and management API in `test/flows.test.ts`.
+
+**Federation transactions are single use.** The transaction (state, nonce, PKCE verifier, login
+challenge) travels in an encrypted cookie (JWE, 10 minutes), which on its own would accept a recorded
+copy until it expires. The callback therefore marks it used through
+`POST /internal/v1/federation-transactions/consume` (table `FederationTransactionUse`, keyed by the
+SHA-256 of the state, so every replica sees it); a second use is refused ("Sign-in expired", auth
+event `LOGIN_REJECTED` / `transaction_replayed`). If the management API cannot answer, the callback
+fails closed (503). Expired rows are deleted by the API at most once a minute.
 
 ## Logging
 
@@ -391,8 +398,20 @@ Every line carries `time` (ISO), `level` (text), `service` (`thermis-api`, `ther
 `oidc-gateway`) and `msg`; errors carry `err` with type, message and stack; secrets are redacted.
 Errors reach the log from one place per service: the API's `errorHandler` (5xx and unhandled), the
 login app's error handler, the gateway's request handler, plus `uncaughtException` (fatal, process
-exits and is restarted) and `unhandledRejection` handlers. To ship to Grafana, run Grafana Alloy (or
-Promtail) next to the containers and send stdout to Loki: no application change is needed.
+exits and is restarted) and `unhandledRejection` handlers. Hydra logs JSON too (`LOG_FORMAT=json`;
+`LOG_LEVEL` is shared).
+
+**Shipping to Grafana (Loki).** Applications only write to stdout; Grafana Alloy collects it:
+
+| Where | How |
+|---|---|
+| docker-compose | `docker compose --profile observability up -d` starts Loki, Alloy (`infra/observability/alloy/docker.alloy`, reads the containers through the Docker socket) and Grafana on `GRAFANA_PORT` (default 3002) with the Loki data source and the dashboard *Thermis / Thermis logs* provisioned. Existing Loki: start only `alloy` and set `LOKI_PUSH_URL`. Retention: `LOKI_RETENTION` (default 14 days). |
+| Kubernetes | `helm upgrade --install thermis-logs grafana/alloy -f infra/observability/k8s/alloy-values.yaml` with `LOKI_PUSH_URL` (command in the file). Alloy reads the pods of namespace `thermis` through the Kubernetes API; no NetworkPolicy change. |
+
+Labels are kept few so queries stay fast: `stack="thermis"`, `app` (compose service / pod label
+`app`) and `level` (Hydra's `warning` becomes `warn`). Everything else stays in the line, e.g.
+`{stack="thermis", app="api", level="error"} | json | reqId="..."`. Turning a service's logging off
+or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
 
 ## Operations
 

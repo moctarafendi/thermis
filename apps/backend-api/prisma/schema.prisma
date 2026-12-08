@@ -682,6 +682,17 @@ model AuthEvent {
   @@index([clientId, createdAt])
 }
 
+// Federation transactions of the login app (sign-in at an upstream provider) that reached their
+// callback. The transaction itself lives in an encrypted cookie; this row makes it single use, so a
+// replayed cookie is refused on every login-app replica. id = SHA-256 of the transaction state
+// (base64url): the state itself is never stored. Expired rows are purged by the login-support API.
+model FederationTransactionUse {
+  id        String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
 // Hourly counters written by the Hydra token hook. No token material is stored.
 model TokenIssuanceStat {
   clientId    String

@@ -6,6 +6,7 @@ import { normaliseEmail } from "@thermis/shared";
 import { mapProfile, tenantAllowed, upstreamAddresses, upstreamSubject } from "../../domain/federation.js";
 import { isB2cForgotPassword } from "../../domain/home-realm.js";
 import { relyingParty } from "../../infrastructure/upstream-oidc.js";
+import { transactionUseId } from "../cookies.js";
 import { challengeOf, type FlowDeps, type FlowKit } from "../flow-kit.js";
 import { incomingCallbackUrl } from "../public-path.js";
 
@@ -59,10 +60,24 @@ export function federationRoutes({ env, api, logger }: FlowDeps, kit: FlowKit): 
     const slug = String(req.params.slug);
     const state = typeof req.query.state === "string" ? req.query.state : "";
     const tx = await txStore.take(req, res, state);
-    if (!tx || tx.provider !== slug) {
-      return errorPage(res, 400, "Sign-in expired", "We could not match this response to a sign-in in progress. Return to the application and start again.");
-    }
+    const expired = () => errorPage(res, 400, "Sign-in expired", "We could not match this response to a sign-in in progress. Return to the application and start again.");
+    if (!tx || tx.provider !== slug) return expired();
     const retry = pub(`/login?login_challenge=${encodeURIComponent(tx.challenge)}`);
+    // The transaction cookie is stateless: a recorded copy would decrypt until it expires. The first
+    // callback marks the transaction used (in the management API's database, so every replica sees
+    // it) and every later one is refused. Fails closed when the API cannot answer.
+    let use: { firstUse: boolean };
+    try {
+      use = await api.consumeFederationTransaction(transactionUseId(tx.state), tx.expiresAt);
+    } catch (err) {
+      logger.error({ provider: slug, err: (err as Error).message }, "could not mark the federation transaction used");
+      return errorPage(res, 503, "Sign-in unavailable", "Sign-in is temporarily unavailable. Please try again.", retry);
+    }
+    if (!use.firstUse) {
+      logger.warn({ provider: slug }, "replayed federation transaction refused");
+      api.event("LOGIN_REJECTED", { reason: "transaction_replayed" });
+      return expired();
+    }
     const provider = await api.provider(slug).catch(() => null);
     if (!provider?.oidc) return errorPage(res, 503, "Sign-in unavailable", "This sign-in method is currently unavailable.", retry);
 

@@ -128,6 +128,16 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
     await this.db.authEvent.create({ data: e });
   }
 
+  async markFederationTransactionUsed(id: string, expiresAt: Date): Promise<boolean> {
+    // INSERT ... ON CONFLICT DO NOTHING: of two concurrent callbacks with the same transaction, one wins.
+    const { count } = await this.db.federationTransactionUse.createMany({ data: [{ id, expiresAt }], skipDuplicates: true });
+    return count === 1;
+  }
+
+  async purgeExpiredFederationTransactions(now: Date): Promise<void> {
+    await this.db.federationTransactionUse.deleteMany({ where: { expiresAt: { lt: now } } });
+  }
+
   async findClientPolicy(clientId: string): Promise<ClientPolicy | null> {
     const oc = await this.db.oAuthClient.findUnique({
       where: { hydraClientId: clientId },

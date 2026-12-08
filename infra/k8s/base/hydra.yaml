@@ -71,8 +71,8 @@ kind: HorizontalPodAutoscaler
 metadata: { name: hydra }
 spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: hydra }
-  minReplicas: 2
-  maxReplicas: 6
+  minReplicas: 2 // HPA requires at least 2 replicas to avoid downtime during rolling updates; Hydra is stateless.
+  maxReplicas: 6 // Hydra is CPU-bound (client secret checks, token signing): add replicas when CPU (relative to the 500m request) stays above 70%.
   metrics:
     - type: Resource
       resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }

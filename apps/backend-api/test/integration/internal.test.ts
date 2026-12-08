@@ -247,6 +247,27 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     expect((await call("post", "/v1/auth-events", { type: "SOMETHING" })).status).toBe(422);
   });
 
+  it("makes a federation transaction single use and purges expired ones", async () => {
+    const { createHash } = await import("node:crypto");
+    const id = createHash("sha256").update(`it-tx-${suffix}`).digest("base64url");
+    const expiresAt = new Date(Date.now() + 600_000).toISOString();
+    const first = await call("post", "/v1/federation-transactions/consume", { id, expiresAt });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).toEqual({ firstUse: true });
+    // A replay (another login-app replica, or a recorded cookie) is refused.
+    expect((await call("post", "/v1/federation-transactions/consume", { id, expiresAt })).body).toEqual({ firstUse: false });
+    const row = await h.ctx.db.federationTransactionUse.findUniqueOrThrow({ where: { id } });
+    expect(Math.abs(row.expiresAt.getTime() - Date.parse(expiresAt))).toBeLessThan(1000);
+
+    // The expiry is capped at one hour, and the raw state is never accepted as id.
+    const far = createHash("sha256").update(`it-tx-far-${suffix}`).digest("base64url");
+    await call("post", "/v1/federation-transactions/consume", { id: far, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() });
+    expect((await h.ctx.db.federationTransactionUse.findUniqueOrThrow({ where: { id: far } })).expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 3_600_000);
+    expect((await call("post", "/v1/federation-transactions/consume", { id: "short", expiresAt })).status).toBe(422);
+    expect((await supertest(h.internal).post("/internal/v1/federation-transactions/consume").send({ id, expiresAt })).status).toBe(401);
+    await h.ctx.db.federationTransactionUse.deleteMany({ where: { id: { in: [id, far] } } });
+  });
+
   describe("token hook", () => {
     const payload = (clientId: string, grant: string, extra: object = {}) => ({
       session: { extra: { keep: 1 }, id_token: { id_token_claims: { ext: { idkeep: 2 } } } },

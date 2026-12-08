@@ -90,6 +90,9 @@ export interface LoginSupportRepository {
   /** The active LOCAL identity provider, if any. */
   findLocalProviderId(): Promise<string | null>;
   recordAuthEvent(e: { type: AuthEventType; clientId: string | null; providerId: string | null; subject: string | null; reason: string | null }): Promise<void>;
+  /** Records the first use of a federation transaction; false when it was used before (a replay). Atomic. */
+  markFederationTransactionUsed(id: string, expiresAt: Date): Promise<boolean>;
+  purgeExpiredFederationTransactions(now: Date): Promise<void>;
 
   findClientPolicy(clientId: string): Promise<ClientPolicy | null>;
 }

@@ -26,6 +26,8 @@ spec:
             # app: 8 x 6 = 48 < 40 x 2 = 80. Raise both together.
             - { name: UPSTREAM_MAX_INFLIGHT, value: "8" }
             - { name: JWKS_CACHE_SECONDS, value: "30" }
+            - name: LOG_ENABLED
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_ENABLED, optional: true } }
             - name: LOG_LEVEL
               valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_LEVEL, optional: true } }
           ports: [{ name: http, containerPort: 4444 }]

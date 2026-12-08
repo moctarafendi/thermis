@@ -24,7 +24,7 @@ describe("outbound trace", () => {
     await safeFetch("https://login.microsoftonline.com/tenant/v2.0/.well-known/openid-configuration?p=B2C_1_signin&secret=x", { method: "get" }, MS);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ method: "GET", host: "login.microsoftonline.com", path: "/tenant/v2.0/.well-known/openid-configuration", via: proxyHost(), status: 200 });
-    expect(events[0].ms).toBeGreaterThanOrEqual(0);
+    expect(events[0]?.ms).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(events[0])).not.toMatch(/secret|B2C_1_signin/);
   });
 
@@ -35,7 +35,7 @@ describe("outbound trace", () => {
     await safeFetch("https://login.microsoftonline.com/x", {}, MS).catch(() => undefined); // TLS not trusted
     await safeFetch("https://idp.example.com/x", {}).catch(() => undefined); // no allow-list: HOST_NOT_ALLOWED
     expect(events[0]).toMatchObject({ via: proxyHost(), code: "NETWORK" });
-    expect(events[0].error).toMatch(/NODE_EXTRA_CA_CERTS/);
+    expect(events[0]?.error).toMatch(/NODE_EXTRA_CA_CERTS/);
     expect(events[1]).toMatchObject({ host: "idp.example.com", code: "HOST_NOT_ALLOWED" });
     expect(h.tunnels).toHaveLength(1); // only the first request reached the proxy
   });

@@ -1,0 +1,65 @@
+// Grafana Alloy for the docker-compose stack: reads the stdout of every container of the compose
+// project "thermis" (api, auth, gateway, portal, hydra, hydra-janitor) and pushes it to Loki.
+//
+// The services write one JSON object per line (packages/server-kit/src/logging.ts; Hydra with
+// LOG_FORMAT=json). Labels kept small on purpose, so queries stay fast:
+//   stack="thermis", app=<compose service>, level=<fatal|error|warn|info|debug|trace>
+// Everything else (service, msg, err, reqId, clientId, ...) stays in the line: `| json` in LogQL.
+
+discovery.docker "thermis" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=thermis"]
+  }
+}
+
+discovery.relabel "thermis" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "app"
+  }
+}
+
+loki.source.docker "thermis" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.thermis.targets
+  relabel_rules = discovery.relabel.thermis.rules
+  labels        = { stack = "thermis" }
+  forward_to    = [loki.process.thermis.receiver]
+}
+
+// Same pipeline as infra/observability/k8s/alloy-values.yaml: keep the two in step.
+loki.process "thermis" {
+  stage.json {
+    expressions = { level = "level", time = "time" }
+  }
+
+  // Hydra (logrus) writes "warning"; the Node services write "warn".
+  stage.template {
+    source   = "level"
+    template = "{{ if eq .Value \"warning\" }}warn{{ else }}{{ .Value }}{{ end }}"
+  }
+
+  stage.labels {
+    values = { level = "" }
+  }
+
+  // Use the time the service wrote, not the time Alloy read the line.
+  stage.timestamp {
+    source            = "time"
+    format            = "RFC3339Nano"
+    action_on_failure = "skip"
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = sys.env("LOKI_PUSH_URL")
+  }
+}
