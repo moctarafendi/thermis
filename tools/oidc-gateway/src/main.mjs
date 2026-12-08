@@ -26,6 +26,14 @@ export const configFromEnv = (env = process.env) => ({
   jwksCacheMs: Number(env.JWKS_CACHE_SECONDS ?? 30) * 1000,
   upstreamMaxInflight: Number(env.UPSTREAM_MAX_INFLIGHT ?? 0),
   upstreamQueueTimeoutMs: Number(env.UPSTREAM_QUEUE_TIMEOUT_MS ?? 5000),
+  // Token cache (src/token-cache.mjs): off | memory (default) | store (Valkey/Redis).
+  tokenCache: String(env.TOKEN_CACHE ?? "memory").trim().toLowerCase() || "memory",
+  tokenCacheMs: Number(env.TOKEN_CACHE_SECONDS ?? 5) * 1000,
+  tokenCacheUserinfo: env.TOKEN_CACHE_USERINFO !== "false",
+  tokenCacheMaxEntries: Number(env.TOKEN_CACHE_MAX_ENTRIES ?? 50000),
+  cacheStoreUrl: env.CACHE_STORE_URL ?? "",
+  cacheKeySecret: env.CACHE_KEY_SECRET ?? "",
+  cacheStoreTimeoutMs: Number(env.CACHE_STORE_TIMEOUT_MS ?? 100),
 });
 
 /** Starts the gateway (one process, or a primary with GATEWAY_WORKERS workers sharing the port). */

@@ -92,6 +92,7 @@ services:
     healthcheck:
       test: ["CMD", "hydra", "version"]
       interval: 10s
+    restart: unless-stopped
 
   # Daily clean-up of Hydra's database (expired tokens, finished login/consent requests, expired
   # grants). Hydra never deletes them itself. Interval: HYDRA_JANITOR_INTERVAL_SECONDS (default 1 day).
@@ -130,6 +131,12 @@ services:
       HYDRA_ADMIN_URL: http://hydra:4445
       GATEWAY_WORKERS: ${GATEWAY_WORKERS:-1}
       UPSTREAM_MAX_INFLIGHT: ${GATEWAY_UPSTREAM_MAX_INFLIGHT:-0}
+      # Introspection/userinfo cache: off | memory (default) | store (Valkey, see the valkey service).
+      TOKEN_CACHE: ${GATEWAY_TOKEN_CACHE:-memory}
+      TOKEN_CACHE_SECONDS: ${GATEWAY_TOKEN_CACHE_SECONDS:-5}
+      TOKEN_CACHE_USERINFO: ${GATEWAY_TOKEN_CACHE_USERINFO:-true}
+      CACHE_STORE_URL: ${CACHE_STORE_URL:-}
+      CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:-}
       <<: *log-env
 
     ports:
@@ -141,21 +148,47 @@ services:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4444/.well-known/openid-configuration"]
       interval: 10s
       retries: 12
+    restart: unless-stopped
 
-  api:
-    build:
+  # Runs once per `docker compose up`, then exits: database migrations and the idempotent seed.
+  # The api starts only after it finished successfully, so restarting or scaling the api never
+  # runs them again. THERMIS_AUTO_MIGRATE=false: migrations are applied by hand (e.g. by a DBA,
+  # followed by `prisma migrate resolve --applied <name>`); THERMIS_AUTO_SEED=false skips the seed.
+  api-migrate:
+    build: &api-build
       context: ../..
       dockerfile: infra/docker/api.Dockerfile
       args: *build-proxy
-
-    environment: *api-env
-
+    image: thermis-api:local
+    environment:
+      <<: *api-env
+      THERMIS_AUTO_MIGRATE: ${THERMIS_AUTO_MIGRATE:-true}
+      THERMIS_AUTO_SEED: ${THERMIS_AUTO_SEED:-true}
     command:
       - sh
       - -c
-      - node_modules/.bin/prisma migrate deploy && node dist/scripts/seed.js && exec node dist/server.js
+      - |
+        set -e
+        if [ "$$THERMIS_AUTO_MIGRATE" != "false" ]; then node_modules/.bin/prisma migrate deploy; else echo "THERMIS_AUTO_MIGRATE=false: migrations skipped"; fi
+        if [ "$$THERMIS_AUTO_SEED" != "false" ]; then node dist/scripts/seed.js; else echo "THERMIS_AUTO_SEED=false: seed skipped"; fi
+    depends_on:
+      # The seed registers the admin portal client in Hydra.
+      hydra:
+        condition: service_started
+    # Retried a few times (e.g. Hydra still starting), never after success.
+    restart: on-failure:5
+
+  api:
+    build: *api-build
+    image: thermis-api:local
+
+    environment: *api-env
+
+    command: ["node", "dist/server.js"]
 
     depends_on:
+      api-migrate:
+        condition: service_completed_successfully
       hydra:
         condition: service_started
 
@@ -163,6 +196,7 @@ services:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health/ready"]
       interval: 10s
       retries: 12
+    restart: unless-stopped
 
   auth:
     build:
@@ -188,6 +222,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
 
   portal:
     build:
@@ -204,6 +239,28 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
+
+  # --- Optional shared token cache: docker compose --profile valkey up -d ---------------------------
+  # Valkey (BSD-licensed, Redis-compatible) for TOKEN_CACHE=store, so every gateway shares one cache.
+  # Set VALKEY_PASSWORD, then GATEWAY_TOKEN_CACHE=store, CACHE_STORE_URL=redis://:<password>@valkey:6379/0
+  # and CACHE_KEY_SECRET in .env. Cache only: no persistence, oldest entries evicted when full.
+  valkey:
+    image: valkey/valkey:8.1-alpine
+    profiles: [valkey]
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
+      VALKEY_MAXMEMORY: ${VALKEY_MAXMEMORY:-256mb}
+    command:
+      - sh
+      - -c
+      - |
+        test -n "$$VALKEY_PASSWORD" || { echo "VALKEY_PASSWORD is required"; exit 1; }
+        exec valkey-server --requirepass "$$VALKEY_PASSWORD" --maxmemory "$$VALKEY_MAXMEMORY" --maxmemory-policy allkeys-lru --save "" --appendonly no
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+    restart: unless-stopped
 
   # --- Optional log shipping: docker compose --profile observability up -d -----------------------
   # Alloy reads the stdout of every container of this project and pushes it to Loki; Grafana shows

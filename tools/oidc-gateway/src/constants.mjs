@@ -20,6 +20,7 @@ export const DISCOVERY_PATH = "/.well-known/openid-configuration";
 export const HYDRA_JWKS_PATH = "/.well-known/jwks.json";
 export const JWKS_PATHS = new Set(["/.well-known/openid-configuration/jwks", HYDRA_JWKS_PATH]);
 export const INTROSPECT_PATH = "/connect/introspect";
+export const REVOCATION_PATHS = new Set(["/connect/revocation", "/oauth2/revoke"]);
 export const MAX_BODY_BYTES = 16 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 

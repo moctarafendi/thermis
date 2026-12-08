@@ -30,6 +30,7 @@ Cek: `curl localhost:4444/.well-known/openid-configuration` dan `curl localhost:
 | `authorize` | GET `/connect/authorize` (PKCE) → halaman `/login` | gateway → Hydra (tulis login flow ke DB) → login app → Hydra admin + API `login-context` → Postgres | client terdaftar (SPA/WEB) + redirect URI-nya |
 | `auth_code` | Login penuh: `/connect/authorize` (PKCE) → login & consent diterima lewat Hydra admin API → `POST /connect/token` (`authorization_code`) | gateway → Hydra (flow, token, ID token) → token hook API → Postgres | `SESSION_FILE` (aplikasi uji didaftarkan & dihapus otomatis) atau `CODE_CLIENT_ID`/`CODE_CLIENT_SECRET`; Hydra admin terjangkau |
 | `refresh` | `POST /connect/token` (`refresh_token`) berulang; tiap VU login sekali lalu memakai refresh token terbarunya | gateway → Hydra (rotasi refresh token, tulis DB) → token hook API → Postgres | sama dengan `auth_code` |
+| `resource` | `POST /connect/introspect` + `GET /connect/userinfo` dengan token yang sama berulang kali (setup login `TOKEN_POOL` kali) | gateway (`TOKEN_CACHE` off/memory/store) → Hydra admin introspect / Hydra public userinfo | sama dengan `auth_code` |
 
 Di `auth_code`/`refresh`, langkah yang di produksi dikerjakan login app (menerima login dan consent
 di Hydra admin API) dilakukan langsung oleh k6 dan diukur terpisah (`hop_admin_accept_login_consent`).
@@ -78,6 +79,7 @@ k6 run --out csv=scripts/loadtest/results/raw.csv -e PROFILE=stress scripts/load
 | `P95_MS` | `1000` | Threshold p95 per skenario |
 | `INTROSPECT` | `1` | Ikut panggil `/connect/introspect` di skenario token |
 | `RPS_AUTH_CODE` / `RPS_REFRESH` | 20 / 60 | RPS iterasi pada 100% untuk `auth_code` / `refresh` |
+| `RPS_RESOURCE` / `TOKEN_POOL` | 200 / 50 | RPS iterasi `resource` pada 100% (1 iterasi = introspect + userinfo) / jumlah token user yang dipakai bergantian |
 | `SESSION_FILE` | – | Output `admin-session.mts`; dipakai `auth_code`/`refresh` untuk mendaftarkan aplikasi uji sementara |
 | `CODE_CLIENT_ID` / `CODE_CLIENT_SECRET` / `CODE_REDIRECT_URI` / `CODE_SCOPE` | – / – / `https://loadtest.thermis.test/callback` / `openid profile email offline_access` | Pakai client yang sudah ada alih-alih mendaftarkan aplikasi uji |
 | `HYDRA_ADMIN` | `http://127.0.0.1:4445` | Hydra admin API (menerima login/consent di `auth_code`/`refresh`) |

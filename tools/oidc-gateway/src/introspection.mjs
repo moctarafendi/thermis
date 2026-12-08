@@ -11,7 +11,19 @@ const CALLER_CACHE_MAX = 10_000;
  * Hydra never exposes introspection publicly, so this is the only way resource servers can validate
  * opaque access tokens. An ACTIVE caller is remembered for `callerCacheMs` (never past its `exp`).
  */
-export function createIntrospectionHandler({ adminUrl, requiredScope, callerCacheMs, limiter, noteRejected, log }) {
+/** True when `scope` (space separated, may be empty) is part of the token's granted scope. */
+const scopeCovered = (result, scope) => {
+  const wanted = String(scope ?? "").split(" ").filter(Boolean);
+  if (!wanted.length) return true;
+  const granted = new Set(String(result.scope ?? "").split(" "));
+  return wanted.every((s) => granted.has(s));
+};
+
+/**
+ * `tokenCache` (token-cache.mjs) keeps ACTIVE results of the introspected token for a few seconds;
+ * an answer from the cache is used for a `scope` request only when the token was granted that scope.
+ */
+export function createIntrospectionHandler({ adminUrl, requiredScope, callerCacheMs, limiter, noteRejected, log, tokenCache }) {
   /** Asks Hydra's admin API whether `token` is active. Returns the RFC 7662 response body. */
   const adminIntrospect = async (token, scope) => {
     const release = await limiter.acquire();
@@ -55,6 +67,14 @@ export function createIntrospectionHandler({ adminUrl, requiredScope, callerCach
     return result;
   };
 
+  const introspectToken = async (token, scope) => {
+    const cached = await tokenCache?.get("introspect", token);
+    if (cached && cached.active === true && scopeCovered(cached, scope)) return { result: cached, cached: true };
+    const result = await adminIntrospect(token, scope);
+    if (result.active === true) await tokenCache?.set("introspect", token, result, result.exp);
+    return { result, cached: false };
+  };
+
   return async (req, res) => {
     if (req.method !== "POST") {
       return json(res, 405, { error: "invalid_request", error_description: "Use POST" }, { allow: "POST" });
@@ -93,8 +113,8 @@ export function createIntrospectionHandler({ adminUrl, requiredScope, callerCach
           { "www-authenticate": 'Bearer realm="introspection", error="invalid_token"' },
         );
       }
-      const result = await adminIntrospect(token, form.get("scope") ?? "");
-      log({ level: "info", msg: "token introspected", caller: caller.client_id ?? null, active: result.active === true });
+      const { result, cached } = await introspectToken(token, form.get("scope") ?? "");
+      log({ level: "info", msg: "token introspected", caller: caller.client_id ?? null, active: result.active === true, cached });
       return json(res, 200, result);
     } catch (err) {
       if (err.busy) return busy(res);

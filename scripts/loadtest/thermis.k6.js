@@ -16,6 +16,10 @@
 //   refresh    POST /connect/token (refresh_token). Tiap VU login sekali (bootstrap), lalu memakai
 //              refresh token TERBARU miliknya terus-menerus (Hydra merotasi refresh token; token lama
 //              yang dipakai ulang mencabut seluruh rantai). Rantai putus -> VU login ulang.
+//   resource   POST /connect/introspect + GET /connect/userinfo dengan token yang SAMA berulang kali
+//              (seperti resource server yang memeriksa token user di setiap request API). Setup
+//              login TOKEN_POOL kali; tiap iterasi memakai salah satu token itu. Untuk mengukur
+//              TOKEN_CACHE gateway (off / memory / store).
 //
 // auth_code/refresh butuh client dengan grant authorization_code + refresh_token + scope
 // offline_access: CODE_CLIENT_ID/CODE_CLIENT_SECRET/CODE_REDIRECT_URI, ATAU SESSION_FILE (session
@@ -72,7 +76,9 @@ const PEAK = {
   authorize: num("RPS_AUTHORIZE", 40),
   auth_code: num("RPS_AUTH_CODE", 20),
   refresh: num("RPS_REFRESH", 60),
+  resource: num("RPS_RESOURCE", 200),
 };
+const TOKEN_POOL = num("TOKEN_POOL", 50);
 
 // Skenario yang butuh client terdaftar dilewati otomatis bila kredensialnya tidak diisi.
 const REQUIREMENTS = {
@@ -80,6 +86,7 @@ const REQUIREMENTS = {
   authorize: SPA_CLIENT_ID ? null : "SPA_CLIENT_ID kosong",
   auth_code: CODE_CLIENT || SESSION ? null : "CODE_CLIENT_ID/CODE_CLIENT_SECRET atau SESSION_FILE kosong",
   refresh: CODE_CLIENT || SESSION ? null : "CODE_CLIENT_ID/CODE_CLIENT_SECRET atau SESSION_FILE kosong",
+  resource: CODE_CLIENT || SESSION ? null : "CODE_CLIENT_ID/CODE_CLIENT_SECRET atau SESSION_FILE kosong",
 };
 
 const requested = env("SCENARIO", "all") === "all" ? Object.keys(PEAK) : env("SCENARIO", "all").split(",").map((s) => s.trim());
@@ -183,6 +190,8 @@ const hop = {
   adminAccept: new Trend("hop_admin_accept_login_consent", true),
   codeExchange: new Trend("hop_token_authorization_code", true),
   refresh: new Trend("hop_token_refresh", true),
+  resourceIntrospect: new Trend("hop_resource_introspect", true),
+  userinfo: new Trend("hop_userinfo", true),
 };
 const refreshBootstrap = new Counter("refresh_bootstrap_logins");
 const refreshChainLost = new Counter("refresh_chain_lost");
@@ -222,14 +231,23 @@ export function setup() {
     if (!r.ok) fail(`authorize gagal: ${r.reason}. Cek SPA_CLIENT_ID dan SPA_REDIRECT_URI (harus persis sama dengan di portal).`);
   }
   let code = null;
-  if (ACTIVE.includes("auth_code") || ACTIVE.includes("refresh")) {
+  const tokens = [];
+  if (ACTIVE.includes("auth_code") || ACTIVE.includes("refresh") || ACTIVE.includes("resource")) {
     code = CODE_CLIENT ?? registerCodeClient();
     const t = loginFlow(code, `setup-${Date.now()}`, { name: "setup" });
     if (!t.ok) fail(`login authorization_code gagal: ${t.reason}`);
   }
+  if (ACTIVE.includes("resource")) {
+    for (let i = 0; i < TOKEN_POOL; i++) {
+      const t = loginFlow(code, `loadtest-resource-${i}`, { name: "setup" });
+      if (!t.ok) fail(`login untuk pool token gagal: ${t.reason}`);
+      tokens.push(t.accessToken);
+    }
+    console.log(`[setup] pool token resource: ${tokens.length}`);
+  }
   console.log(`[setup] profile=${PROFILE} scale=${SCALE} skenario=${ACTIVE.join(",")} step=${STEPS.map((s) => s.pct + "%").join(" → ")}`);
   console.log(`[setup] puncak RPS (100%): ${ACTIVE.map((n) => `${n}=${PEAK[n] * SCALE}`).join(", ")}`);
-  return { code };
+  return { code, tokens };
 }
 
 export function teardown(data) {
@@ -335,7 +353,7 @@ function loginFlow(client, subject, tags) {
   if (!check(t, { "authorization_code -> 200": (r) => r.status === 200 })) return { ok: false, reason: `token -> ${t.status} ${String(t.body ?? "").slice(0, 200)}` };
   const refreshToken = t.json("refresh_token");
   if (!check(t, { "authorization_code -> refresh_token": () => !!refreshToken && !!t.json("id_token") })) return { ok: false, reason: "token tanpa refresh_token/id_token" };
-  return { ok: true, refreshToken };
+  return { ok: true, refreshToken, accessToken: t.json("access_token") };
 }
 
 export function auth_code(data) {
@@ -418,6 +436,17 @@ export function token() {
     ok = observe(intro, hop.introspect, 200, "introspect") && check(intro, { "introspect active": (r) => r.json("active") === true }) && ok;
   }
   flowFailed.add(!ok, { flow: "token" });
+}
+
+export function resource(data) {
+  tagStep();
+  const at = data.tokens[Math.floor(Math.random() * data.tokens.length)];
+  const bearer = { authorization: `Bearer ${at}` };
+  const intro = http.post(`${GATEWAY}/connect/introspect`, { token: at }, { headers: bearer, tags: { name: "POST connect/introspect (resource)" } });
+  let ok = observe(intro, hop.resourceIntrospect, 200, "introspect") && check(intro, { "introspect active": (r) => r.json("active") === true });
+  const ui = http.get(`${GATEWAY}/connect/userinfo`, { headers: bearer, tags: { name: "GET connect/userinfo" } });
+  ok = observe(ui, hop.userinfo, 200, "userinfo") && check(ui, { "userinfo sub": (r) => !!r.json("sub") }) && ok;
+  flowFailed.add(!ok, { flow: "resource" });
 }
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";

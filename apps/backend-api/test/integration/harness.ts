@@ -30,6 +30,7 @@ export async function createHarness() {
   };
   const app: Express = createApiApp(ctx);
   const internal: Express = createInternalApp(ctx);
+  await ensureTestCatalog(ctx);
 
   /** `target`: another app built from this harness (e.g. with a stubbed dependency); default the real one. */
   async function sessionFor(roleKey: string, email: string, target: Express = app) {
@@ -59,4 +60,22 @@ export async function createHarness() {
   }
 
   return { ctx, app, internal, env, sessionFor, close: () => ctx.db.$disconnect() };
+}
+
+/**
+ * The API resource the tests request tokens for (the seed creates no sample resources). Idempotent;
+ * left in the local database like the other test fixtures.
+ */
+async function ensureTestCatalog({ db }: AppContext) {
+  const res = await db.apiResource.upsert({
+    where: { audience: "https://api.thermis.local/customer" },
+    create: { name: "Customer API", audience: "https://api.thermis.local/customer", description: "Integration-test resource" },
+    update: {},
+  });
+  for (const [name, displayName] of [["customer.read", "Read customer data"], ["customer.write", "Modify customer data"]] as const) {
+    await db.scope.upsert({ where: { name }, create: { name, displayName, kind: "RESOURCE", apiResourceId: res.id }, update: {} });
+  }
+  for (const name of ["customer:export", "customer:merge"]) {
+    await db.resourcePermission.upsert({ where: { apiResourceId_name: { apiResourceId: res.id, name } }, create: { apiResourceId: res.id, name }, update: {} });
+  }
 }

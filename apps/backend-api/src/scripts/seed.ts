@@ -1,7 +1,7 @@
 /**
  * Idempotent bootstrap. Safe to run on every deployment.
  *   - RBAC roles and permissions
- *   - built-in OIDC scopes, sample API resources, default token policies
+ *   - built-in OIDC scopes, default token policies
  *   - Local Identity provider + bootstrap Super Administrator (local account)
  *   - the Thermis Admin Portal as a Hydra client managed like any other application
  *   - optional Azure AD / Azure AD B2C providers from AZURE_AD_* / AZURE_B2C_* env vars
@@ -43,26 +43,12 @@ async function catalog() {
   for (const s of identity) {
     await db.scope.upsert({ where: { name: s.name }, create: { ...s, kind: "IDENTITY", system: true }, update: { system: true } });
   }
-  const resources = [
-    { name: "Customer API", audience: "https://api.thermis.local/customer", description: "Customer master data", scopes: [["customer.read", "Read customer data"], ["customer.write", "Modify customer data"]], permissions: ["customer:export", "customer:merge"] },
-    { name: "Vehicle API", audience: "https://api.thermis.local/vehicle", description: "Vehicle registry", scopes: [["vehicle.read", "Read vehicle data"]], permissions: ["vehicle:recall-notify"] },
-    { name: "Service API", audience: "https://api.thermis.local/service", description: "Service and maintenance records", scopes: [["service.read", "Read service history"]], permissions: [] as string[] },
-  ];
-  for (const r of resources) {
-    const res = await db.apiResource.upsert({ where: { audience: r.audience }, create: { name: r.name, audience: r.audience, description: r.description }, update: {} });
-    for (const [name, displayName] of r.scopes) {
-      await db.scope.upsert({ where: { name: name! }, create: { name: name!, displayName: displayName!, kind: "RESOURCE", apiResourceId: res.id }, update: {} });
-    }
-    for (const p of r.permissions) {
-      await db.resourcePermission.upsert({ where: { apiResourceId_name: { apiResourceId: res.id, name: p } }, create: { apiResourceId: res.id, name: p }, update: {} });
-    }
-  }
   const policies = [
-    { name: "Standard", description: "Default lifetimes for business applications", accessTokenTtl: 3600, idTokenTtl: 3600, refreshTokenTtl: 30 * 86400, clientCredentialsTtl: 3600, system: true },
+    { name: "Standard", description: "Default lifetimes for business applications", accessTokenTtl: 1800, idTokenTtl: 1800, refreshTokenTtl: 30 * 86400, clientCredentialsTtl: 1800, system: true },
     { name: "High Security", description: "Short-lived tokens for privileged applications", accessTokenTtl: 900, idTokenTtl: 900, refreshTokenTtl: 8 * 3600, clientCredentialsTtl: 900, system: false },
   ];
   for (const p of policies) await db.tokenPolicy.upsert({ where: { name: p.name }, create: p, update: {} });
-  log("catalog: scopes, API resources, token policies");
+  log("catalog: scopes, token policies");
 }
 
 async function bootstrapAdmin() {

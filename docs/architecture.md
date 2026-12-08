@@ -113,6 +113,22 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
 - **CORS on the token endpoint is per client.** A token request (`/connect/token` or `/oauth2/token`) that carries an `Origin` is forwarded only if that origin is in the `allowed_cors_origins` of the client the request names (Basic-auth username or `client_id` form field, looked up via `GET /admin/clients/{id}` and cached per client for `CORS_CACHE_SECONDS`). Unidentifiable, unknown or unlisted → rejected before reaching Hydra (400/403); admin lookup failure → 503 (fail closed, no stale fallback). The `OPTIONS` preflight cannot name a client, so it only checks that *some* client registered the origin and grants no token. Requests without an `Origin` are unaffected. Client authentication still happens in Hydra. Wildcard origins are not interpreted by the gateway.
 - **UserInfo shape (opt-in).** Hydra's `/userinfo` adds `aud`, `iat`, `iss` and `rat`. Set the gateway env `USERINFO_OMIT_CLAIMS=aud,iat,iss,rat` to drop them from the JSON response (Duende parity); `sub` is never removed, signed (JWT) and error responses are untouched. Default: unchanged.
 - **Caching.** Discovery is cached for `DISCOVERY_CACHE_SECONDS` (60), the JWKS for `JWKS_CACHE_SECONDS` (30) and an active introspection caller for `INTROSPECT_CALLER_CACHE_SECONDS` (30); a stale discovery/JWKS copy is served while Hydra is unreachable, errors are never cached, `0` disables a cache. After a signing-key rotation the new key is published through the gateway at most `JWKS_CACHE_SECONDS` later, so keep it short.
+- **Token cache (introspection and userinfo).** `TOKEN_CACHE` = `off` | `memory` (default) | `store`.
+  The answer for the *introspected* token (only `active: true`) and a successful `GET /connect/userinfo`
+  (Bearer header) are kept for `TOKEN_CACHE_SECONDS` (5), never past the token's `exp`; a `scope`
+  request is answered from the cache only when the token was granted that scope. Keys are an HMAC of
+  the token: neither memory nor the store holds a token. `memory` is per process; `store` shares one
+  cache between all gateway pods through **Valkey** (BSD-licensed, Redis protocol; Redis works too):
+  `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`, `CACHE_KEY_SECRET` (same on every pod), a
+  1-second memory layer in front, `CACHE_STORE_TIMEOUT_MS` (100). A failing store never fails a
+  request: lookups go to Hydra and the store is skipped for 30 s after three failures in a row.
+  `TOKEN_CACHE_USERINFO=false` keeps userinfo (personal data) out of the cache.
+  **Revocation:** `POST /connect/revocation` through the gateway deletes the token's entries (memory
+  and store) before and after Hydra revokes it. A token revoked elsewhere (portal session revoke,
+  logout, Hydra admin API) can still be answered `active` for up to `TOKEN_CACHE_SECONDS`, and other
+  pods' 1-second memory layer may keep it that long in `store` mode: use `off` if revocation must take
+  effect immediately. docker-compose: `GATEWAY_TOKEN_CACHE*`, Valkey with `--profile valkey`;
+  Kubernetes: `TOKEN_CACHE` in `gateway.yaml`, store settings from the optional secret `gateway-cache`.
 - **Processes.** One Node process saturates one CPU core; in load tests the gateway reached that limit before Hydra. `GATEWAY_WORKERS=N` (or `auto` = one per CPU) starts N worker processes sharing the port (round-robin); caches are per worker. On Kubernetes prefer more pods with one worker each.
 - **Upstream concurrency.** `UPSTREAM_MAX_INFLIGHT` (default 0 = unlimited) caps the requests each worker has open to Hydra (proxied requests and admin introspection); others wait up to `UPSTREAM_QUEUE_TIMEOUT_MS` (5000) and then get `503 temporarily_unavailable` with `Retry-After: 1`. Hydra holds a database connection per request, sometimes two; when more requests reach it than its pool has connections, every connection ends up *idle in transaction* and all requests time out (load test: 16–20% errors at ~30 logins/s with the default pool). Keep `UPSTREAM_MAX_INFLIGHT × workers × gateway replicas` well below Hydra's pool, leaving room for admin calls that do not pass the gateway (login app, API).
 - **Hydra database pool.** Always set `max_conns`/`max_idle_conns` in Hydra's DSN (`…?sslmode=…&max_conns=40&max_idle_conns=20`; docker-compose: `HYDRA_DB_MAX_CONNS`). Hydra's default is 2 × CPUs, only 4 on a 2-CPU pod. Budget: Hydra `max_conns` × replicas + API `DATABASE_POOL_MAX` × replicas + others < Postgres `max_connections` (PgBouncer for many replicas). In shell-sourced env files quote the DSN: an unquoted `&` ends the assignment.
@@ -152,7 +168,9 @@ sequenceDiagram
 
 ### Administrator sign-in (dogfooding)
 
-The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy. The API acts as a confidential BFF. It performs the code exchange with PKCE and nonce, maps the ID token `sub` to an `Administrator` (or links an invitation by verified e-mail), and issues an opaque HttpOnly session cookie. CSRF protection uses an Origin / Sec-Fetch-Site check plus a session-bound `X-CSRF-Token`.
+The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy (`apps/backend-api/src/scripts/seed.ts`:
+RBAC roles, built-in identity scopes, the *Standard* (30-minute tokens) and *High Security* token policies,
+the local identity provider and bootstrap administrator, the portal client; no sample API resources). The API acts as a confidential BFF. It performs the code exchange with PKCE and nonce, maps the ID token `sub` to an `Administrator` (or links an invitation by verified e-mail), and issues an opaque HttpOnly session cookie. CSRF protection uses an Origin / Sec-Fetch-Site check plus a session-bound `X-CSRF-Token`.
 
 ## Code structure of the management API (`apps/backend-api`)
 
@@ -420,6 +438,16 @@ or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
   rows that can no longer be used and are older than 24 hours: Kubernetes CronJob
   `infra/k8s/base/hydra-janitor.yaml` (daily 02:17), docker-compose service `hydra-janitor`
   (`HYDRA_JANITOR_INTERVAL_SECONDS`), local `scripts/hydra-janitor.sh`.
+- **Migrations and seed (docker-compose).** The one-shot service `api-migrate` runs `prisma migrate
+  deploy` and the idempotent seed at every `docker compose up`, then exits; `api` starts only after it
+  succeeded, so restarting (`docker compose restart api`, a crash) or scaling the api never runs them
+  again, and `docker compose up -d --no-deps api` skips them entirely. `THERMIS_AUTO_MIGRATE=false`
+  when a DBA applies the migration SQL by hand (then record it: `prisma migrate resolve --applied
+  <name>`, or the next automatic run tries to apply it again and fails); `THERMIS_AUTO_SEED=false`
+  skips the seed. Long-running services restart `unless-stopped` (crash, server reboot); one-shot
+  services retry `on-failure` only. Kubernetes uses the Job `thermis-migrate` (`api.yaml`) instead.
+  The seed only creates missing rows: an existing *Standard* policy keeps its lifetimes (change it in
+  the portal), and API resources created by earlier seeds stay until deleted in the portal.
 - **Gateway in Kubernetes.** The issuer host routes to the `gateway` Deployment
   (`infra/k8s/base/gateway.yaml`, image from `infra/docker/gateway.Dockerfile`), which forwards to
   Hydra's public port. Without it the Duende-style `/connect/*` paths do not exist.
