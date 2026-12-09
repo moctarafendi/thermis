@@ -6,6 +6,7 @@ import helmet from "helmet";
 import type { OAuth2Api } from "@ory/hydra-client-fetch";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
+import { httpMetrics, requestIdMiddleware, type MetricsRegistry, type RateLimitStores } from "@thermis/server-kit";
 import type { AuthEnv } from "./env.js";
 import type { ManagementApi } from "./application/ports.js";
 import { createFlowKit } from "./api/flow-kit.js";
@@ -18,13 +19,17 @@ import { html, layout } from "./api/views.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: ManagementApi; logger: Logger }): Express {
+export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: ManagementApi; logger: Logger; metrics?: MetricsRegistry; rateLimits?: RateLimitStores }): Express {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", deps.env.TRUST_PROXY);
+  // X-Request-Id: from the caller or new; returned, logged, and sent to Hydra and the internal API.
+  app.use(requestIdMiddleware());
+  if (deps.metrics) app.use(httpMetrics(deps.metrics));
   app.use(
     pinoHttp({
       logger: deps.logger,
+      genReqId: (req) => (req as unknown as { id: string }).id,
       // Never log query strings: they carry login/consent challenges and authorization codes.
       serializers: { req: (req: { method: string; url: string }) => ({ method: req.method, path: req.url.split("?")[0] }), res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }) },
       autoLogging: { ignore: (req) => req.url?.startsWith("/static") || req.url?.startsWith("/health") || false },

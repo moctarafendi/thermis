@@ -1,5 +1,6 @@
 // Small HTTP helpers: JSON responses, bounded body reading, forwarded headers, buffered fetch.
 import { HOP_BY_HOP, MAX_BODY_BYTES, UPSTREAM_TIMEOUT_MS } from "./constants.mjs";
+import { currentRequestId, REQUEST_ID_HEADER } from "./request-context.mjs";
 
 export const json = (res, status, body, extra = {}) => {
   const payload = JSON.stringify(body);
@@ -50,8 +51,11 @@ export const forwardHeaders = (req) => {
 };
 
 /** Collects a full upstream response (used for small JSON documents). */
-export const fetchBuffered = async (url, init) => {
-  const res = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+export const fetchBuffered = async (url, init = {}) => {
+  const headers = new Headers(init.headers);
+  const requestId = currentRequestId();
+  if (requestId && !headers.has(REQUEST_ID_HEADER)) headers.set(REQUEST_ID_HEADER, requestId);
+  const res = await fetch(url, { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   return { status: res.status, headers: res.headers, body: Buffer.from(await res.arrayBuffer()) };
 };
 

@@ -3,7 +3,8 @@ import express, { Router, type Express } from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
-import type { AppContext } from "./context.js";
+import { httpMetrics } from "@thermis/server-kit";
+import { limitStore, type AppContext } from "./context.js";
 import { csrfProtection, errorHandler, requestId, requireAdmin, sessionLoader } from "./http/middleware.js";
 import { AppError } from "./lib/errors.js";
 import { applicationsController } from "./api/controllers/applications.controller.js";
@@ -44,6 +45,7 @@ export function createApiApp(ctx: AppContext): Express {
   app.disable("x-powered-by");
   app.set("trust proxy", ctx.env.TRUST_PROXY);
   app.use(requestId());
+  if (ctx.metrics) app.use(httpMetrics(ctx.metrics));
   app.use(pinoHttp({ logger: ctx.logger, genReqId: (req) => (req as express.Request).id, serializers: httpSerializers, autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false } }));
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }, crossOriginResourcePolicy: { policy: "same-origin" } }));
   // No CORS headers are emitted: the portal calls the API same-origin through its proxy.
@@ -52,7 +54,7 @@ export function createApiApp(ctx: AppContext): Express {
   app.use("/health", healthRouter(ctx));
 
   const api = Router();
-  api.use(rateLimit({ windowMs: ctx.env.RATE_LIMIT_WINDOW_MS, limit: ctx.env.RATE_LIMIT_MAX, standardHeaders: "draft-8", legacyHeaders: false }));
+  api.use(rateLimit({ ...limitStore(ctx, "api"), windowMs: ctx.env.RATE_LIMIT_WINDOW_MS, limit: ctx.env.RATE_LIMIT_MAX, standardHeaders: "draft-8", legacyHeaders: false }));
   api.use((_req, res, next) => {
     res.setHeader("cache-control", "no-store");
     next();
@@ -65,17 +67,17 @@ export function createApiApp(ctx: AppContext): Express {
     ttlMs: ctx.env.SESSION_TTL_MINUTES * 60_000,
     portalOrigin: ctx.env.PORTAL_ORIGIN,
   });
-  api.use("/auth", rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }), auth);
+  api.use("/auth", rateLimit({ ...limitStore(ctx, "admin-auth"), windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }), auth);
   api.use(requireAdmin);
   api.use("/dashboard", dashboardController(createDashboardQueryService(ctx)));
   api.use("/applications", applicationsController(createApplicationServices(ctx)));
-  api.use("/identity-providers", identityProvidersController(createIdentityProviderServices(ctx), ctx.logger));
+  api.use("/identity-providers", identityProvidersController(createIdentityProviderServices(ctx), ctx.logger, limitStore(ctx, "provider-outbound")));
   api.use("/email-domains", emailDomainsController(createEmailDomainService(ctx)));
   const catalog = createCatalogServices(ctx);
   api.use("/scopes", scopesController(catalog.scopes));
   api.use("/api-resources", apiResourcesController(catalog.apiResources));
   api.use("/token-policies", tokenPoliciesController(catalog.tokenPolicies));
-  api.use("/security", securityController(createSecurityServices(ctx)));
+  api.use("/security", securityController(createSecurityServices(ctx), limitStore(ctx, "security")));
   api.use("/audit-logs", auditLogsController(createAuditLogQueryService(ctx)));
   const admins = createAdministratorServices(ctx);
   api.use("/administrators", administratorsController(admins.administrators, admins.localAccounts));
@@ -93,6 +95,7 @@ export function createInternalApp(ctx: AppContext): Express {
   const app = express();
   app.disable("x-powered-by");
   app.use(requestId());
+  if (ctx.metrics) app.use(httpMetrics(ctx.metrics));
   app.use(pinoHttp({ logger: ctx.logger.child({ listener: "internal" }), genReqId: (req) => (req as express.Request).id, serializers: httpSerializers, autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false } }));
   app.use(express.json({ limit: "512kb" }));
   app.use("/health", healthRouter(ctx));

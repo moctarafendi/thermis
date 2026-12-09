@@ -1,5 +1,6 @@
 // Shared HTTP helpers of the login, federation, consent and logout routes: pages, the login gate
 // as HTTP, the login page itself, CSRF and the password-reset cookie.
+import type { RateLimitStores } from "@thermis/server-kit";
 import type { Request, Response } from "express";
 import type { Logger } from "pino";
 import { LoginGate, type AppInfo } from "../application/login-gate.js";
@@ -16,7 +17,12 @@ export interface FlowDeps {
   hydra: HydraAdminPort;
   api: ManagementApi;
   logger: Logger;
+  /** Shared rate-limit counters (RATE_LIMIT_STORE_URL); absent = per-process memory. */
+  rateLimits?: RateLimitStores;
 }
+
+/** Store options for the rate limiter `name` (empty = in-memory counters). */
+export const limitStore = (deps: { rateLimits?: RateLimitStores }, name: string) => deps.rateLimits?.options(name) ?? {};
 
 // Hydra v26 challenges are encrypted, base64-encoded flow tokens (may include padding).
 const CHALLENGE_RE = /^[A-Za-z0-9_.~+/=-]{10,8192}$/;

@@ -11,7 +11,10 @@ spec:
   # replicas is managed by the HorizontalPodAutoscaler below (min 2).
   selector: { matchLabels: { app: gateway } }
   template:
-    metadata: { labels: { app: gateway } }
+    metadata:
+      labels: { app: gateway }
+      # Scraped by the cluster's Prometheus (GET /metrics on METRICS_PORT, never routed publicly).
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "9464", prometheus.io/path: /metrics }
     spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
@@ -40,7 +43,9 @@ spec:
               valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_ENABLED, optional: true } }
             - name: LOG_LEVEL
               valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_LEVEL, optional: true } }
-          ports: [{ name: http, containerPort: 4444 }]
+            - name: METRICS_PORT
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: METRICS_PORT, optional: true } }
+          ports: [{ name: http, containerPort: 4444 }, { name: metrics, containerPort: 9464 }]
           # Ready when Hydra answers through it (discovery is cached, so this is cheap).
           readinessProbe: { httpGet: { path: /.well-known/openid-configuration, port: http }, periodSeconds: 10 }
           livenessProbe: { tcpSocket: { port: http }, periodSeconds: 10 }

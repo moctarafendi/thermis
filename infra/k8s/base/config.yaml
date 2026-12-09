@@ -11,6 +11,8 @@ data:
   LOG_ENABLED: "true"
   LOG_LEVEL: info
   LOG_FORMAT: json
+  # Prometheus metrics of api, auth, gateway and saml-bridge (GET /metrics), scraped in-cluster only.
+  METRICS_PORT: "9464"
   HYDRA_ADMIN_URL: http://hydra-admin:4445
   HYDRA_PUBLIC_URL: http://hydra-public:4444
   INTERNAL_HOST: 0.0.0.0

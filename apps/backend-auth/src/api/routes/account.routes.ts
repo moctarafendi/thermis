@@ -8,6 +8,8 @@ import { isGone } from "../../infrastructure/hydra-admin.js";
 import type { ManagementApi } from "../../application/ports.js";
 import { dotnetLocalIso, errorMessage, pickCaseInsensitive, problemDetails, queryValue, traceIdentifier } from "../duende-compat.js";
 import { html, layout } from "../views.js";
+import { limitStore } from "../flow-kit.js";
+import type { RateLimitStores } from "@thermis/server-kit";
 
 /**
  * Duende-compatible account endpoints, served at the paths the Duende host used (the reverse proxy
@@ -26,6 +28,7 @@ interface Deps {
   hydra: OAuth2Api;
   api: ManagementApi;
   logger: Logger;
+  rateLimits?: RateLimitStores;
 }
 
 const RETURN_TTL_SECONDS = 3600;
@@ -34,7 +37,8 @@ const MAX_QUERY_VALUE = 2048;
 /** Duende page text for every rejected /Account/ChangePassword request (HTTP 200, like Duende). */
 const INVALID_CHANGE_PASSWORD = "Invalid url change password";
 
-export function accountRouter({ env, hydra, api, logger }: Deps): Router {
+export function accountRouter(deps: Deps): Router {
+  const { env, hydra, api, logger } = deps;
   const r = Router();
   const log = logger.child({ component: "duende-account" });
   const cookieKey = new Uint8Array(Buffer.from(env.COOKIE_SECRET, "base64"));
@@ -47,6 +51,7 @@ export function accountRouter({ env, hydra, api, logger }: Deps): Router {
   // ───────────────────────────── /api/PasswordHistory ─────────────────────────────
 
   const historyLimiter = rateLimit({
+    ...limitStore(deps, "password-history"),
     windowMs: 60_000,
     limit: 300,
     standardHeaders: "draft-8",

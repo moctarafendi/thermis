@@ -18,6 +18,7 @@ export async function startFakeOp({ clients = new Set() } = {}) {
     authorizeRequests: [],
     tokenHosts: [],
     tokenClients: [],
+    tokenRequestIds: [],
     clients,
     clientJwksUri: null,
   };
@@ -76,6 +77,7 @@ export async function startFakeOp({ clients = new Set() } = {}) {
     }
     if (url.pathname === "/connect/token" && req.method === "POST") {
       op.tokenHosts.push(req.headers.host);
+      op.tokenRequestIds.push(req.headers["x-request-id"]);
       let body = "";
       for await (const c of req) body += c;
       const form = Object.fromEntries(new URLSearchParams(body));

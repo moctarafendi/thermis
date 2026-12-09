@@ -26,6 +26,10 @@ const schema = z
     HYDRA_ADMIN_URL: z.string().url().default("http://127.0.0.1:4445"),
     /** URL the API uses to reach Hydra's public port (may be cluster-internal). */
     HYDRA_PUBLIC_URL: z.string().url().default("http://localhost:4446"),
+    /** Every call to Hydra gives up after this many ms (a hung Hydra must not hold admin requests). */
+    HYDRA_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(10_000),
+    /** Prometheus metrics on this port (GET /metrics), never routed publicly. Unset = off. */
+    METRICS_PORT: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().min(0).max(65535).optional()),
 
     /** Comma-separated `keyId:base64(32 bytes)` list. The first key encrypts; all decrypt. */
     THERMIS_ENCRYPTION_KEYS: z.string().min(10),
@@ -71,6 +75,8 @@ const schema = z
     SAML_BRIDGE_PUBLIC_URL: optionalUrl,
     SAML_BRIDGE_JWKS_URI: optionalUrl,
 
+    /** Shared rate-limit counters for all replicas: redis[s]://[:password@]host:6379[/db] (Valkey). Unset = per process. */
+    RATE_LIMIT_STORE_URL: optionalUrl,
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().default(300),
   })

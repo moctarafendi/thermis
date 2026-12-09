@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { requestIdMiddleware } from "@thermis/server-kit";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { Permission, RoleKey } from "@thermis/shared";
 import type { ZodType } from "zod";
@@ -29,13 +30,13 @@ export const newSessionToken = () => randomBytes(32).toString("base64url");
 /** CSRF token bound to the (secret) session token; unforgeable without the cookie. */
 export const csrfTokenFor = (sessionToken: string) => createHash("sha256").update(`thermis-csrf:${sessionToken}`).digest("base64url");
 
+/**
+ * X-Request-Id: taken from the caller (the portal, the login app, the gateway) or created; returned,
+ * logged, and sent on to Hydra with every admin call (server-kit request context).
+ */
 export function requestId(): RequestHandler {
-  return (req, res, next) => {
-    const incoming = req.header("x-request-id");
-    req.id = incoming && /^[A-Za-z0-9._-]{8,64}$/.test(incoming) ? incoming : randomUUID();
-    res.setHeader("x-request-id", String(req.id));
-    next();
-  };
+  const middleware = requestIdMiddleware();
+  return (req, res, next) => middleware(req, res, next);
 }
 
 export function actorOf(req: Request): Actor {

@@ -4,10 +4,13 @@ metadata:
   name: auth
   labels: { app: auth }
 spec:
-  replicas: 2
+  # replicas is managed by the HorizontalPodAutoscaler below (min 2).
   selector: { matchLabels: { app: auth } }
   template:
-    metadata: { labels: { app: auth } }
+    metadata:
+      labels: { app: auth }
+      # Scraped by the cluster's Prometheus (GET /metrics on METRICS_PORT, never routed publicly).
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "9464", prometheus.io/path: /metrics }
     spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
@@ -17,7 +20,9 @@ spec:
           env:
             - { name: INTERNAL_SERVICE_TOKEN, valueFrom: { secretKeyRef: { name: thermis-secrets, key: INTERNAL_SERVICE_TOKEN } } }
             - { name: COOKIE_SECRET, valueFrom: { secretKeyRef: { name: thermis-secrets, key: COOKIE_SECRET } } }
-          ports: [{ name: http, containerPort: 3001 }]
+            # Optional: rate-limit counters shared by all pods (secrets.example.yaml).
+            - { name: RATE_LIMIT_STORE_URL, valueFrom: { secretKeyRef: { name: thermis-secrets, key: RATE_LIMIT_STORE_URL, optional: true } } }
+          ports: [{ name: http, containerPort: 3001 }, { name: metrics, containerPort: 9464 }]
           readinessProbe: { httpGet: { path: /health/live, port: http }, periodSeconds: 5 }
           livenessProbe: { httpGet: { path: /health/live, port: http }, periodSeconds: 10 }
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 256Mi } }
@@ -29,3 +34,24 @@ metadata: { name: auth }
 spec:
   selector: { app: auth }
   ports: [{ name: http, port: 3001, targetPort: http }]
+---
+# Stateless (sign-in state in cookies, federation transactions in PostgreSQL). Rate limits are per
+# pod unless RATE_LIMIT_STORE_URL points at Valkey (see docs/architecture.md, Scaling).
+# Requires metrics-server in the cluster.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: auth }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: auth }
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: auth }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: auth } }

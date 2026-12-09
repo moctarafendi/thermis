@@ -25,10 +25,13 @@ metadata:
   name: api
   labels: { app: api }
 spec:
-  replicas: 2
+  # replicas is managed by the HorizontalPodAutoscaler below (min 2).
   selector: { matchLabels: { app: api } }
   template:
-    metadata: { labels: { app: api } }
+    metadata:
+      labels: { app: api }
+      # Scraped by the cluster's Prometheus (GET /metrics on METRICS_PORT, never routed publicly).
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "9464", prometheus.io/path: /metrics }
     spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
@@ -40,6 +43,7 @@ spec:
           ports:
             - { name: http, containerPort: 4000 }
             - { name: internal, containerPort: 4001 }
+            - { name: metrics, containerPort: 9464 }
           readinessProbe: { httpGet: { path: /health/ready, port: http }, periodSeconds: 5 }
           livenessProbe: { httpGet: { path: /health/live, port: http }, periodSeconds: 10 }
           resources: { requests: { cpu: 100m, memory: 192Mi }, limits: { memory: 512Mi } }
@@ -68,3 +72,17 @@ metadata: { name: api }
 spec:
   minAvailable: 1
   selector: { matchLabels: { app: api } }
+---
+# Stateless (sessions in PostgreSQL). Each pod opens up to DATABASE_POOL_MAX connections: keep
+# maxReplicas x DATABASE_POOL_MAX (+ Hydra's max_conns x Hydra pods) under Postgres max_connections.
+# Requires metrics-server in the cluster.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: api }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: api }
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }

@@ -16,6 +16,8 @@ import { MAX_MESSAGE_BYTES } from "./schema-validator.mjs";
 import { NAMEID_FORMATS } from "./sp-registry.mjs";
 import { CALLBACK_PATH, createTransactionStore } from "./transaction.mjs";
 import { clientKeyFromPem, createOidcClient } from "./oidc-client.mjs";
+import { httpMetrics } from "./metrics.mjs";
+import { currentRequestId, REQUEST_ID_HEADER, requestIdFrom, runWithRequestId } from "./request-context.mjs";
 
 const { binding, statusCode } = samlify.Constants.namespace;
 const SIGNATURE_ALG = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
@@ -92,7 +94,16 @@ async function readForm(req) {
  * @param {object} config  from configFromEnv()
  * @param {{ get(entityId): Promise<object|null>, ready(): Promise<boolean> }} serviceProviders  createSpRegistry()
  */
-export function createBridge(config, serviceProviders, { log = () => {}, fetchImpl } = {}) {
+export function createBridge(config, serviceProviders, { log: baseLog = () => {}, fetchImpl, metrics = null } = {}) {
+  // Every line written while a request is handled carries its X-Request-Id (set by the gateway).
+  const log = (entry) => {
+    const requestId = currentRequestId();
+    baseLog(requestId ? { requestId, ...entry } : entry);
+  };
+  const recordRequest = metrics ? httpMetrics(metrics) : null;
+  const samlResponses = metrics?.counter("saml_responses_total", "SAML responses sent to service providers, by result (success or the THERMIS-SAML error code).");
+  const rejections = metrics?.counter("saml_requests_rejected_total", "Requests answered with an error page instead of SAML, by kind.");
+  metrics?.gauge("saml_service_providers", "Service providers currently loaded from the internal API.", () => serviceProviders.size?.() ?? 0);
   const entityID = `${config.publicUrl}/saml/metadata`;
   const ssoUrl = `${config.publicUrl}/saml/sso`;
   const redirectUri = `${config.publicUrl}${CALLBACK_PATH}`;
@@ -174,7 +185,8 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
       signatureConfig: { prefix: "ds", location: { reference: "/*[local-name(.)='Response']/*[local-name(.)='Issuer']", action: "after" } },
       isBase64Output: true,
     });
-    log({ level: "info", msg: "SAML error response issued", sp: sp.name, requestId: tx.requestId, correlationId, code: error.code, ...detail });
+    samlResponses?.inc({ result: error.code });
+    log({ level: "info", msg: "SAML error response issued", sp: sp.name, samlRequestId: tx.requestId, correlationId, code: error.code, ...detail });
     postToSp(res, tx.acs, signed, tx.relayState);
   };
 
@@ -198,6 +210,7 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
    */
   const fail = (res, status, title, text, fields) => {
     const correlationId = randomUUID();
+    rejections?.inc({ kind: fields.msg });
     log({ level: status >= 500 ? "error" : "warn", correlationId, status, ...fields });
     page(res, status, title, text, correlationId);
   };
@@ -265,7 +278,7 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
     const acs = ar.assertionConsumerServiceUrl || sp.acs;
     const { state, setCookie } = transactions.begin({ sp: sp.entityId, acs, requestId: ar.id, relayState, ...secrets });
     const location = await oidc.authorizationUrl({ clientId: sp.clientId, state, ...secrets, forceLogin: ar.forceAuthn === "true", passive: ar.isPassive === "true" });
-    log({ level: "info", msg: "AuthnRequest accepted", sp: sp.name, requestId: ar.id, binding: bindingName });
+    log({ level: "info", msg: "AuthnRequest accepted", sp: sp.name, samlRequestId: ar.id, binding: bindingName });
     res.writeHead(302, { location, "set-cookie": setCookie, "cache-control": "no-store" });
     res.end();
   }
@@ -288,7 +301,7 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
       return fail(res, 400, "Unknown application", "This application is no longer registered for SAML sign-in.", {
         msg: "service provider removed or changed during sign-in",
         entityId: tx.sp,
-        requestId: tx.requestId,
+        samlRequestId: tx.requestId,
       });
     }
     const oidcError = url.searchParams.get("error");
@@ -337,11 +350,21 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
         return { id, context: xml.replace(ATTRIBUTES_SENTINEL, attributeStatement(sp.attributes, claims)) };
       },
     });
-    log({ level: "info", msg: "SAML response issued", sp: sp.name, sub: claims.sub, requestId: tx.requestId });
+    samlResponses?.inc({ result: "success" });
+    log({ level: "info", msg: "SAML response issued", sp: sp.name, sub: claims.sub, samlRequestId: tx.requestId });
     postToSp(res, tx.acs, context, tx.relayState);
   }
 
-  const server = http.createServer(async (req, res) => {
+  const routes = new Set(["/saml/metadata", "/saml/sso", CALLBACK_PATH, "/saml/jwks", "/health/live", "/health/ready"]);
+  const server = http.createServer((req, res) => {
+    const requestId = requestIdFrom(req.headers[REQUEST_ID_HEADER]);
+    res.setHeader(REQUEST_ID_HEADER, requestId);
+    const path = (new URL(req.url ?? "/", "http://saml-bridge.local").pathname.replace(/\/+$/, "") || "/");
+    recordRequest?.(req, res, routes.has(path) ? path : "other");
+    runWithRequestId(requestId, () => void handle(req, res));
+  });
+
+  async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://saml-bridge.local");
     const path = url.pathname.replace(/\/+$/, "") || "/";
     try {
@@ -374,6 +397,6 @@ export function createBridge(config, serviceProviders, { log = () => {}, fetchIm
       }
       fail(res, err.status ?? 500, "Sign-in failed", "Something went wrong. Try again later.", { msg: "request failed", path, error: String(err?.message ?? err) });
     }
-  });
+  }
   return { server, entityID, metadataXml };
 }

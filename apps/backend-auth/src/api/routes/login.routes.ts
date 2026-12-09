@@ -6,10 +6,11 @@ import type { LoginSessionContext } from "../../domain/consent-session.js";
 import type { Profile } from "../../domain/federation.js";
 import { decideHomeRealm } from "../../domain/home-realm.js";
 import { reauthenticationUrl } from "../../domain/reauth.js";
-import { challengeOf, type FlowDeps, type FlowKit } from "../flow-kit.js";
+import { challengeOf, limitStore, type FlowDeps, type FlowKit } from "../flow-kit.js";
 import { html } from "../views.js";
 
-export function loginRoutes({ env, hydra, api }: FlowDeps, kit: FlowKit): Router {
+export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
+  const { env, hydra, api } = deps;
   const r = Router();
   const { csrf, pub, page, errorPage, deny, loginGate, acceptLogin, federateHref, renderLogin, resetCookie, startPasswordReset } = kit;
 
@@ -57,6 +58,7 @@ export function loginRoutes({ env, hydra, api }: FlowDeps, kit: FlowKit): Router
   });
 
   const localLimiter = rateLimit({
+    ...limitStore(deps, "login-local"),
     windowMs: 15 * 60_000,
     limit: 20,
     standardHeaders: "draft-8",
@@ -91,6 +93,7 @@ export function loginRoutes({ env, hydra, api }: FlowDeps, kit: FlowKit): Router
   // Each attempt can query Microsoft Graph and reveals whether a domain is registered:
   // throttle per client address.
   const identifyLimiter = rateLimit({
+    ...limitStore(deps, "login-identify"),
     windowMs: 5 * 60_000,
     limit: 30,
     standardHeaders: "draft-8",

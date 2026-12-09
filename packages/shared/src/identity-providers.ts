@@ -40,7 +40,7 @@ export const claimMappingSchema = z.object({
 });
 
 const scopesSchema = z
-  .array(z.string().regex(/^[A-Za-z0-9_.:/\-]{1,200}$/))
+  .array(z.string().regex(/^[A-Za-z0-9_.:/-]{1,200}$/))
   .min(1)
   .max(30)
   .refine((s) => s.includes("openid"), "The 'openid' scope is required for OpenID Connect");

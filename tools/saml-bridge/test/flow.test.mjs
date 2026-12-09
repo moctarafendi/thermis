@@ -8,6 +8,7 @@ import zlib from "node:zlib";
 import samlify from "samlify";
 import { createBridge, SAML_ERRORS } from "../src/bridge.mjs";
 import { createSpRegistry, internalApiSource } from "../src/sp-registry.mjs";
+import { createMetrics } from "../src/metrics.mjs";
 import { keyPair } from "./helpers/keys.mjs";
 import { startFakeOp } from "./helpers/fake-op.mjs";
 import { startFakeInternalApi, spEntry } from "./helpers/fake-internal-api.mjs";
@@ -15,6 +16,7 @@ import { startMockSp } from "./helpers/mock-sp.mjs";
 
 const serviceToken = "s".repeat(40);
 let op, api, bridge, bridgeUrl, sp, spUnsignedReq, spPersistent, spLate;
+const metrics = createMetrics({ service: "saml-bridge" });
 const logs = [];
 
 before(async () => {
@@ -49,7 +51,7 @@ before(async () => {
     transactionLifetimeMs: 600_000,
   };
   const registry = createSpRegistry({ fetchList: internalApiSource({ baseUrl: api.url, serviceToken }), refreshMs: 60_000, missRefreshMs: 0, log: (e) => logs.push(e) });
-  bridge = createBridge(config, registry, { log: (e) => logs.push(e) });
+  bridge = createBridge(config, registry, { log: (e) => logs.push(e), metrics });
   await new Promise((r) => bridge.server.listen(Number(new URL(bridgeUrl).port), "127.0.0.1", r));
   op.clientJwksUri = `${bridgeUrl}/saml/jwks`;
   for (const s of [sp, spPersistent, spLate]) s.trustIdp(bridge.metadataXml);
@@ -352,6 +354,32 @@ test("token request refused (client key not accepted): error Response with InRes
   } finally {
     op.clientJwksUri = saved;
   }
+});
+
+test("X-Request-Id from the gateway: returned, in the log lines, sent on to the token endpoint", async () => {
+  const go = browser();
+  const sso = loc(await go(`${sp.base}/login`));
+  const toOp = await go(sso, { headers: { "x-request-id": "gw-sso-123456" } });
+  assert.equal(toOp.headers.get("x-request-id"), "gw-sso-123456");
+  assert.ok(logs.some((l) => l.requestId === "gw-sso-123456" && l.msg === "AuthnRequest accepted"));
+  const callback = loc(await go(loc(toOp)));
+  op.tokenRequestIds.length = 0;
+  const page = await go(callback, { headers: { "x-request-id": "gw-callback-123" } });
+  assert.equal(page.status, 200);
+  assert.deepEqual(op.tokenRequestIds, ["gw-callback-123"]);
+  assert.ok(logs.some((l) => l.requestId === "gw-callback-123" && l.msg === "SAML response issued" && l.samlRequestId));
+  const own = await fetch(`${bridgeUrl}/saml/metadata`);
+  assert.match(own.headers.get("x-request-id"), /^[0-9a-f-]{36}$/);
+});
+
+test("metrics: SAML results by code, rejections by kind, loaded SPs, requests per route", () => {
+  const text = metrics.render();
+  assert.match(text, /saml_responses_total\{service="saml-bridge",result="success"\} [1-9]/);
+  assert.match(text, /saml_responses_total\{service="saml-bridge",result="THERMIS-SAML-001"\} [1-9]/);
+  assert.match(text, /saml_requests_rejected_total\{service="saml-bridge",kind="AuthnRequest from unknown service provider"\} [1-9]/);
+  assert.match(text, /saml_service_providers\{service="saml-bridge"\} [1-9]/);
+  assert.match(text, /http_requests_total\{service="saml-bridge",method="GET",route="\/saml\/sso",status="3xx"\} [1-9]/);
+  assert.doesNotMatch(text, /SAMLRequest|login_challenge/);
 });
 
 test("logs carry no tokens, codes or SAML messages", () => {

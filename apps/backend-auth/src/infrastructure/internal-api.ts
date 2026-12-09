@@ -1,16 +1,23 @@
 /** Client for the management API's private listener (implements ManagementApi). */
+import { serviceFetch } from "@thermis/server-kit";
 import type { LoginContext, HomeRealmResult, ProviderRuntime, ConsentContext, PasswordHistoryResult, ChangePasswordTarget, AuthEventType, ManagementApi } from "../application/ports.js";
 
 export type { LoginContext, HomeRealmResult, ProviderRuntime, ConsentContext, PasswordHistoryResult, ChangePasswordTarget, AuthEventType } from "../application/ports.js";
 
 export class InternalApi implements ManagementApi {
-  constructor(private readonly baseUrl: string, private readonly token: string) {}
+  // 5 s per call; the current request id goes along, so the API's log lines carry the same id.
+  private readonly fetch = serviceFetch({ timeoutMs: 5_000 });
+
+  constructor(
+    private readonly baseUrl: string,
+    private readonly token: string,
+    private readonly onEvent: (type: AuthEventType) => void = () => {},
+  ) {}
 
   private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/internal${path}`, {
+    const res = await this.fetch(`${this.baseUrl.replace(/\/$/, "")}/internal${path}`, {
       ...init,
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json", ...(init.headers ?? {}) },
-      signal: AbortSignal.timeout(5_000),
     });
     if (res.status === 204) return undefined as T;
     if (!res.ok) throw new Error(`Internal API ${path.split("?")[0]} failed with HTTP ${res.status}`);
@@ -67,6 +74,7 @@ export class InternalApi implements ManagementApi {
   }
   /** Fire-and-forget: statistics must never break a login. */
   event(type: AuthEventType, data: { clientId?: string | null; providerId?: string | null; subject?: string | null; reason?: string | null }) {
+    this.onEvent(type);
     this.call(`/v1/auth-events`, { method: "POST", body: JSON.stringify({ type, ...data }) }).catch(() => undefined);
   }
 }

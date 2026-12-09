@@ -21,3 +21,18 @@ describe("logging convention", () => {
     expect("transport" in pinoOptions("svc", { enabled: true, level: "info", format: "pretty" })).toBe(true);
   });
 });
+
+describe("request id in log lines", () => {
+  it("pino lines written inside a request carry its id", async () => {
+    const { pino } = await import("pino");
+    const { pinoOptions, logSettings } = await import("../src/logging");
+    const { runWithRequestId } = await import("../src/request-context");
+    const lines: string[] = [];
+    const opts = pinoOptions("t", logSettings({ LOG_FORMAT: "json" }));
+    const logger = pino(opts, { write: (l: string) => void lines.push(l) });
+    runWithRequestId("req-id-12345", () => logger.info("inside"));
+    logger.info("outside");
+    expect(JSON.parse(lines[0]!).requestId).toBe("req-id-12345");
+    expect(JSON.parse(lines[1]!).requestId).toBeUndefined();
+  });
+});

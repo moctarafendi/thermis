@@ -1,4 +1,5 @@
 import type { Logger } from "pino";
+import type { MetricsRegistry, RateLimitStores } from "@thermis/server-kit";
 import type { Env } from "./config/env.js";
 import type { HydraAdmin } from "./hydra/hydra-admin.js";
 import type { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
@@ -14,7 +15,14 @@ export interface AppContext {
   logger: Logger;
   /** Batched token issuance statistics; the server flushes it on shutdown. Created by the internal router when absent. */
   tokenStats?: TokenIssuanceBuffer;
+  /** Prometheus metrics (METRICS_PORT); request metrics are recorded when present. */
+  metrics?: MetricsRegistry;
+  /** Shared rate-limit counters (RATE_LIMIT_STORE_URL); absent = per-process memory. */
+  rateLimits?: RateLimitStores;
 }
+
+/** Store options for the rate limiter `name` (empty = in-memory counters). */
+export const limitStore = (ctx: Pick<AppContext, "rateLimits">, name: string) => ctx.rateLimits?.options(name) ?? {};
 
 /** The authenticated administrator attached to a request. */
 export interface Actor {

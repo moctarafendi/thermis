@@ -1,0 +1,32 @@
+# Prometheus for the docker-compose "observability" profile: scrapes the metrics port (METRICS_PORT,
+# 9464, never published) of every Thermis service plus Hydra's admin metrics, and evaluates alerts.yml.
+# On Kubernetes use the cluster's Prometheus: the pods carry prometheus.io/* annotations
+# (infra/k8s/base) and the same rules can be loaded from alerts.yml.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+  external_labels: { stack: thermis }
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: thermis
+    static_configs:
+      - targets: ["api:9464"]
+        labels: { app: api }
+      - targets: ["auth:9464"]
+        labels: { app: auth }
+      - targets: ["gateway:9464"]
+        labels: { app: gateway }
+  # Optional service (profile "saml"): its target is simply down when the profile is not started;
+  # ThermisServiceDown ignores it unless it was up before (see alerts.yml).
+  - job_name: saml-bridge
+    static_configs:
+      - targets: ["saml-bridge:9464"]
+        labels: { app: saml-bridge }
+  - job_name: hydra
+    metrics_path: /admin/metrics/prometheus
+    static_configs:
+      - targets: ["hydra:4445"]
+        labels: { app: hydra }

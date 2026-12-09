@@ -8,7 +8,10 @@ spec:
   # replicas is managed by the HorizontalPodAutoscaler below (min 2).
   selector: { matchLabels: { app: saml-bridge } }
   template:
-    metadata: { labels: { app: saml-bridge } }
+    metadata:
+      labels: { app: saml-bridge }
+      # Scraped by the cluster's Prometheus (GET /metrics on METRICS_PORT, never routed publicly).
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "9464", prometheus.io/path: /metrics }
     spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
@@ -34,7 +37,9 @@ spec:
               valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_ENABLED, optional: true } }
             - name: LOG_LEVEL
               valueFrom: { configMapKeyRef: { name: thermis-config, key: LOG_LEVEL, optional: true } }
-          ports: [{ name: http, containerPort: 4600 }]
+            - name: METRICS_PORT
+              valueFrom: { configMapKeyRef: { name: thermis-config, key: METRICS_PORT, optional: true } }
+          ports: [{ name: http, containerPort: 4600 }, { name: metrics, containerPort: 9464 }]
           readinessProbe: { httpGet: { path: /health/ready, port: http }, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /health/live, port: http }, periodSeconds: 10 }
           resources: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 256Mi } }

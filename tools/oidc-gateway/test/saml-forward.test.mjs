@@ -42,7 +42,10 @@ describe("/saml/* -> SAML bridge (SAML_BRIDGE_URL)", () => {
 
   after(() => {
     for (const r of hanging) r.end();
-    for (const s of [gateway, gatewayOff, bridge, hydra]) s.closeAllConnections?.(), s.close();
+    for (const s of [gateway, gatewayOff, bridge, hydra]) {
+      s.closeAllConnections?.();
+      s.close();
+    }
   });
 
   it("GET with query is passed as is; status, Location and every Set-Cookie come back", async () => {

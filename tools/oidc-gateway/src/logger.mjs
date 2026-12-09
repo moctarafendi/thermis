@@ -4,6 +4,8 @@
 //   LOG_ENABLED=false            turns logging off
 //   LOG_LEVEL=error|warn|info|debug|trace (default info)   lowest level that is written
 
+import { currentRequestId } from "./request-context.mjs";
+
 export const LEVELS = Object.freeze({ trace: 10, debug: 20, info: 30, warn: 40, error: 50, fatal: 60 });
 
 /**
@@ -16,7 +18,8 @@ export function createLog({ enabled = true, level = "info", service = "oidc-gate
   return (entry) => {
     const lvl = entry.level ?? "info";
     if ((LEVELS[lvl] ?? LEVELS.info) < min) return;
-    write(JSON.stringify({ time: new Date().toISOString(), service, ...entry, level: lvl }));
+    const requestId = currentRequestId(); // the X-Request-Id of the request being handled, if any
+    write(JSON.stringify({ time: new Date().toISOString(), service, ...(requestId ? { requestId } : {}), ...entry, level: lvl }));
   };
 }
 

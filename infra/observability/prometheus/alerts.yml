@@ -1,0 +1,65 @@
+# Basic alerts for Thermis. Thresholds are starting points: tune them after a few weeks of real traffic.
+# They show in Prometheus (/alerts) and in Grafana; to be notified (e-mail, Teams, ...), add an
+# Alertmanager or Grafana contact points (docs/operations.md, Alerts).
+groups:
+  - name: thermis-availability
+    rules:
+      - alert: ThermisServiceDown
+        # saml-bridge only counts once it has been up (the profile is optional).
+        expr: up{job=~"thermis|hydra"} == 0 or (up{job="saml-bridge"} == 0 and max_over_time(up{job="saml-bridge"}[1d]) == 1)
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.app }} is not answering its metrics scrape"
+          description: "Prometheus cannot reach {{ $labels.instance }} for 2 minutes: the container is down or restarting."
+
+      - alert: ThermisHighErrorRate
+        expr: |
+          sum by (service) (rate(http_requests_total{status="5xx"}[5m]))
+            / sum by (service) (rate(http_requests_total[5m])) > 0.05
+          and sum by (service) (rate(http_requests_total[5m])) > 0.1
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }}: more than 5% of requests fail with 5xx"
+          description: "Find the cause in Grafana Logs: {service=\"{{ $labels.service }}\"} | json | level=\"error\"."
+
+      - alert: ThermisSlowRequests
+        expr: histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }}: p95 response time above 2 s"
+
+      - alert: ThermisEventLoopBlocked
+        expr: nodejs_eventloop_delay_p99_seconds > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }}: event loop delay p99 above 500 ms (CPU saturated?)"
+
+  - name: thermis-sign-in
+    rules:
+      - alert: GatewayUpstreamRejecting
+        expr: sum(rate(gateway_upstream_rejected_total[5m])) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "OIDC gateway rejects requests: UPSTREAM_MAX_INFLIGHT reached (Hydra saturated?)"
+
+      - alert: ThermisLoginFailuresSpike
+        expr: sum(rate(thermis_auth_events_total{type="LOGIN_FAILURE"}[10m])) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than one failed sign-in per second for 10 minutes (password spraying?)"
+
+      - alert: SamlErrorResponses
+        expr: |
+          sum(rate(saml_responses_total{result!="success"}[15m])) / sum(rate(saml_responses_total[15m])) > 0.2
+          and sum(rate(saml_responses_total[15m])) > 0.01
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 20% of SAML sign-ins end in an error response"
+          description: "By code: sum by (result) (rate(saml_responses_total[15m])); the bridge log has the cause per correlation id."

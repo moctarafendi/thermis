@@ -7,6 +7,7 @@
 // (discovery, token, userinfo, JWKS) go to OIDC_INTERNAL_URL instead (e.g. http://gateway:4444 in
 // docker-compose), because the public host is not always reachable from inside the cluster.
 import { createHash, createPrivateKey, createPublicKey, createSign, createVerify, randomBytes } from "node:crypto";
+import { currentRequestId, REQUEST_ID_HEADER } from "./request-context.mjs";
 
 const DISCOVERY_TTL_MS = 5 * 60_000;
 const JWKS_TTL_MS = 60_000;
@@ -28,7 +29,10 @@ export function clientKeyFromPem(pem) {
 export function createOidcClient({ issuer, internalUrl, tokenAudience, clientKey, scopes, redirectUri, fetchImpl = fetch }) {
   const toInternal = (u) => (u && u.startsWith(issuer) ? internalUrl + u.slice(issuer.length) : u);
   const get = async (u, init = {}) => {
-    const res = await fetchImpl(u, { ...init, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+    const headers = { ...(init.headers ?? {}) };
+    const requestId = currentRequestId();
+    if (requestId) headers[REQUEST_ID_HEADER] = requestId; // the gateway and Hydra log the same id
+    const res = await fetchImpl(u, { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
     const body = await res.json().catch(() => ({}));
     return { status: res.status, ok: res.ok, body };
   };

@@ -4,7 +4,7 @@ metadata:
   name: portal
   labels: { app: portal }
 spec:
-  replicas: 2
+  # replicas is managed by the HorizontalPodAutoscaler below (min 2).
   selector: { matchLabels: { app: portal } }
   template:
     metadata: { labels: { app: portal } }
@@ -25,3 +25,23 @@ metadata: { name: portal }
 spec:
   selector: { app: portal }
   ports: [{ name: http, port: 3000, targetPort: http }]
+---
+# Stateless (the session cookie is checked by the API).
+# Requires metrics-server in the cluster.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: portal }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: portal }
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: portal }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: portal } }

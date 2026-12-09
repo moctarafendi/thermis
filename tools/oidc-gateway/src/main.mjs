@@ -3,6 +3,7 @@ import cluster from "node:cluster";
 import { availableParallelism } from "node:os";
 import { createGateway } from "./gateway.mjs";
 import { createLog, logOptionsFromEnv } from "./logger.mjs";
+import { createMetrics, registerProcessMetrics, startMetricsServer } from "./metrics.mjs";
 
 /** GATEWAY_WORKERS: a positive number, or "auto" for one worker per CPU. Anything else means 1. */
 export const workerCount = (value, cpus = availableParallelism()) => {
@@ -75,6 +76,17 @@ export function start(env = process.env) {
     process.on("SIGTERM", stop);
     log({ level: "info", msg: "oidc-gateway primary started", workers });
     return;
+  }
+  // Metrics need one process per port: with GATEWAY_WORKERS > 1 they stay off (on Kubernetes the
+  // gateway runs one worker per pod).
+  const metricsPort = env.METRICS_PORT ? Number(env.METRICS_PORT) : undefined;
+  if (metricsPort !== undefined && workers === 1) {
+    config.metrics = createMetrics({ service: "oidc-gateway" });
+    registerProcessMetrics(config.metrics);
+    startMetricsServer(config.metrics, metricsPort);
+    log({ level: "info", msg: "metrics listening", port: metricsPort });
+  } else if (metricsPort !== undefined) {
+    log({ level: "warn", msg: "METRICS_PORT ignored: metrics need GATEWAY_WORKERS=1", workers });
   }
   createGateway(config).listen(port, host, () => {
     const worker = cluster.isWorker ? cluster.worker.id : undefined;

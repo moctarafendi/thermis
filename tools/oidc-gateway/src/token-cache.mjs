@@ -29,6 +29,7 @@ export function createTokenCache({
   store = null,
   log = () => {},
   now = Date.now,
+  onLookup = () => {}, // (kind, "hit" | "miss") for metrics
 } = {}) {
   if (!TOKEN_CACHE_MODES.includes(mode)) throw new Error(`TOKEN_CACHE must be one of ${TOKEN_CACHE_MODES.join(", ")}`);
   if (mode === "off" || ttlMs <= 0) {
@@ -71,32 +72,38 @@ export function createTokenCache({
     }
   };
 
+  async function lookup(kind, token) {
+    const key = keyOf(kind, token);
+    const t = now();
+    const hit = memory.get(key);
+    if (hit) {
+      if (hit.until > t) return hit.value;
+      memory.delete(key);
+    }
+    if (!storeUsable()) return null;
+    try {
+      const raw = await client.command("GET", key);
+      storeOk();
+      if (typeof raw !== "string") return null;
+      const { v, until } = JSON.parse(raw);
+      if (!(until > now())) return null;
+      remember(key, v, Math.min(until, now() + memoryMaxMs));
+      return v;
+    } catch (err) {
+      storeFailed(err);
+      return null;
+    }
+  }
+
   return {
     mode,
     enabled: true,
 
     /** The cached value for `token`, or null. */
     async get(kind, token) {
-      const key = keyOf(kind, token);
-      const t = now();
-      const hit = memory.get(key);
-      if (hit) {
-        if (hit.until > t) return hit.value;
-        memory.delete(key);
-      }
-      if (!storeUsable()) return null;
-      try {
-        const raw = await client.command("GET", key);
-        storeOk();
-        if (typeof raw !== "string") return null;
-        const { v, until } = JSON.parse(raw);
-        if (!(until > now())) return null;
-        remember(key, v, Math.min(until, now() + memoryMaxMs));
-        return v;
-      } catch (err) {
-        storeFailed(err);
-        return null;
-      }
+      const value = await lookup(kind, token);
+      onLookup(kind, value === null ? "miss" : "hit");
+      return value;
     },
 
     /** Caches `value` for TOKEN_CACHE_SECONDS, never past `expSeconds` (the token's exp) when given. */

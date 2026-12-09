@@ -2,7 +2,7 @@ import { loadEnv } from "./config/env.js";
 import type { AppContext } from "./context.js";
 import { createApiApp, createInternalApp } from "./app.js";
 import { HydraAdmin } from "./hydra/hydra-admin.js";
-import { proxySettings, setOutboundTrace } from "@thermis/server-kit";
+import { createRateLimitStores, MetricsRegistry, proxySettings, registerProcessMetrics, setOutboundTrace, startMetricsServer } from "@thermis/server-kit";
 import { createServiceLogger } from "./lib/logger.js";
 import { createPrisma } from "./lib/prisma.js";
 import { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
@@ -25,10 +25,20 @@ const ctx: AppContext = {
   env,
   logger,
   db,
-  hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL),
+  hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL, env.HYDRA_TIMEOUT_MS),
   vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS),
   tokenStats: new TokenIssuanceBuffer(db, logger).start(),
+  metrics: new MetricsRegistry({ service: "thermis-api" }),
+  rateLimits: createRateLimitStores({
+    url: env.RATE_LIMIT_STORE_URL,
+    service: "api",
+    onError: (err) => logger.warn({ err: err.message }, "rate-limit store unavailable: limits are not enforced until it is back"),
+  }),
 };
+logger.info({ mode: ctx.rateLimits!.mode }, "rate-limit counters");
+registerProcessMetrics(ctx.metrics!);
+const metricsServer = startMetricsServer(ctx.metrics!, env.METRICS_PORT);
+if (metricsServer) logger.info({ port: env.METRICS_PORT }, "metrics listening");
 
 const api = createApiApp(ctx).listen(env.PORT, env.HOST, () => logger.info({ port: env.PORT, host: env.HOST }, "management API listening"));
 const internal = createInternalApp(ctx).listen(env.INTERNAL_PORT, env.INTERNAL_HOST, () =>
@@ -49,6 +59,8 @@ async function shutdown(signal: string) {
   logger.info({ signal }, "shutting down");
   clearInterval(timer);
   await Promise.all([new Promise((r) => api.close(r)), new Promise((r) => internal.close(r))]);
+  metricsServer?.close();
+  await ctx.rateLimits?.close();
   await ctx.tokenStats?.stop(); // write the last few seconds of token statistics
   await ctx.db.$disconnect();
   process.exit(0);

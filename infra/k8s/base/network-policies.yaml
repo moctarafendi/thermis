@@ -38,3 +38,15 @@ spec:
     # per-client CORS lookup (4445).
     - from: [{ podSelector: { matchLabels: { app: gateway } } }]
       ports: [{ port: 4444 }, { port: 4445 }]
+---
+# Prometheus (namespace "monitoring") scrapes the metrics port of the Thermis services. Hydra's metrics
+# are on its admin port and are not opened here: scrape them only if the admin API may be reached from
+# the monitoring namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-metrics-scrape }
+spec:
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [api, auth, gateway, saml-bridge] }] }
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]
+      ports: [{ port: 9464 }]

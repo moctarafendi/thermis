@@ -16,6 +16,7 @@ import { configFromEnv } from "./src/config.mjs";
 import { createLog, logOptionsFromEnv } from "./src/logger.mjs";
 import { createSpRegistry, internalApiSource } from "./src/sp-registry.mjs";
 import { createBridge } from "./src/bridge.mjs";
+import { createMetrics, registerProcessMetrics, startMetricsServer } from "./src/metrics.mjs";
 
 export { configFromEnv } from "./src/config.mjs";
 export { createSpRegistry, internalApiSource, buildServiceProvider } from "./src/sp-registry.mjs";
@@ -44,7 +45,14 @@ export function start(env = process.env) {
     refreshMs: config.spRefreshMs,
     log,
   });
-  const { server, entityID } = createBridge(config, sps, { log });
+  const metricsPort = env.METRICS_PORT ? Number(env.METRICS_PORT) : undefined;
+  const metrics = metricsPort !== undefined ? createMetrics({ service: "saml-bridge" }) : null;
+  if (metrics) {
+    registerProcessMetrics(metrics);
+    startMetricsServer(metrics, metricsPort);
+    log({ level: "info", msg: "metrics listening", port: metricsPort });
+  }
+  const { server, entityID } = createBridge(config, sps, { log, metrics });
   server.listen(config.port, config.host, () => {
     log({ level: "info", msg: "saml-bridge listening", port: config.port, entityID });
     void sps.ready();

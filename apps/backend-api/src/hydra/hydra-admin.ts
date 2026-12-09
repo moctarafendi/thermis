@@ -13,6 +13,7 @@ import {
   type OAuth2ClientTokenLifespans,
   type OAuth2ConsentSession,
 } from "@ory/hydra-client-fetch";
+import { serviceFetch } from "@thermis/server-kit";
 import { AppError } from "../lib/errors.js";
 
 export type { OAuth2Client, OAuth2ClientTokenLifespans, JsonPatch, IntrospectedOAuth2Token, OAuth2ConsentSession };
@@ -51,12 +52,16 @@ export class HydraAdmin {
   private readonly oidcPublic: OidcApi;
   private discoveryCache: { at: number; value: HydraDiscovery } | null = null;
 
-  constructor(adminUrl: string, private readonly publicUrl: string) {
-    const admin = new Configuration({ basePath: adminUrl.replace(/\/$/, "") });
+  private readonly fetch: typeof fetch;
+
+  /** `timeoutMs`: every call gives up after this long (HYDRA_TIMEOUT_MS); the request id is sent along. */
+  constructor(adminUrl: string, private readonly publicUrl: string, timeoutMs = 10_000) {
+    this.fetch = serviceFetch({ timeoutMs });
+    const admin = new Configuration({ basePath: adminUrl.replace(/\/$/, ""), fetchApi: this.fetch });
     this.oauth2 = new OAuth2Api(admin);
     this.jwk = new JwkApi(admin);
     this.metadata = new MetadataApi(admin);
-    this.oidcPublic = new OidcApi(new Configuration({ basePath: publicUrl.replace(/\/$/, "") }));
+    this.oidcPublic = new OidcApi(new Configuration({ basePath: publicUrl.replace(/\/$/, ""), fetchApi: this.fetch }));
   }
 
   // ───────────── clients ─────────────
@@ -185,7 +190,7 @@ export class HydraAdmin {
   }
 
   async publicJwks(): Promise<PublicJwk[]> {
-    const res = await fetch(`${this.publicUrl.replace(/\/$/, "")}/.well-known/jwks.json`);
+    const res = await this.fetch(`${this.publicUrl.replace(/\/$/, "")}/.well-known/jwks.json`);
     if (!res.ok) throw AppError.upstream(`Hydra JWKS returned HTTP ${res.status}`);
     const body = (await res.json()) as { keys?: JsonWebKey[] };
     return (body.keys ?? []).map(toPublicJwk);

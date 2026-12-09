@@ -22,6 +22,9 @@ x-log-env: &log-env
   LOG_ENABLED: ${LOG_ENABLED:-true}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   LOG_FORMAT: ${LOG_FORMAT:-json}
+  # Prometheus metrics (GET /metrics) on this port inside the compose network only (not published);
+  # scraped by the "observability" profile. Empty = off.
+  METRICS_PORT: ${METRICS_PORT:-9464}
 
 x-api-env: &api-env
   <<: [*proxy-env, *log-env]
@@ -49,6 +52,8 @@ x-api-env: &api-env
   # its client keys. Empty = SAML applications cannot be registered.
   SAML_BRIDGE_PUBLIC_URL: ${SAML_BRIDGE_PUBLIC_URL:-}
   SAML_BRIDGE_JWKS_URI: ${SAML_BRIDGE_JWKS_URI:-}
+  # Rate-limit counters shared by all api replicas (Valkey, profile "valkey"). Empty = per process.
+  RATE_LIMIT_STORE_URL: ${RATE_LIMIT_STORE_URL:-}
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@thermis.local}
   BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
 
@@ -221,6 +226,8 @@ services:
       TRUST_PROXY: uniquelocal
       # Dates in the /api/PasswordHistory response are shown in this time zone (Duende: server local time).
       TZ: ${PASSWORD_HISTORY_TZ:-UTC}
+      # Rate-limit counters shared by all auth replicas (Valkey, profile "valkey"). Empty = per process.
+      RATE_LIMIT_STORE_URL: ${RATE_LIMIT_STORE_URL:-}
 
     ports:
       - "3001:3001"
@@ -331,6 +338,20 @@ services:
       - alloy-data:/var/lib/alloy/data
     restart: unless-stopped
 
+  # Metrics of api, auth, gateway, saml-bridge (METRICS_PORT) and Hydra; alert rules in alerts.yml.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+    volumes:
+      - ../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:12.1.0
     profiles: [observability]
@@ -346,10 +367,11 @@ services:
       - grafana-data:/var/lib/grafana
     ports:
       - "${GRAFANA_PORT:-3002}:3000"
-    depends_on: [loki]
+    depends_on: [loki, prometheus]
     restart: unless-stopped
 
 volumes:
   loki-data:
   alloy-data:
   grafana-data:
+  prometheus-data:

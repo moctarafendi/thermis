@@ -16,6 +16,12 @@ const schema = z.object({
   HYDRA_ADMIN_URL: z.string().url(),
   INTERNAL_API_URL: z.string().url(),
   INTERNAL_SERVICE_TOKEN: z.string().min(32),
+  /** Calls to Hydra's admin API give up after this many ms (the internal API: 5 s). */
+  HYDRA_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(10_000),
+  /** Shared rate-limit counters for all replicas: redis[s]://[:password@]host:6379[/db] (Valkey). Unset = per process. */
+  RATE_LIMIT_STORE_URL: z.preprocess((v) => (v === "" ? undefined : v), z.string().url().optional()),
+  /** Prometheus metrics on this port (GET /metrics), never routed publicly. Unset = off. */
+  METRICS_PORT: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().min(0).max(65535).optional()),
   /** base64, 32 bytes: encrypts the short-lived federation transaction cookie. */
   COOKIE_SECRET: z.string().refine((v) => Buffer.from(v, "base64").length === 32, "COOKIE_SECRET must be 32 bytes, base64"),
   REMEMBER_LOGIN_SECONDS: z.coerce.number().int().default(8 * 3600),

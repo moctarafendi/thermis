@@ -45,6 +45,7 @@ ingress does (`infra/k8s/components/saml-bridge`).
 | `SAML_TRANSACTION_SECONDS` | `600` | How long a sign-in may take. |
 | `PORT` / `HOST` | `4600` / `0.0.0.0` | |
 | `LOG_ENABLED` / `LOG_LEVEL` | `true` / `info` | JSON lines on stdout, like the other services. |
+| `METRICS_PORT` | – | Prometheus metrics (GET /metrics) on this port; unset = off. Never route it publicly. |
 
 The API needs `SAML_BRIDGE_PUBLIC_URL` (= `SAML_PUBLIC_URL`) and `SAML_BRIDGE_JWKS_URI` (where Hydra
 reaches `/saml/jwks`, e.g. `http://saml-bridge:4600/saml/jwks`) to register SAML applications.
@@ -104,7 +105,12 @@ an error page instead: there is no verified address to answer to.
 - **SAML error responses** carry the correlation id in `StatusMessage`; the log line `SAML error
   response issued` has the cause (`oidcError`, the token error, the missing NameID format).
 - **Successful sign-ins** log `AuthnRequest accepted` and `SAML response issued` with the AuthnRequest
-  ID (`requestId`) and the user's `sub`.
+  ID (`samlRequestId`) and the user's `sub`.
+- **Request id**: every log line carries `requestId`, the `X-Request-Id` the gateway forwarded (or a
+  new one); it is returned in the response and sent with the bridge's token, userinfo and JWKS calls,
+  so the gateway's and Hydra's lines for the same sign-in share it.
+- **Metrics** (`METRICS_PORT`): `saml_responses_total{result}` (success or THERMIS-SAML code),
+  `saml_requests_rejected_total{kind}`, `saml_service_providers`, `http_requests_total{route}`.
 - SAML messages are not logged (personal data). To see the XML exchanged with an SP, use a browser
   extension such as SAML-tracer: both directions pass through the browser.
 - Library notices (samlify's `console.warn`) are written as JSON `library notice` lines at debug level.

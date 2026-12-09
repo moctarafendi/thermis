@@ -1,7 +1,7 @@
 // HTTP endpoints for /api/security: signing keys, token introspection/revocation, user sessions.
 // Changing operations share a stricter rate limit (30/min per administrator).
 import { Router } from "express";
-import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import rateLimit, { type Options, ipKeyGenerator } from "express-rate-limit";
 import { introspectSchema, revokeSubjectSessionsSchema, rotateKeySchema } from "@thermis/shared";
 import { z } from "zod";
 import type { SessionService } from "../../application/security/session.service.js";
@@ -15,9 +15,9 @@ export interface SecurityServices {
   sessions: SessionService;
 }
 
-export function securityController({ keys, tokens, sessions }: SecurityServices): Router {
+export function securityController({ keys, tokens, sessions }: SecurityServices, store: Partial<Options> = {}): Router {
   const r = Router();
-  const sensitive = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false, keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip ?? "") });
+  const sensitive = rateLimit({ ...store, windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false, keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip ?? "") });
 
   r.get("/keys", requirePermission("tokens:read"), async (_req, res) => res.json(await keys.list()));
   r.post("/keys/rotate", requirePermission("tokens:manage"), sensitive, async (req, res) => {

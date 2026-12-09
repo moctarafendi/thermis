@@ -21,14 +21,30 @@ import { createLog, logOptionsFromEnv } from "./logger.mjs";
 import { createProxy } from "./proxy.mjs";
 import { createTokenCache } from "./token-cache.mjs";
 import { createSamlForward, isSamlPath } from "./saml-forward.mjs";
+import { httpMetrics } from "./metrics.mjs";
+import { currentRequestId, REQUEST_ID_HEADER, requestIdFrom, runWithRequestId } from "./request-context.mjs";
 
 export function createGateway(config) {
   const upstream = new URL(config.upstreamUrl);
   const adminUrl = config.adminUrl.replace(/\/$/, "");
-  const log = config.log ?? createLog(logOptionsFromEnv());
+  const baseLog = config.log ?? createLog(logOptionsFromEnv());
+  // Every line written while a request is handled carries its X-Request-Id, whatever logger is used.
+  const log = (entry) => {
+    const requestId = currentRequestId();
+    baseLog(requestId ? { requestId, ...entry } : entry);
+  };
   const jwksCacheMs = config.jwksCacheMs ?? 30_000;
   const limiter = createLimiter(config.upstreamMaxInflight ?? 0, config.upstreamQueueTimeoutMs ?? 5_000);
-  const noteRejected = rejectionReporter(limiter, log);
+  // Metrics (METRICS_PORT, main.mjs): request rate/latency per endpoint, limiter rejections, cache hits.
+  const metrics = config.metrics ?? null;
+  const recordRequest = metrics ? httpMetrics(metrics) : null;
+  const rejectedTotal = metrics?.counter("gateway_upstream_rejected_total", "Requests rejected because UPSTREAM_MAX_INFLIGHT was reached.");
+  const cacheLookups = metrics?.counter("gateway_token_cache_lookups_total", "Token cache lookups by kind (introspect, userinfo) and result (hit, miss).");
+  const reportRejected = rejectionReporter(limiter, log);
+  const noteRejected = (what) => {
+    rejectedTotal?.inc();
+    reportRejected(what);
+  };
 
   // Introspection results and userinfo documents (token-cache.mjs). Off unless configured: the
   // environment default (memory) is set in main.mjs.
@@ -41,6 +57,7 @@ export function createGateway(config) {
     storeTimeoutMs: config.cacheStoreTimeoutMs ?? 100,
     store: config.cacheStore ?? null,
     log,
+    onLookup: (kind, result) => cacheLookups?.inc({ kind, result }),
   });
   const cacheUserinfo = tokenCache.enabled && config.tokenCacheUserinfo !== false;
 
@@ -68,7 +85,9 @@ export function createGateway(config) {
     let decodedPath = url.pathname;
     try {
       decodedPath = decodeURIComponent(url.pathname);
-    } catch {}
+    } catch {
+      // malformed %-encoding: keep the raw path (Hydra rejects it)
+    }
     // SAML bridge: its own service, before any OIDC handling (no CORS, no Hydra limiter).
     if (isSamlPath(decodedPath)) return saml(req, res);
     const tokenEndpoint = TOKEN_PATHS.has(decodedPath.replace(/\/+$/, "") || "/");
@@ -187,11 +206,33 @@ export function createGateway(config) {
   };
 
   const server = http.createServer((req, res) => {
-    handle(req, res).catch((err) => {
-      log({ level: "error", msg: "request failed", error: err.message });
-      if (!res.headersSent) json(res, 500, { error: "server_error" });
-    });
+    // X-Request-Id from the caller or new: returned, in every log line, forwarded to Hydra / the bridge.
+    const requestId = requestIdFrom(req.headers[REQUEST_ID_HEADER]);
+    req.headers[REQUEST_ID_HEADER] = requestId;
+    res.setHeader(REQUEST_ID_HEADER, requestId);
+    recordRequest?.(req, res, routeLabel(req.url));
+    runWithRequestId(requestId, () =>
+      handle(req, res).catch((err) => {
+        log({ level: "error", msg: "request failed", error: err.message });
+        if (!res.headersSent) json(res, 500, { error: "server_error" });
+      }),
+    );
   });
   server.on("close", () => tokenCache.close());
   return server;
+}
+
+/** A fixed set of route labels for metrics (never the raw path). */
+function routeLabel(rawUrl) {
+  let path = "/";
+  try {
+    path = decodeURIComponent(new URL(rawUrl ?? "/", "http://gateway.local").pathname).replace(/\/+$/, "") || "/";
+  } catch {
+    return "other"; // malformed URL
+  }
+  if (path === "/saml" || path.startsWith("/saml/")) return "/saml";
+  if (path.startsWith("/connect/") || path === "/.well-known/openid-configuration" || path === "/.well-known/openid-configuration/jwks" || path === "/.well-known/jwks.json") return path;
+  if (path.startsWith("/oauth2/")) return path.split("/").slice(0, 3).join("/");
+  if (path === "/userinfo") return path;
+  return "other";
 }

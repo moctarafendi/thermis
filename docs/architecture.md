@@ -467,6 +467,29 @@ or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
 
 ## Operations
 
+- **Backup and restore.** Two databases (`thermis`, `hydra`) plus `THERMIS_ENCRYPTION_KEYS` and Hydra's
+  `SECRETS_SYSTEM`: `scripts/ops/backup-db.sh` / `restore-db.sh`, runbook in `docs/backup-restore.md`.
+- **Request id.** Every service takes `X-Request-Id` from its caller (or creates one), returns it,
+  writes it into every log line (`requestId`) and sends it on: gateway → Hydra / SAML bridge, login app →
+  API and Hydra admin, API → Hydra. One sign-in is one id in Loki: `{stack="thermis"} |= "<id>"`.
+  Error pages of the SAML bridge show a correlation id that points at the log line with the cause.
+- **Metrics and alerts.** api, auth, gateway and saml-bridge serve Prometheus metrics on `METRICS_PORT`
+  (9464, never routed publicly): `http_requests_total` / `http_request_duration_seconds` by route
+  pattern, process and event-loop metrics, plus `thermis_auth_events_total`,
+  `gateway_upstream_rejected_total`, `gateway_token_cache_lookups_total`, `saml_responses_total`,
+  `saml_requests_rejected_total`. docker-compose: Prometheus in the `observability` profile, rules in
+  `infra/observability/prometheus/alerts.yml`, dashboard "Thermis / Thermis metrics". Kubernetes: pod
+  annotations `prometheus.io/*`, NetworkPolicy `allow-metrics-scrape` (namespace `monitoring`). Alerts
+  are visible in Prometheus and Grafana; for notifications add an Alertmanager or Grafana contact points.
+  The gateway exposes metrics only with `GATEWAY_WORKERS=1` (one process per port).
+- **Timeouts.** Calls to Hydra from the API and the login app give up after `HYDRA_TIMEOUT_MS`
+  (10 s); the login app's calls to the internal API after 5 s.
+- **Rate limits across replicas.** express-rate-limit counts per process; with several api/auth pods set
+  `RATE_LIMIT_STORE_URL` (Valkey) so the limits hold for the whole deployment. If the store is down the
+  limits are skipped (logged) rather than blocking sign-ins; local-account lockout stays in PostgreSQL.
+- **Scaling.** api, auth, portal, gateway, Hydra and the SAML bridge are stateless and have an HPA (min 2)
+  and a PodDisruptionBudget. Budget database connections for the HPA maximum (see the comment in
+  `infra/k8s/base/api.yaml`).
 - **Hydra janitor.** Hydra never deletes expired tokens or finished login/consent requests; the
   tables grow until every query slows down. `hydra janitor` (part of the Hydra binary, free) removes
   rows that can no longer be used and are older than 24 hours: Kubernetes CronJob

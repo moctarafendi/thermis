@@ -8,6 +8,8 @@
 // Every event is one JSON line on stdout with `time` (ISO), `level` (text), `service` and `msg`, so a
 // log shipper (Grafana Alloy / Promtail -> Loki) can collect and label it without code changes.
 
+import { currentRequestId } from "./request-context";
+
 export const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
@@ -58,6 +60,11 @@ export function pinoOptions(service: string, settings: LogSettings, redact: stri
     timestamp: () => `,"time":"${new Date().toISOString()}"`,
     formatters: { level: (label: string) => ({ level: label }) },
     redact: { paths: redact, censor: "[REDACTED]" },
+    // Every line written while a request is handled carries its X-Request-Id (request-context.ts).
+    mixin: () => {
+      const requestId = currentRequestId();
+      return requestId ? { requestId } : {};
+    },
     ...(settings.format === "pretty" ? { transport: { target: "pino-pretty", options: { singleLine: true } } } : {}),
   };
 }
