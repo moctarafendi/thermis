@@ -8,7 +8,8 @@ Tujuan: mencari **bottleneck** — di beban berapa tiap endpoint mulai melambat/
 | `thermis.k6.js` | Script k6: 4 skenario, beban dinaikkan bertahap, ringkasan per step & per hop |
 | `admin-api.k6.js` | Script k6 untuk API admin (`/api/applications`, `/api/identity-providers`, `/api/email-domains`) |
 | `admin-session.mts` | Membuat akun + session SUPER_ADMIN untuk load test API admin |
-| `monitor.ps1` | Mencatat CPU/RAM/thread per service + koneksi TCP ke CSV selama tes |
+| `monitor.ps1` | Mencatat CPU/RAM/thread per service + koneksi TCP ke CSV selama tes (Windows, stack lokal) |
+| `monitor.sh` | Sama untuk server Linux: CPU/RAM per container Docker, CPU nginx, koneksi TCP (lihat [staging](#load-test-ke-staging-linux--nginx)) |
 | `results/` | Output ringkasan (`summary-*.json/.txt`) dan CSV monitor (di-gitignore) |
 
 ## Prasyarat
@@ -227,3 +228,186 @@ sungguhan) sebagai uji end-to-end, lalu membersihkan semuanya.
 Hasil pertama (laptop, semua service + k6 di satu mesin, bridge dan SP tiruan dalam satu proses Node):
 5 dan 10 login/detik p95 sekitar 220 ms tanpa error; 20 login/detik jenuh (p95 6 detik, SP tiruan
 memutus koneksi). Hydra mengambil `/saml/jwks` bridge sekali lalu meng-cache-nya.
+
+## Load test ke staging (Linux + Nginx)
+
+Target: Thermis yang berjalan dengan Docker Compose (`infra/docker`) di server Linux, di belakang nginx
+([infra/nginx/README-STAGING.md](../../infra/nginx/README-STAGING.md)), mis. `https://stg-thermis.astra.co.id`.
+
+Sebelum mulai:
+
+- **Minta izin tim infra/security pemilik server** dan sepakati jam tes. WAF/IDS bisa memblokir IP
+  mesin k6, dan servernya mungkin dipakai aplikasi lain.
+- **Hanya di staging, jangan di produksi.** `authorize`, `token`, `auth_code` dan `refresh` menulis ke
+  database Hydra dan API.
+- **Jalankan k6 dari mesin terpisah** di jaringan yang sama dengan server, misalnya VM Linux lain di
+  datacenter/VNet yang sama. Kalau k6 jalan di server Thermis, k6 ikut memakai CPU. Kalau dari laptop
+  lewat VPN atau internet, yang terukur adalah jaringannya.
+
+### 1. Siapkan mesin k6
+
+```bash
+# Ubuntu/Debian
+sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg \
+  --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" \
+  | sudo tee /etc/apt/sources.list.d/k6.list
+sudo apt-get update && sudo apt-get install -y k6
+# RHEL/Rocky/Alma: sudo dnf install https://dl.k6.io/rpm/repo.rpm && sudo dnf install k6
+
+git clone <repo> thermis && cd thermis/scripts/loadtest   # atau salin folder scripts/loadtest saja
+ulimit -n 65535                                            # supaya k6 tidak kehabisan file descriptor
+```
+
+Kalau sertifikat staging diterbitkan CA internal, pasang CA itu di mesin k6
+(`/usr/local/share/ca-certificates/` lalu `sudo update-ca-certificates`). Opsi `--insecure-skip-tls-verify`
+hanya untuk darurat.
+
+Pantau juga CPU mesin k6 (`top`). Di atas ±80%, k6 sendiri sudah jadi bottleneck dan hasilnya tidak
+valid. Tambah core, atau bagi beban ke dua mesin dengan `-e SCALE=0.5` di masing-masing mesin.
+
+### 2. Tentukan URL
+
+| Env | Nilai di staging |
+|---|---|
+| `GATEWAY` | Nilai `issuer` dari discovery, **tanpa** garis miring di akhir (lihat perintah di bawah) |
+| `AUTH` | `https://stg-thermis.astra.co.id/auth`. Skenario `authorize` menolak redirect halaman login ke host selain host `AUTH` ("redirect ke host tak terduga"), jadi variabel ini wajib diisi |
+| `API` | Biarkan default, atau tunnel (langkah 3). Tanpa tunnel, `setup` mencetak peringatan `health/ready` yang boleh diabaikan |
+| `HYDRA_ADMIN` | Lewat tunnel (langkah 3) |
+
+Di repo ini OIDC bisa dipasang di root domain ([stg-thermis.conf](../../infra/nginx/stg-thermis.conf)) atau
+di bawah `/oidc` ([stg-thermis.conf.template](../../infra/nginx/stg-thermis.conf.template),
+`HYDRA_ISSUER` di [staging.env.example](../../infra/nginx/staging.env.example)). Cek mana yang terpasang:
+
+```bash
+curl -s https://stg-thermis.astra.co.id/.well-known/openid-configuration      | grep -o '"issuer":"[^"]*"'
+curl -s https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration | grep -o '"issuer":"[^"]*"'
+```
+
+### 3. Skenario yang bisa lewat nginx
+
+| Skenario | Lewat nginx | Yang dibutuhkan |
+|---|---|---|
+| `discovery` | Ya | – |
+| `token` | Ya | `CC_CLIENT_ID`/`CC_CLIENT_SECRET`: client khusus load test dengan grant `client_credentials` |
+| `authorize` | Ya | `SPA_CLIENT_ID` + `SPA_REDIRECT_URI` yang terdaftar di client itu |
+| `auth_code`, `refresh`, `resource` | Ya, ditambah tunnel | `HYDRA_ADMIN` (port 4445 hanya ada di network Docker) dan `CODE_CLIENT_ID`/`CODE_CLIENT_SECRET`/`CODE_REDIRECT_URI` |
+| `health` | Tidak, hanya lewat tunnel | Port API 4000 tidak di-publish |
+
+Hydra admin dan API sengaja tidak dibuka di nginx maupun di firewall. Jangan membukanya untuk keperluan
+tes; pakai SSH tunnel:
+
+```bash
+# Di server Thermis: IP container di network Docker (berubah setiap container dibuat ulang)
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' thermis-hydra-1
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' thermis-api-1
+
+# Di mesin k6, biarkan terbuka selama tes
+ssh -N -L 4445:<IP hydra>:4445 -L 4000:<IP api>:4000 <user>@<server-thermis>
+```
+
+Lewat tunnel hanya lewat langkah menerima login/consent (diukur terpisah sebagai
+`hop_admin_accept_login_consent`) dan `health`. Endpoint OIDC yang diuji tetap lewat nginx.
+
+### 4. Siapkan server sebelum tes
+
+- **Samakan setelan aplikasi dengan rencana produksi** di `infra/docker/.env`, lalu
+  `docker compose up -d gateway`:
+  - `GATEWAY_WORKERS`: default 1, artinya gateway hanya memakai 1 core.
+  - `GATEWAY_TOKEN_CACHE`: `memory` atau `store`.
+- **`worker_connections` nginx**: default Ubuntu 768, dan setiap request memakai satu koneksi ke client
+  dan satu ke upstream. Naikkan di `/etc/nginx/nginx.conf`, lalu jalankan
+  `sudo nginx -t && sudo systemctl reload nginx`:
+
+  ```nginx
+  worker_rlimit_nofile 65535;
+  events { worker_connections 8192; }
+  ```
+
+- **`keepalive 16` per upstream**: kalau `tcp_timewait` di server terus naik, nginx membuka koneksi baru
+  ke upstream untuk setiap request. Naikkan ke 64.
+- **`proxy_read_timeout`**: 30 detik di lokasi OIDC dan 60 detik di lokasi lain. Request yang lebih lama
+  dibalas 504 oleh nginx, bukan oleh aplikasi.
+- **Rate limit per IP**: semua traffic k6 datang dari satu IP, dan nginx menimpa `X-Forwarded-For` dengan
+  `$remote_addr`. Akibatnya `/login/local`, `/login/identify` dan API admin (300/menit) dibalas 429. Itu
+  perilaku yang benar, bukan bottleneck. `thermis.k6.js` tidak memanggil endpoint-endpoint itu.
+
+### 5. Menjalankan
+
+```bash
+# Terminal di server Thermis: monitor resource (Ctrl+C untuk berhenti)
+bash scripts/loadtest/monitor.sh
+# Terminal kedua di server: error nginx yang menandakan nginx sendiri jenuh
+sudo tail -f /var/log/nginx/error.log | grep -E 'worker_connections|upstream timed out|too big header|connect\(\) failed'
+```
+
+```bash
+# Mesin k6
+cd scripts/loadtest
+export GATEWAY=https://stg-thermis.astra.co.id          # nilai issuer dari langkah 2
+export AUTH=https://stg-thermis.astra.co.id/auth
+export CC_CLIENT_ID=<client load test>
+read -rs CC_CLIENT_SECRET && export CC_CLIENT_SECRET     # secret tidak masuk history shell
+export SPA_CLIENT_ID=<client SPA> SPA_REDIRECT_URI=<redirect URI terdaftar>
+
+k6 run -e PROFILE=smoke  -e SCENARIO=discovery,token,authorize thermis.k6.js   # pastikan semua hijau dulu
+k6 run -e PROFILE=stress -e SCENARIO=token thermis.k6.js                       # satu skenario per run
+
+# Dengan tunnel aktif (langkah 3)
+export HYDRA_ADMIN=http://127.0.0.1:4445 API=http://127.0.0.1:4000
+export CODE_CLIENT_ID=<client authorization_code + refresh_token> CODE_REDIRECT_URI=<redirect URI terdaftar>
+read -rs CODE_CLIENT_SECRET && export CODE_CLIENT_SECRET
+k6 run -e PROFILE=stress -e SCENARIO=refresh thermis.k6.js
+```
+
+Ringkasan tersimpan di `results/` mesin k6. Salin CSV monitor dari server
+(`scp <user>@<server>:<repo>/scripts/loadtest/results/monitor-linux-*.csv .`) supaya jamnya bisa
+dicocokkan dengan step k6.
+
+### 6. Membaca hasil di staging
+
+Cara membaca tabel per step sama dengan bagian [Membaca hasil](#membaca-hasil). Yang berbeda dari tes lokal:
+
+- **Kolom CPU container di `monitor.sh` memakai skala `docker stats`**: 100 = 1 core penuh. Service
+  Node.js (gateway, api, auth, portal) jenuh di sekitar 100, atau di 100 × `GATEWAY_WORKERS` untuk
+  gateway. Hydra bisa memakai beberapa core.
+- **nginx atau TLS jenuh** kalau `nginx_cpu_pct` mendekati 100 × jumlah worker nginx, atau kalau muncul
+  `worker_connections are not enough` di error.log.
+- **Overhead nginx + TLS**: kalau firewall mengizinkan mesin k6 mengakses port 4444 server (port ini
+  di-publish oleh compose), jalankan `-e SCENARIO=token -e GATEWAY=http://<IP server>:4444` dan
+  bandingkan p95-nya dengan run lewat nginx. Cara ini hanya berlaku untuk `discovery` dan `token`,
+  karena `authorize` selalu diarahkan Hydra ke host issuer.
+- **Postgres** berjalan di server lain (`POSTGRES_HOST`), jadi tidak tercatat di `monitor.sh`. Lihat
+  metrik server database itu, dan jumlah koneksi aktif di `pg_stat_activity` selama tes.
+
+### 7. API admin dan SAML di staging
+
+- **`admin-api.k6.js`**: pakai `-e API=https://stg-thermis.astra.co.id`. Request `/api/*` lewat nginx,
+  lalu portal Next.js, lalu `api:4000`, jadi CPU portal ikut terukur.
+  - Session harus dibuat di **database staging**. Jalankan `admin-session.mts` dari mesin yang punya
+    akses ke database itu, dengan `.env` backend-api yang `DATABASE_URL`, `PORTAL_ORIGIN` dan
+    `SESSION_COOKIE_NAME`-nya sama dengan staging.
+  - `RATE_LIMIT_MAX` tidak diteruskan oleh `docker-compose.yml`. Untuk menaikkannya sementara, buat file
+    override (jangan di-commit):
+
+    ```yaml
+    # infra/docker/docker-compose.loadtest.yml
+    services:
+      api:
+        environment:
+          RATE_LIMIT_MAX: "100000000"
+    ```
+
+    Jalankan `docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d api`. Setelah tes,
+    kembalikan dengan `docker compose up -d api` lalu hapus file itu.
+- **`saml.k6.js`** butuh SP tiruan dan bridge dari `saml-stack.mts`, jadi saat ini hanya untuk stack lokal.
+
+### 8. Bersihkan setelah selesai
+
+- Tutup SSH tunnel. Kembalikan setelan nginx, `GATEWAY_WORKERS` dan override compose kalau hanya untuk
+  tes.
+- Hapus client khusus load test di portal (`CC_*`, `SPA_*`, `CODE_*`) kalau dibuat hanya untuk tes ini.
+- Login flow dan token dari tes dibersihkan otomatis oleh `hydra-janitor` (sekali sehari, data yang lebih
+  tua dari 24 jam).
+- Session admin: jalankan SQL di bagian [Bersihkan setelah selesai](#bersihkan-setelah-selesai) API admin
+  pada database staging.
