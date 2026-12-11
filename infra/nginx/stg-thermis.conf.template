@@ -23,19 +23,25 @@
 #                     otherwise the PRIVATE IP of the Ory/Docker server.
 # ──────────────────────────────────────────────────────────────────────────────────────────────
 
+# Idle keep-alive connections to the apps are dropped after 4 s, before the Node.js servers close
+# them (keepAliveTimeout 5 s). With Nginx's default 60 s, Nginx could send a request on a connection
+# Node is closing at that moment: a 502 that Nginx does not retry for POST (e.g. /oauth2/token).
 upstream thermis_stg_portal {
     server ORY_UPSTREAM_HOST:3000;
     keepalive 16;
+    keepalive_timeout 4s;
 }
 
 upstream thermis_stg_auth {
     server ORY_UPSTREAM_HOST:3001;
     keepalive 16;
+    keepalive_timeout 4s;
 }
 
 upstream thermis_stg_oidc {
     server ORY_UPSTREAM_HOST:4444;
     keepalive 16;
+    keepalive_timeout 4s;
 }
 
 # Access log with the request id (the same X-Request-Id the apps write in their logs and return in

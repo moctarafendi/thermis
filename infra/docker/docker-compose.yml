@@ -39,6 +39,8 @@ x-api-env: &api-env
   <<: [*proxy-env, *log-env]
   NODE_ENV: test
   DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/${POSTGRES_DB_NAME}?schema=public
+  DATABASE_CONNECT_TIMEOUT_MS: ${DATABASE_CONNECT_TIMEOUT_MS:-5000}
+  DATABASE_STATEMENT_TIMEOUT_MS: ${DATABASE_STATEMENT_TIMEOUT_MS:-15000}
   HYDRA_ADMIN_URL: http://hydra:4445
   HYDRA_PUBLIC_URL: http://hydra:4446
   INTERNAL_HOST: 0.0.0.0
@@ -180,7 +182,8 @@ services:
       <<: *log-env
 
     ports:
-      - "4444:4444"
+      # Published on PUBLISH_HOST only (see .env.example): Docker ports bypass ufw/firewalld.
+      - "${PUBLISH_HOST:?set PUBLISH_HOST in .env: 127.0.0.1 when Nginx runs on this server, otherwise this server private IP}:4444:4444"
     depends_on:
       hydra:
         condition: service_started
@@ -262,7 +265,8 @@ services:
       RATE_LIMIT_STORE_URL: ${RATE_LIMIT_STORE_URL:-}
 
     ports:
-      - "3001:3001"
+      # Published on PUBLISH_HOST only (see .env.example): Docker ports bypass ufw/firewalld.
+      - "${PUBLISH_HOST:?set PUBLISH_HOST in .env: 127.0.0.1 when Nginx runs on this server, otherwise this server private IP}:3001:3001"
 
     depends_on:
       api:
@@ -282,7 +286,8 @@ services:
       THERMIS_API_URL: http://api:4000
 
     ports:
-      - "3000:3000"
+      # Published on PUBLISH_HOST only (see .env.example): Docker ports bypass ufw/firewalld.
+      - "${PUBLISH_HOST:?set PUBLISH_HOST in .env: 127.0.0.1 when Nginx runs on this server, otherwise this server private IP}:3000:3000"
 
     depends_on:
       api:
@@ -395,9 +400,16 @@ services:
   grafana:
     image: grafana/grafana:12.1.0
     profiles: [observability]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        test -n "$$GF_SECURITY_ADMIN_PASSWORD" || { echo "GRAFANA_ADMIN_PASSWORD is required"; exit 1; }
+        exec /run.sh
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      # Empty = Grafana's default "admin", which it asks to change at the first sign-in. Set it in .env.
+      # Required: Grafana would otherwise start with its default admin/admin (checked in entrypoint,
+      # so the rest of the stack still starts without the observability profile).
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
@@ -406,7 +418,8 @@ services:
       - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - "${GRAFANA_PORT:-3002}:3000"
+      # Loopback by default: open it through an SSH tunnel (ssh -L 3002:127.0.0.1:3002 <server>).
+      - "${GRAFANA_HOST:-127.0.0.1}:${GRAFANA_PORT:-3002}:3000"
     depends_on: [loki, prometheus]
     restart: unless-stopped
 

@@ -20,7 +20,11 @@ try {
 } catch (err) {
   logger.error({ err: (err as Error).message }, "invalid outbound proxy configuration");
 }
-const db = createPrisma(env.DATABASE_URL, env.DATABASE_POOL_MAX);
+const db = createPrisma(env.DATABASE_URL, {
+  poolMax: env.DATABASE_POOL_MAX,
+  connectTimeoutMs: env.DATABASE_CONNECT_TIMEOUT_MS,
+  statementTimeoutMs: env.DATABASE_STATEMENT_TIMEOUT_MS,
+});
 const ctx: AppContext = {
   env,
   logger,

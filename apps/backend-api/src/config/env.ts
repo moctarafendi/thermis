@@ -26,6 +26,10 @@ const schema = z
     DATABASE_URL: z.string().url(),
     /** Postgres connections per API process (pool size). */
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+    /** Longest wait for a database connection (full pool or slow Postgres); then the request fails. */
+    DATABASE_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(5_000),
+    /** Postgres cancels any single statement running longer than this. */
+    DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(15_000),
 
     HYDRA_ADMIN_URL: z.string().url().default("http://127.0.0.1:4445"),
     /** URL the API uses to reach Hydra's public port (may be cluster-internal). */

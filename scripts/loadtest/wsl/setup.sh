@@ -74,9 +74,12 @@ GATEWAY_TOKEN_CACHE=memory
 VALKEY_PASSWORD=$VALKEY_PASSWORD
 CACHE_STORE_URL=redis://:$VALKEY_PASSWORD@valkey:6379/0
 CACHE_KEY_SECRET=$(rnd 24)
+PUBLISH_HOST=127.0.0.1
 EOF
   echo "generated $DIR/infra/docker/.env (test secrets)"
 fi
+# docker-compose.yml requires PUBLISH_HOST since 2026-12; add it to a .env generated before that.
+grep -q '^PUBLISH_HOST=' .env || echo 'PUBLISH_HOST=127.0.0.1' >> .env
 
 cat > docker-compose.loadtest.yml <<'EOF'
 # Load test only (scripts/loadtest/wsl/setup.sh): local Postgres, Hydra admin on 127.0.0.1, the stack

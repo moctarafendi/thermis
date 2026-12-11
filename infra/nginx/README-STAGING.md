@@ -182,13 +182,18 @@ openssl pkey -in /etc/nginx/server.key -pubout        | openssl sha256   # must 
 Keep `infra/docker/docker-compose.yml` exactly as it is for the ports:
 
 ```yaml
-gateway: ports: ["4444:4444"]
-auth:    ports: ["3001:3001"]
-portal:  ports: ["3000:3000"]
+gateway: ports: ["${PUBLISH_HOST}:4444:4444"]
+auth:    ports: ["${PUBLISH_HOST}:3001:3001"]
+portal:  ports: ["${PUBLISH_HOST}:3000:3000"]
 ```
 
+- `PUBLISH_HOST` is required in `infra/docker/.env`; `docker compose` refuses to start without it.
+  - Nginx on the same server: `PUBLISH_HOST=127.0.0.1`.
+  - Nginx on another server (staging): the **private IP of the Docker host**, the same address as
+    `ORY_UPSTREAM_HOST` (`PUBLISH_HOST=10.248.163.171`). `127.0.0.1` would refuse Nginx's connections;
+    `0.0.0.0` would also listen on any public interface.
 - Do **not** add ports for `api` (4000/4001) or `hydra` (4445/4446).
-- Do **not** bind them to `127.0.0.1` when Nginx is on another server (remote connections would be refused).
+- Grafana (profile `observability`) listens on `127.0.0.1:3002` only; open it through an SSH tunnel.
 - Container-to-container URLs stay internal and must not be replaced with the public hostname:
   `HYDRA_ADMIN_URL=http://hydra:4445`, `HYDRA_PUBLIC_URL=http://hydra:4446`,
   `INTERNAL_API_URL=http://api:4001`, `THERMIS_API_URL=http://api:4000`, `UPSTREAM_URL=http://hydra:4446`.
