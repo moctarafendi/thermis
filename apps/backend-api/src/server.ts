@@ -4,6 +4,7 @@ import { createApiApp, createInternalApp } from "./app.js";
 import { HydraAdmin } from "./hydra/hydra-admin.js";
 import { createRateLimitStores, createTokenCacheRevocations, MetricsRegistry, proxySettings, registerProcessMetrics, setOutboundTrace, startMetricsServer } from "@thermis/server-kit";
 import { createServiceLogger } from "./lib/logger.js";
+import { outlastClientKeepAlive } from "./lib/keep-alive.js";
 import { createPrisma } from "./lib/prisma.js";
 import { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
 import { createReconciliationService } from "./composition-root.js";
@@ -52,8 +53,11 @@ const metricsServer = startMetricsServer(ctx.metrics!, env.METRICS_PORT);
 if (metricsServer) logger.info({ port: env.METRICS_PORT }, "metrics listening");
 
 const api = createApiApp(ctx).listen(env.PORT, env.HOST, () => logger.info({ port: env.PORT, host: env.HOST }, "management API listening"));
-const internal = createInternalApp(ctx).listen(env.INTERNAL_PORT, env.INTERNAL_HOST, () =>
-  logger.info({ port: env.INTERNAL_PORT, host: env.INTERNAL_HOST }, "internal API listening"),
+// Hydra's token hook client keeps idle connections for 90 s: outlast it (lib/keep-alive.ts).
+const internal = outlastClientKeepAlive(
+  createInternalApp(ctx).listen(env.INTERNAL_PORT, env.INTERNAL_HOST, () =>
+    logger.info({ port: env.INTERNAL_PORT, host: env.INTERNAL_HOST }, "internal API listening"),
+  ),
 );
 
 // Continuous drift detection (report only; repairs are explicit admin actions).

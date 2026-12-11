@@ -279,7 +279,7 @@ Syarat: kalau satu VM mati, VM yang tersisa harus sanggup melayani beban puncak 
 
 | Item | Status |
 |---|---|
-| Nama database Hydra bisa diatur per deployment (sekarang tertulis `/hydra` di `docker-compose.yml`), supaya A dan B bisa berbagi satu server database | Belum dikerjakan |
+| Nama database Hydra bisa diatur per deployment (`HYDRA_DB_NAME`, opsional `HYDRA_DB_USER`/`HYDRA_DB_PASSWORD`), supaya A dan B bisa berbagi satu server database. Koneksi DB memakai TLS (`POSTGRES_SSLMODE=require`, default) | Sudah dikerjakan |
 | `rotation_grace_period` Hydra: 30 detik, 1 kali pakai ulang | Sudah dikerjakan |
 | `TOKEN_CACHE=memory` di gateway (default 5 detik) | Sudah tersedia |
 | Rate limit login bersama antar VM lewat Valkey (`RATE_LIMIT_STORE_URL`) | Sudah tersedia |

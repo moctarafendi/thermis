@@ -38,7 +38,10 @@ x-log-env: &log-env
 x-api-env: &api-env
   <<: [*proxy-env, *log-env]
   NODE_ENV: test
-  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/${POSTGRES_DB_NAME}?schema=public
+  # POSTGRES_SSLMODE: require (default) = encrypted, certificate not verified; disable = only for a
+  # local database container without TLS. uselibpqcompat=true gives sslmode its libpq meaning in
+  # node-postgres (which otherwise treats require as verify-full).
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/${POSTGRES_DB_NAME}?schema=public&sslmode=${POSTGRES_SSLMODE:-require}&uselibpqcompat=true
   DATABASE_CONNECT_TIMEOUT_MS: ${DATABASE_CONNECT_TIMEOUT_MS:-5000}
   DATABASE_STATEMENT_TIMEOUT_MS: ${DATABASE_STATEMENT_TIMEOUT_MS:-15000}
   HYDRA_ADMIN_URL: http://hydra:4445
@@ -79,7 +82,7 @@ services:
     image: oryd/hydra:v26.2.0
     command: migrate sql up -e --yes
     environment:
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/hydra?sslmode=disable
+      DSN: postgres://${HYDRA_DB_USER:-${POSTGRES_USER}}:${HYDRA_DB_PASSWORD:-${POSTGRES_PASSWORD}}@${POSTGRES_HOST}:5432/${HYDRA_DB_NAME:-hydra}?sslmode=${POSTGRES_SSLMODE:-require}
     restart: on-failure
 
   hydra:
@@ -92,7 +95,7 @@ services:
     volumes:
       - ../hydra/hydra.yml:/etc/config/hydra/hydra.yml:ro
     environment:
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/hydra?sslmode=disable&max_conns=${HYDRA_DB_MAX_CONNS:-40}&max_idle_conns=${HYDRA_DB_MAX_IDLE_CONNS:-20}
+      DSN: postgres://${HYDRA_DB_USER:-${POSTGRES_USER}}:${HYDRA_DB_PASSWORD:-${POSTGRES_PASSWORD}}@${POSTGRES_HOST}:5432/${HYDRA_DB_NAME:-hydra}?sslmode=${POSTGRES_SSLMODE:-require}&max_conns=${HYDRA_DB_MAX_CONNS:-40}&max_idle_conns=${HYDRA_DB_MAX_IDLE_CONNS:-20}
       SERVE_ADMIN_HOST: 0.0.0.0
       # Hydra logs JSON too (its "warning" level is renamed "warn" by the log shipper).
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -136,7 +139,7 @@ services:
     volumes:
       - ../hydra/hydra.yml:/etc/config/hydra/hydra.yml:ro
     environment:
-      DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/hydra?sslmode=disable
+      DSN: postgres://${HYDRA_DB_USER:-${POSTGRES_USER}}:${HYDRA_DB_PASSWORD:-${POSTGRES_PASSWORD}}@${POSTGRES_HOST}:5432/${HYDRA_DB_NAME:-hydra}?sslmode=${POSTGRES_SSLMODE:-require}
       HYDRA_JANITOR_INTERVAL_SECONDS: ${HYDRA_JANITOR_INTERVAL_SECONDS:-86400}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_FORMAT: json
