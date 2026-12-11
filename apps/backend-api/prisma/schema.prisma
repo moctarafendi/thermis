@@ -729,8 +729,12 @@ model TokenIssuanceStat {
 // when a user changes or resets a password). `password` is a System.Web.Helpers.Crypto hash
 // (PBKDF2-HMAC-SHA1, Duende format) of password + PASSWORD_HISTORY_PEPPER, so rows migrated from
 // SQL Server verify unchanged. Usernames are compared case-insensitively (lower()), like the
-// case-insensitive SQL Server collation Duende ran on. No index: the table holds at most
-// PASSWORD_HISTORY_LIMIT rows per user.
+// case-insensitive SQL Server collation Duende ran on. The lookup uses the expression index
+// "PasswordHistory_username_lower_idx" on lower("username") (migration
+// 20261211090000_password_history_username_index): the table keeps PASSWORD_HISTORY_LIMIT rows
+// for EVERY user, so without it each password change scans all of them. Prisma cannot declare
+// expression indexes here; if `prisma migrate dev` ever proposes DROP INDEX for it, remove that
+// line from the generated migration.
 model PasswordHistory {
   id          Int       @id @default(autoincrement())
   username    String    @db.VarChar(200)

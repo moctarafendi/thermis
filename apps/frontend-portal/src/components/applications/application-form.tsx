@@ -549,7 +549,7 @@ export function TokenSection({ form }: { form: AppForm }) {
               <Label className="flex items-start justify-between gap-4 rounded-lg border p-4 font-normal">
                 <span>
                   <span className="block font-medium">Issue refresh tokens</span>
-                  <span className="block text-xs text-muted-foreground">Hydra always rotates refresh tokens on use and rejects reuse. The rotation grace period is a global Hydra setting.</span>
+                  <span className="block text-xs text-muted-foreground">Hydra always rotates refresh tokens on use. Within 30 seconds the old token may be used once more (a retry); any other reuse revokes the session. The grace period is a global Hydra setting.</span>
                 </span>
                 <Switch checked={field.value ?? policy?.issueRefreshToken ?? true} onCheckedChange={field.onChange} />
               </Label>

@@ -268,7 +268,7 @@ Syarat: kalau satu VM mati, VM yang tersisa harus sanggup melayani beban puncak 
 
 | # | Risiko | Dampak | Mitigasi |
 |---|---|---|---|
-| 1 | **Hydra mencabut sesi saat refresh token dipakai ulang.** Thermis saat ini memakai `rotation_grace_period: 0s`. | Aplikasi yang refresh paralel atau loop (HCIS Android, BIM) bisa membuat ribuan user ter-logout massal, misalnya saat absen pulang. | Perbaiki aplikasi, dan/atau set grace period pendek (misalnya 30 detik) di konfigurasi Hydra |
+| 1 | **Hydra mencabut sesi saat refresh token dipakai ulang.** Sejak Desember 2026 Thermis memakai grace period 30 detik dengan 1 kali pakai ulang (`rotation_grace_period: 30s`, `rotation_grace_reuse_count: 2`). | Satu retry atau dua refresh paralel kini aman. Pemakaian ketiga, atau pemakaian ulang setelah 30 detik, tetap mencabut sesi. Aplikasi yang refresh 3 kali paralel atau lebih (HCIS Android, BIM) masih bisa membuat user ter-logout. | Perbaiki aplikasi |
 | 2 | Lonjakan refresh HCIS Android (±120 per detik) | Beban tulis tinggi ke Hydra dan database. Gateway tidak membatasi endpoint token per IP, jadi semua diteruskan ke Hydra. | Spek B 2 VM D4ls v5; perbaiki aplikasi Android |
 | 3 | Masa berlaku refresh token B 60 hari | Tabel token membesar cepat | Set masa berlaku per aplikasi di Thermis; `hydra-janitor` membersihkan token secara berkala |
 | 4 | Beban baca berulang dari PSS Car Status Board | Beban introspect tinggi di luar jam kerja | Token cache gateway (5 detik) menyerap sebagian besar; pertimbangkan pindah ke `client_credentials` |
@@ -280,7 +280,7 @@ Syarat: kalau satu VM mati, VM yang tersisa harus sanggup melayani beban puncak 
 | Item | Status |
 |---|---|
 | Nama database Hydra bisa diatur per deployment (sekarang tertulis `/hydra` di `docker-compose.yml`), supaya A dan B bisa berbagi satu server database | Belum dikerjakan |
-| `rotation_grace_period` Hydra | Menunggu keputusan |
+| `rotation_grace_period` Hydra: 30 detik, 1 kali pakai ulang | Sudah dikerjakan |
 | `TOKEN_CACHE=memory` di gateway (default 5 detik) | Sudah tersedia |
 | Rate limit login bersama antar VM lewat Valkey (`RATE_LIMIT_STORE_URL`) | Sudah tersedia |
 | Metrik gateway: jalankan beberapa container dengan `GATEWAY_WORKERS=1`, bukan satu container multi-worker | Konfigurasi deployment |
@@ -295,7 +295,7 @@ Syarat: kalau satu VM mati, VM yang tersisa harus sanggup melayani beban puncak 
 | 3 | Perbaiki loop refresh di HCIS Mobile Android | Tim aplikasi HCIS |
 | 4 | Perbaiki loop refresh di BIM | Tim aplikasi BIM |
 | 5 | Konfirmasi pola pemanggilan API PSS Car Status Board | Tim aplikasi PSS |
-| 6 | Putuskan grace period refresh token Hydra | Tim Thermis |
+| 6 | ~~Putuskan grace period refresh token Hydra~~ Selesai: 30 detik, 1 kali pakai ulang | Tim Thermis |
 | 7 | Cek pembagian beban VM 03 dan VM 04 Duende B | Tim infra |
 | 8 | Load test skenario `resource` (introspect + userinfo) dengan build produksi pada 2× beban puncak | Tim Thermis |
 

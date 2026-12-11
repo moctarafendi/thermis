@@ -74,9 +74,16 @@ oauth2:
     enforced_for_public_clients: true
   grant:
     refresh_token:
-      # Refresh tokens are always rotated by Hydra. A short grace period tolerates
-      # concurrent refreshes from the same client.
-      rotation_grace_period: 0s
+      # Refresh tokens are always rotated by Hydra. Without a grace period, a client that retries a
+      # refresh (response lost to a timeout or a dropped mobile connection) presents the old token
+      # again; Hydra treats that as theft and revokes the whole chain, logging the user out.
+      # Verified on v26.2.0:
+      #  - within 30 s the old token may be used twice in total (first use + one retry); both get
+      #    new tokens and the chain stays valid;
+      #  - a third use, or any use after 30 s, is invalid_grant and revokes the chain (reuse detection);
+      #  - rotation_grace_reuse_count counts every use including the first (2 = one retry; 0 = unlimited).
+      rotation_grace_period: 30s
+      rotation_grace_reuse_count: 2
   # Thermis token hook: denies disabled applications (HTTP 403), adds the
   # `permissions` claim and per-application custom claims, and records issuance stats.
   token_hook:
