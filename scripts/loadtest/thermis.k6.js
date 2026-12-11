@@ -198,8 +198,10 @@ const refreshChainLost = new Counter("refresh_chain_lost");
 const flowFailed = new Rate("flow_failed");
 const rateLimited = new Counter("rate_limited_429");
 
-function tagStep() {
-  const elapsed = exec.instance.currentTestRunDuration / 1000;
+// Seconds since the scenarios started. exec.instance.currentTestRunDuration also counts setup(), which
+// can take tens of seconds (token pool, refresh bootstrap) and would shift every step boundary.
+function tagStep(data) {
+  const elapsed = data && data.startedAt ? (Date.now() - data.startedAt) / 1000 : exec.instance.currentTestRunDuration / 1000;
   let step = STEP_ENDS.findIndex((end) => elapsed < end);
   if (step === -1) step = STEPS.length - 1; // fase ramp-down dihitung ke step terakhir
   exec.vu.metrics.tags.step = String(step + 1);
@@ -247,7 +249,7 @@ export function setup() {
   }
   console.log(`[setup] profile=${PROFILE} scale=${SCALE} skenario=${ACTIVE.join(",")} step=${STEPS.map((s) => s.pct + "%").join(" → ")}`);
   console.log(`[setup] puncak RPS (100%): ${ACTIVE.map((n) => `${n}=${PEAK[n] * SCALE}`).join(", ")}`);
-  return { code, tokens };
+  return { code, tokens, startedAt: Date.now() };
 }
 
 export function teardown(data) {
@@ -357,7 +359,7 @@ function loginFlow(client, subject, tags) {
 }
 
 export function auth_code(data) {
-  tagStep();
+  tagStep(data);
   const r = loginFlow(data.code, `loadtest-user-${exec.vu.idInTest}`, {});
   if (!r.ok && __ENV.DEBUG === "1") console.warn(r.reason);
   flowFailed.add(!r.ok, { flow: "auth_code" });
@@ -367,7 +369,7 @@ export function auth_code(data) {
 let myRefreshToken = null;
 
 export function refresh(data) {
-  tagStep();
+  tagStep(data);
   if (!myRefreshToken) {
     const r = loginFlow(data.code, `loadtest-refresh-${exec.vu.idInTest}`, { phase: "bootstrap" });
     refreshBootstrap.add(1);
@@ -397,8 +399,8 @@ export function refresh(data) {
 
 // ───────────────────────────── skenario ─────────────────────────────
 
-export function discovery() {
-  tagStep();
+export function discovery(data) {
+  tagStep(data);
   const res = http.get(`${GATEWAY}/.well-known/openid-configuration`, { tags: { name: "GET discovery" } });
   let ok = observe(res, hop.discovery, 200, "discovery");
   const jwksUri = ok ? res.json("jwks_uri") : `${GATEWAY}/.well-known/openid-configuration/jwks`;
@@ -407,8 +409,8 @@ export function discovery() {
   flowFailed.add(!ok, { flow: "discovery" });
 }
 
-export function health() {
-  tagStep();
+export function health(data) {
+  tagStep(data);
   const res = http.get(`${API}/health/ready`, { tags: { name: "GET health/ready" } });
   const ok = observe(res, hop.health, 200, "health");
   flowFailed.add(!ok, { flow: "health" });
@@ -423,8 +425,8 @@ function clientCredentials(tags) {
   });
 }
 
-export function token() {
-  tagStep();
+export function token(data) {
+  tagStep(data);
   const res = clientCredentials({ name: "POST connect/token" });
   let ok = observe(res, hop.token, 200, "token");
   if (ok && INTROSPECT) {
@@ -439,7 +441,7 @@ export function token() {
 }
 
 export function resource(data) {
-  tagStep();
+  tagStep(data);
   const at = data.tokens[Math.floor(Math.random() * data.tokens.length)];
   const bearer = { authorization: `Bearer ${at}` };
   const intro = http.post(`${GATEWAY}/connect/introspect`, { token: at }, { headers: bearer, tags: { name: "POST connect/introspect (resource)" } });
@@ -492,8 +494,8 @@ function startAuthorize(jar, tags) {
   return ok ? { ok: true } : { ok: false, reason: `login page -> ${l.status} ${String(l.body ?? "").slice(0, 200)}` };
 }
 
-export function authorize() {
-  tagStep();
+export function authorize(data) {
+  tagStep(data);
   const r = startAuthorize(new http.CookieJar(), {});
   if (!r.ok && __ENV.DEBUG === "1") console.warn(r.reason);
   flowFailed.add(!r.ok, { flow: "authorize" });

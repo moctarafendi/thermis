@@ -23,7 +23,7 @@ set -u
 
 PROJECT="${PROJECT:-thermis}"
 INTERVAL="${INTERVAL:-5}"
-SERVICES=(gateway hydra api auth portal saml-bridge valkey)
+SERVICES=(gateway hydra api auth portal saml-bridge valkey postgres)
 dir="$(cd "$(dirname "$0")" && pwd)/results"
 mkdir -p "$dir"
 OUT="${OUT:-$dir/monitor-linux-$(date +%Y%m%d-%H%M%S).csv}"
@@ -82,7 +82,8 @@ while true; do
   fi
 
   read -r tot idle < <(read_sys)
-  sys=$(awk -v t=$((tot - prev_tot)) -v i=$((idle - prev_idle)) 'BEGIN { printf "%.0f", t > 0 ? (t - i) * 100 / t : 0 }')
+  # Parentheses required: in awk, `printf ..., t > 0 ? ...` is an output redirection to a file named "0".
+  sys=$(awk -v t=$((tot - prev_tot)) -v i=$((idle - prev_idle)) 'BEGIN { printf "%.0f", (t > 0 ? (t - i) * 100 / t : 0) }')
   prev_tot=$tot; prev_idle=$idle
 
   now_ns=$(date +%s%N); ng=$(nginx_ticks)
