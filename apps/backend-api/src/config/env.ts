@@ -4,8 +4,12 @@ const bool = z
   .enum(["true", "false", "1", "0"])
   .transform((v) => v === "true" || v === "1");
 
-/** An optional URL; empty (as docker-compose passes an unset `${VAR:-}`) counts as not set. */
-const optionalUrl = z.preprocess((v) => (v === "" ? undefined : v), z.string().url().optional());
+/** Empty (as docker-compose passes an unset `${VAR:-}`) counts as not set. */
+const emptyAsUnset = (v: unknown) => (v === "" ? undefined : v);
+/** An optional URL; empty counts as not set. */
+const optionalUrl = z.preprocess(emptyAsUnset, z.string().url().optional());
+/** An optional non-empty string; empty counts as not set. */
+const optionalString = z.preprocess(emptyAsUnset, z.string().min(1).optional());
 
 const schema = z
   .object({
@@ -62,7 +66,7 @@ const schema = z
      * PASSWORD_HISTORY_PEPPER = Duende `Salted` (must be identical for migrated rows to verify).
      * PASSWORD_HISTORY_LIMIT = Duende `PasswordHistoryLimit`.
      */
-    PASSWORD_HISTORY_API_SECRET: z.string().min(1).optional(),
+    PASSWORD_HISTORY_API_SECRET: optionalString,
     PASSWORD_HISTORY_PEPPER: z.string().default(""),
     PASSWORD_HISTORY_LIMIT: z.coerce.number().int().min(1).max(100).default(3),
 
@@ -79,6 +83,7 @@ const schema = z
     RATE_LIMIT_STORE_URL: optionalUrl,
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().default(300),
+
   })
   .superRefine((e, ctx) => {
     if (e.NODE_ENV === "production") {
