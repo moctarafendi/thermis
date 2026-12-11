@@ -9,12 +9,14 @@ Public URL: **https://stg-thermis.astra.co.id** (one domain, one Nginx server bl
 | Backend Auth | `/auth/` | `ORY_UPSTREAM_HOST:3001` | `/auth` stripped by Nginx; the app puts it back in every URL it emits |
 | Backend Auth (Duende paths) | `/api/PasswordHistory`, `/Account/ChangePassword`, `/Account/CallbackChangePassword` | `ORY_UPSTREAM_HOST:3001` | none; case-insensitive regex location. The `/api/` location must not use `^~`, or this regex never matches |
 | OIDC Gateway | `/.well-known/`, `/connect/`, `/oauth2/`, `/userinfo` | `ORY_UPSTREAM_HOST:4444` | none (forwarded unchanged); issuer is `https://stg-thermis.astra.co.id` (no path) |
+| SAML bridge (optional) | `/saml/` | `ORY_UPSTREAM_HOST:4444` (gateway) → `saml-bridge:4600` (Docker network) | none; the gateway forwards `/saml/*` only when `GATEWAY_SAML_BRIDGE_URL` is set, otherwise 404 |
 
 Files in this directory:
 
 | File | Purpose |
 |---|---|
 | `stg-thermis.conf.template` | Nginx config for the staging server (placeholder `ORY_UPSTREAM_HOST`) |
+| `stg-thermis.conf` | The template rendered for the current staging server (`ORY_UPSTREAM_HOST=10.248.163.171`); regenerate it from the template after every change |
 | `staging.env.example` | The variables to set in `infra/docker/.env` (no secrets) |
 | `smoke-test-staging.sh` | Read-only post-deployment checks |
 
@@ -34,10 +36,13 @@ Nginx (staging server) :443      <- TLS terminates here
    |                  |-- Next.js rewrite --> api:4000          (Docker network only)
    +-- /auth/     -> Backend Auth  ORY_UPSTREAM_HOST:3001      (strip /auth)
    |                  |-- api:4001 (internal API), hydra:4445 (admin)
-   +-- /connect/ /oauth2/ /.well-known/ /userinfo
+   +-- /api/PasswordHistory, /Account/ChangePassword, /Account/CallbackChangePassword
+   |              -> Backend Auth  ORY_UPSTREAM_HOST:3001      (Duende paths, nothing stripped)
+   +-- /connect/ /oauth2/ /.well-known/ /userinfo /saml/
    |              -> OIDC Gateway  ORY_UPSTREAM_HOST:4444      (nothing stripped)
                       |-- hydra:4446 (public)
                       |-- hydra:4445 (admin, introspection only; never proxied)
+                      |-- saml-bridge:4600 (/saml/* only, when GATEWAY_SAML_BRIDGE_URL is set)
 ```
 
 Never published through Nginx and never opened on the Ory server: Management API `4000`, internal API
@@ -107,7 +112,12 @@ Design notes (all in the template's comments):
 
 - `proxy_pass http://thermis_stg_auth/;` **ends with `/`**: Nginx replaces the matched prefix, so
   `/auth/login?x=1` reaches Express as `/login?x=1`. Every other `proxy_pass` (`/`, `/api/`, `/connect/`,
-  `/oauth2/`, `/.well-known/`, `/userinfo`) has no URI part, so the path is forwarded unchanged.
+  `/oauth2/`, `/.well-known/`, `/userinfo`, `/saml/`, the Duende paths) has no URI part, so the path is
+  forwarded unchanged.
+- The Duende paths (`/api/PasswordHistory`, `/Account/ChangePassword`, `/Account/CallbackChangePassword`)
+  use a case-insensitive regex location. Nginx checks regex locations after the longest prefix match
+  **unless that prefix has `^~`**, so `location /api/` must stay without `^~`; otherwise
+  `/api/PasswordHistory` goes to the Portal and Azure AD B2C gets a 404.
 - `location = /auth` redirects to `/auth/` and keeps the query string.
 - `proxy_redirect off`: upstreams already emit absolute public URLs.
 - `X-Forwarded-For` is **overwritten** with `$remote_addr` (not appended with
@@ -115,6 +125,12 @@ Design notes (all in the template's comments):
   addresses; with an appended chain, a client on the corporate network could forge `X-Forwarded-For`
   and dodge the per-IP rate limits. If another proxy or load balancer sits in front of this Nginx, use
   the `realip` module instead.
+- `X-Request-Id` is set to Nginx's `$request_id` (32 hex characters, replacing any id sent by the
+  client). The gateway, login app and API adopt it, write it in every log line and return it in the
+  `X-Request-Id` response header; the portal writes it in its error log lines. The site's own access log
+  (`/var/log/nginx/stg-thermis.access.log`, format `thermis_stg`) records it as `rid=`, together with the
+  total time (`rt=`) and the upstream time (`urt=`), so a request a user reports can be followed from
+  Nginx into `docker compose logs`. The `log_format` line sits at the top of the file, in the http context.
 - Larger header buffers (`large_client_header_buffers 4 16k`, `proxy_buffer_size 16k`): Hydra
   login/consent challenges are long and travel in the URL; with default buffers you get 414/400 or
   `502 upstream sent too big header`.
@@ -129,28 +145,27 @@ Design notes (all in the template's comments):
 
 ## 4. SSL certificate requirements
 
-The template uses the reference paths, unchanged:
+The template uses the paths of the staging server:
 
 ```nginx
-ssl_certificate     /etc/nginx/ssl/tls.crt;
-ssl_certificate_key /etc/nginx/ssl/tls.key;
+ssl_certificate     /etc/nginx/server.crt;
+ssl_certificate_key /etc/nginx/server.key;
 ssl_protocols TLSv1.2 TLSv1.3;
 ```
 
-- `tls.crt` must contain the leaf certificate **followed by the intermediate chain**.
+- `server.crt` must contain the leaf certificate **followed by the intermediate chain**.
 - The certificate **must have `stg-thermis.astra.co.id` in its Subject Alternative Names** (an explicit
   entry or a matching wildcard such as `*.astra.co.id`). Browsers and OIDC/Entra clients ignore the CN.
   An old certificate of another host will give `ERR_CERT_COMMON_NAME_INVALID`.
 - Browsers and every OAuth client that calls the OIDC endpoints must trust the issuing CA.
 
 ```bash
-sudo install -d -m 755 /etc/nginx/ssl
-sudo install -m 644 tls.crt /etc/nginx/ssl/tls.crt
-sudo install -m 600 tls.key /etc/nginx/ssl/tls.key
+sudo install -m 644 server.crt /etc/nginx/server.crt
+sudo install -m 600 server.key /etc/nginx/server.key
 
-openssl x509 -in /etc/nginx/ssl/tls.crt -noout -subject -enddate -ext subjectAltName
-openssl x509 -in /etc/nginx/ssl/tls.crt -noout -pubkey | openssl sha256   # these two lines
-openssl pkey -in /etc/nginx/ssl/tls.key -pubout        | openssl sha256   # must be equal
+openssl x509 -in /etc/nginx/server.crt -noout -subject -enddate -ext subjectAltName
+openssl x509 -in /etc/nginx/server.crt -noout -pubkey | openssl sha256   # these two lines
+openssl pkey -in /etc/nginx/server.key -pubout        | openssl sha256   # must be equal
 ```
 
 ## 5. DNS requirements
@@ -300,6 +315,10 @@ curl -i  https://stg-thermis.astra.co.id/auth/login          # 400 "Invalid requ
 curl -i  https://stg-thermis.astra.co.id/auth/static/styles.css   # 200 text/css
 curl -i  https://stg-thermis.astra.co.id/.well-known/openid-configuration
 curl -s  https://stg-thermis.astra.co.id/.well-known/openid-configuration | python3 -m json.tool
+curl -s  https://stg-thermis.astra.co.id/api/PasswordHistory      # "Ok" from Backend Auth (Duende path), not a 404
+curl -si https://stg-thermis.astra.co.id/saml/metadata | head -1  # 200 with the SAML bridge, else the gateway's JSON 404
+curl -sI https://stg-thermis.astra.co.id/.well-known/openid-configuration | grep -i x-request-id   # 32 hex = Nginx $request_id
+sudo tail -n 5 /var/log/nginx/stg-thermis.access.log              # rid=... rt=... urt=...
 ```
 
 Expected discovery values:
@@ -314,7 +333,8 @@ Expected discovery values:
 }
 ```
 
-Automated subset (also checks that admin/health/version are not reachable and, without `CURL_OPTS`, the certificate):
+Automated subset (also checks the Duende paths, `/saml/`, `X-Request-Id`, that admin/health/version are not
+reachable and, without `CURL_OPTS`, the certificate):
 
 ```bash
 ./smoke-test-staging.sh
@@ -347,6 +367,10 @@ claim of the ID token is exactly `https://stg-thermis.astra.co.id`.
 - Express "Page not found" for `/auth/...`: a `proxy_pass` without the trailing `/` would forward `/auth/login` instead of `/login`.
 - 404 for `/auth/static/styles.css` in the browser: `AUTH_APP_PUBLIC_URL` has no `/auth`, so the page links `/static/styles.css` (served by the Portal); fix the env and recreate `auth`.
 - `/health/...`, `/version` and `/admin/...` are 404 on purpose (not routed to Hydra).
+- `/api/PasswordHistory` or `/Account/ChangePassword` answer the Portal's (or the Management API's) 404:
+  the Duende regex location is missing, or `location /api/` was given `^~` (section 3).
+- `/saml/...` answers the Portal's HTML 404: the `/saml/` location is missing. The gateway's own 404 is JSON
+  `{"error":"not_found"}` and means `GATEWAY_SAML_BRIDGE_URL` is not set.
 
 **Timeout (504)**
 Slow upstream, usually Entra over the outbound proxy during `/auth/federation/callback/...` (`OUTBOUND_PROXY_URL` in `.env`, `docker compose logs auth`). Raise `proxy_read_timeout` only after confirming the upstream is merely slow.

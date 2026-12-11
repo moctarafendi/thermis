@@ -34,8 +34,8 @@ if printf '%s' "$body" | grep -q 'href="/auth/static/styles.css"'; then ok "logi
 check "GET /auth/static/styles.css" 200 "$(code "$BASE_URL/auth/static/styles.css")"
 check "GET /auth/health/live" 200 "$(code "$BASE_URL/auth/health/live")"
 
-echo "OIDC gateway (/oidc)"
-doc=$("${CURL[@]}" "$BASE_URL/oidc/.well-known/openid-configuration" 2>/dev/null || true)
+echo "OIDC gateway (root: /.well-known, /connect, /oauth2, /userinfo)"
+doc=$("${CURL[@]}" "$BASE_URL/.well-known/openid-configuration" 2>/dev/null || true)
 python3 - "$BASE_URL" "$doc" <<'PY' && ok "discovery document is consistent" || bad "discovery document is wrong (see above)"
 import json, sys
 base, raw = sys.argv[1], sys.argv[2]
@@ -43,7 +43,7 @@ try:
     d = json.loads(raw)
 except Exception:
     print("    not JSON:", raw[:120]); sys.exit(1)
-iss = base + "/oidc"
+iss = base
 want = {
     "issuer": iss,
     "authorization_endpoint": iss + "/connect/authorize",
@@ -56,14 +56,30 @@ for k, got in bad.items():
     print(f"    {k}: expected {want[k]}, got {got}")
 sys.exit(1 if bad else 0)
 PY
-check "GET jwks_uri" 200 "$(code "$BASE_URL/oidc/.well-known/openid-configuration/jwks")"
-check "GET /oidc redirects to /oidc/ (query kept)" "301 $BASE_URL/oidc/?x=1" "$("${CURL[@]}" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE_URL/oidc?x=1")"
-check "introspect rejects GET (gateway reached, 405)" 405 "$(code "$BASE_URL/oidc/connect/introspect")"
+check "GET jwks_uri" 200 "$(code "$BASE_URL/.well-known/openid-configuration/jwks")"
+check "introspect rejects GET (gateway reached, 405)" 405 "$(code "$BASE_URL/connect/introspect")"
+rid=$("${CURL[@]}" -o /dev/null -D - "$BASE_URL/.well-known/openid-configuration" 2>/dev/null | tr -d '\r' | sed -n 's/^[Xx]-[Rr]equest-[Ii][Dd]: *//p' | head -1)
+if printf '%s' "$rid" | grep -Eq '^[0-9a-f]{32}$'; then ok "X-Request-Id comes from Nginx (\$request_id $rid)"; else bad "X-Request-Id is '$rid', expected the 32-hex \$request_id of Nginx (proxy_set_header X-Request-Id missing?)"; fi
+
+echo "Backend Auth, Duende-compatible paths (root, case-insensitive)"
+check "GET /api/PasswordHistory answers Ok (login app, not the Management API)" "Ok" "$("${CURL[@]}" "$BASE_URL/api/PasswordHistory" 2>/dev/null)"
+check "GET /api/passwordhistory (lower case) answers Ok" "Ok" "$("${CURL[@]}" "$BASE_URL/api/passwordhistory" 2>/dev/null)"
+check "GET /Account/ChangePassword without clientId renders the login app page" 200 "$(code "$BASE_URL/Account/ChangePassword")"
+check "GET /Account/CallbackChangePassword without session is 400 (login app)" 400 "$(code "$BASE_URL/Account/CallbackChangePassword")"
+
+echo "SAML bridge (/saml through the gateway, optional)"
+saml=$("${CURL[@]}" -w '\n%{http_code}' "$BASE_URL/saml/metadata" 2>/dev/null || echo "000")
+saml_code=${saml##*$'\n'}
+case "$saml_code" in
+  200) ok "GET /saml/metadata (200, bridge enabled)";;
+  404) if printf '%s' "$saml" | grep -q '"not_found"'; then ok "GET /saml/metadata reaches the gateway (404: GATEWAY_SAML_BRIDGE_URL not set)"; else bad "GET /saml/metadata is the Portal's 404: the /saml/ location is missing in Nginx"; fi;;
+  *) bad "GET /saml/metadata expected 200 or the gateway's 404, got $saml_code";;
+esac
 
 echo "Must NOT be exposed"
-check "Hydra admin through the gateway" 404 "$(code "$BASE_URL/oidc/admin/clients")"
-check "Hydra health through the gateway" 404 "$(code "$BASE_URL/oidc/health/alive")"
-check "Hydra version through the gateway" 404 "$(code "$BASE_URL/oidc/version")"
+check "Hydra admin API" 404 "$(code "$BASE_URL/admin/clients")"
+check "Hydra health" 404 "$(code "$BASE_URL/health/alive")"
+check "Hydra version" 404 "$(code "$BASE_URL/version")"
 
 echo "TLS"
 host=${BASE_URL#https://}; host=${host%%/*}

@@ -270,19 +270,21 @@ valid. Tambah core, atau bagi beban ke dua mesin dengan `-e SCALE=0.5` di masing
 
 | Env | Nilai di staging |
 |---|---|
-| `GATEWAY` | Nilai `issuer` dari discovery, **tanpa** garis miring di akhir (lihat perintah di bawah) |
+| `GATEWAY` | `https://stg-thermis.astra.co.id`: issuer tanpa path dan **tanpa** garis miring di akhir |
 | `AUTH` | `https://stg-thermis.astra.co.id/auth`. Skenario `authorize` menolak redirect halaman login ke host selain host `AUTH` ("redirect ke host tak terduga"), jadi variabel ini wajib diisi |
 | `API` | Biarkan default, atau tunnel (langkah 3). Tanpa tunnel, `setup` mencetak peringatan `health/ready` yang boleh diabaikan |
 | `HYDRA_ADMIN` | Lewat tunnel (langkah 3) |
 
-Di repo ini OIDC bisa dipasang di root domain ([stg-thermis.conf](../../infra/nginx/stg-thermis.conf)) atau
-di bawah `/oidc` ([stg-thermis.conf.template](../../infra/nginx/stg-thermis.conf.template),
-`HYDRA_ISSUER` di [staging.env.example](../../infra/nginx/staging.env.example)). Cek mana yang terpasang:
+Endpoint OIDC dipasang di root domain ([stg-thermis.conf.template](../../infra/nginx/stg-thermis.conf.template)).
+Pastikan issuer di server sama dengan nilai `GATEWAY`:
 
 ```bash
-curl -s https://stg-thermis.astra.co.id/.well-known/openid-configuration      | grep -o '"issuer":"[^"]*"'
-curl -s https://stg-thermis.astra.co.id/oidc/.well-known/openid-configuration | grep -o '"issuer":"[^"]*"'
+curl -s https://stg-thermis.astra.co.id/.well-known/openid-configuration | grep -o '"issuer":"[^"]*"'
 ```
+
+Access log nginx staging (`/var/log/nginx/stg-thermis.access.log`) mencatat `rt=` (waktu total) dan
+`urt=` (waktu di upstream) per request. Selisih keduanya adalah waktu yang dihabiskan di nginx dan TLS,
+jadi bisa dipakai untuk membedakan "nginx yang lambat" dari "aplikasi yang lambat" selama tes.
 
 ### 3. Skenario yang bisa lewat nginx
 
@@ -344,7 +346,7 @@ sudo tail -f /var/log/nginx/error.log | grep -E 'worker_connections|upstream tim
 ```bash
 # Mesin k6
 cd scripts/loadtest
-export GATEWAY=https://stg-thermis.astra.co.id          # nilai issuer dari langkah 2
+export GATEWAY=https://stg-thermis.astra.co.id
 export AUTH=https://stg-thermis.astra.co.id/auth
 export CC_CLIENT_ID=<client load test>
 read -rs CC_CLIENT_SECRET && export CC_CLIENT_SECRET     # secret tidak masuk history shell

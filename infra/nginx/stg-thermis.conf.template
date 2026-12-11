@@ -10,7 +10,8 @@
 #   /auth/   -> Backend Auth               ORY_UPSTREAM_HOST:3001   (prefix /auth stripped)
 #   /api/PasswordHistory, /Account/ChangePassword, /Account/CallbackChangePassword
 #            -> Backend Auth               ORY_UPSTREAM_HOST:3001   (Duende paths, unchanged)
-#   /oidc/   -> OIDC Gateway               ORY_UPSTREAM_HOST:4444   (prefix /oidc stripped)
+#   /connect/ /oauth2/ /.well-known/ /userinfo /saml/
+#            -> OIDC Gateway               ORY_UPSTREAM_HOST:4444   (issuer = https://stg-thermis.astra.co.id, no path)
 #
 # NOT published, on purpose: Management API :4000, internal API :4001, Hydra public :4446 and
 # Hydra admin :4445. They are only reachable on the Docker network.
@@ -37,6 +38,13 @@ upstream thermis_stg_oidc {
     keepalive 16;
 }
 
+# Access log with the request id (the same X-Request-Id the apps write in their logs and return in
+# the response) and the time spent in Nginx vs the upstream. This file is included in the http
+# context, where log_format is allowed.
+log_format thermis_stg '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent '
+                       '"$http_referer" "$http_user_agent" '
+                       'rid=$request_id rt=$request_time urt=$upstream_response_time ua=$upstream_addr';
+
 # Optional: plain HTTP -> HTTPS. Remove this block if port 80 is managed elsewhere. If certificates
 # are issued over HTTP-01 (certbot/ACME), serve /.well-known/acme-challenge/ here before redirecting.
 server {
@@ -58,10 +66,12 @@ server {
 
     server_name stg-thermis.astra.co.id;
 
+    access_log /var/log/nginx/stg-thermis.access.log thermis_stg;
+
     # The certificate MUST carry stg-thermis.astra.co.id in its Subject Alternative Names
     # (a wildcard *.astra.co.id SAN is fine). Browsers ignore the CN.
-    ssl_certificate     /etc/nginx/ssl/tls.crt;
-    ssl_certificate_key /etc/nginx/ssl/tls.key;
+    ssl_certificate     /etc/nginx/server.crt;
+    ssl_certificate_key /etc/nginx/server.key;
 
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:ThermisStgSSL:10m;
@@ -71,7 +81,8 @@ server {
 
     # Hydra login/consent/logout challenges are encrypted flow tokens of up to several KB and travel
     # in the query string; the default 8k request line / 4k-8k upstream header buffers are too small
-    # (symptom: 414/400 from Nginx or 502 "upstream sent too big header").
+    # (symptom: 414/400 from Nginx or 502 "upstream sent too big header"). SAML HTTP-Redirect
+    # requests carry the deflated AuthnRequest and its signature in the query string as well.
     large_client_header_buffers 4 16k;
     proxy_buffer_size       16k;
     proxy_buffers           8 16k;
@@ -83,6 +94,7 @@ server {
     add_header Strict-Transport-Security "max-age=15552000" always;
 
     # ── Common proxy settings ────────────────────────────────────────────────────────────────
+    # Inherited by every location below, as long as a location sets no proxy_set_header of its own.
     proxy_http_version 1.1;
     proxy_set_header Connection "";           # keep-alive to the upstream groups above
 
@@ -96,6 +108,11 @@ server {
     proxy_set_header X-Forwarded-Host  $host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-Port  $server_port;
+    # One id per request, generated here (32 hex characters): the gateway, login app and API adopt it
+    # as X-Request-Id, write it in every log line and return it in the response (the portal writes it
+    # in its error log lines), so the "rid=" of the access log above finds the same request in the
+    # application logs. Any id sent by the client is replaced.
+    proxy_set_header X-Request-Id      $request_id;
 
     # Upstreams already answer with absolute public URLs (https://stg-thermis.astra.co.id/...):
     # Nginx must not rewrite Location headers.
@@ -105,13 +122,9 @@ server {
     proxy_send_timeout    60s;
     proxy_read_timeout    60s;
 
-    # ── Canonical redirects (query string is preserved) ─────────────────────────────────────
+    # ── Canonical redirect (query string is preserved) ─────────────────────────────────────
     location = /auth {
         return 301 /auth/$is_args$args;
-    }
-
-    location = /oidc {
-        return 301 /oidc/$is_args$args;
     }
 
     # ── Backend Auth: login, consent, logout, federation callback, /static ──────────────────
@@ -123,17 +136,45 @@ server {
         proxy_read_timeout 60s;
     }
 
-    # ── OIDC gateway (Hydra): discovery, jwks, authorize, token, userinfo, introspect ───────
-    # /oidc/connect/authorize -> /connect/authorize ; /oidc/oauth2/auth -> /oauth2/auth (Hydra
-    # redirects the browser here after login/consent, based on the issuer https://.../oidc).
-    location ^~ /oidc/ {
-        proxy_pass http://thermis_stg_oidc/;
+    # ── OIDC gateway (Hydra) at the ROOT of the domain ───────────────────────────────────────
+    # The issuer is https://stg-thermis.astra.co.id (no path), so the OIDC endpoints live at the
+    # standard root locations and are forwarded UNCHANGED (no URI in proxy_pass, nothing stripped):
+    #   /.well-known/openid-configuration, /.well-known/jwks.json   discovery, keys
+    #   /connect/*      authorize, token, userinfo, endsession, revocation, introspect (gateway)
+    #   /oauth2/*       Hydra native paths: Hydra redirects the browser to {issuer}/oauth2/auth after
+    #                   login/consent, and /oauth2/sessions/logout, /oauth2/fallbacks/*
+    #   /userinfo       Hydra native userinfo
+    # The Portal has no routes under these names. Hydra's /health/* and /version are NOT routed
+    # (they fall through to the Portal and return its 404); the gateway already refuses /admin/*.
+    location ^~ /connect/ {
+        proxy_pass http://thermis_stg_oidc;
         proxy_read_timeout 30s;
     }
 
-    # Hydra's own health/version endpoints are reachable through the gateway; keep them private.
-    location ^~ /oidc/health/ { return 404; }
-    location = /oidc/version  { return 404; }
+    location ^~ /oauth2/ {
+        proxy_pass http://thermis_stg_oidc;
+        proxy_read_timeout 30s;
+    }
+
+    location ^~ /.well-known/ {
+        proxy_pass http://thermis_stg_oidc;
+        proxy_read_timeout 30s;
+    }
+
+    location = /userinfo {
+        proxy_pass http://thermis_stg_oidc;
+        proxy_read_timeout 30s;
+    }
+
+    # ── SAML bridge, through the OIDC gateway (optional) ────────────────────────────────────
+    # entityID/metadata {issuer}/saml/metadata, SSO {issuer}/saml/sso, OAuth callback
+    # {issuer}/saml/oidc-callback. The gateway streams /saml/* to the bridge only when
+    # GATEWAY_SAML_BRIDGE_URL is set (infra/docker/saml/README.md); otherwise it answers 404.
+    # The path and the query are forwarded byte for byte: the HTTP-Redirect binding signs the raw query.
+    location ^~ /saml/ {
+        proxy_pass http://thermis_stg_oidc;
+        proxy_read_timeout 30s;
+    }
 
     # ── Duende-compatible account endpoints -> Backend Auth (path unchanged) ────────────────
     # /api/PasswordHistory (called by Azure AD B2C), /Account/ChangePassword and
