@@ -63,6 +63,10 @@ x-api-env: &api-env
   SAML_BRIDGE_JWKS_URI: ${SAML_BRIDGE_JWKS_URI:-}
   # Rate-limit counters shared by all api replicas (Valkey, profile "valkey"). Empty = per process.
   RATE_LIMIT_STORE_URL: ${RATE_LIMIT_STORE_URL:-}
+  # Revocation markers for the gateway's shared token cache: the same Valkey and key secret as the
+  # gateway, so revoking sessions or an application's tokens in the portal applies within a second.
+  TOKEN_CACHE_STORE_URL: ${CACHE_STORE_URL:-}
+  TOKEN_CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:-}
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@thermis.local}
   BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
 
@@ -162,6 +166,16 @@ services:
       TOKEN_CACHE_USERINFO: ${GATEWAY_TOKEN_CACHE_USERINFO:-true}
       CACHE_STORE_URL: ${CACHE_STORE_URL:-}
       CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:-}
+      # Store mode: entries live this long in Valkey (at most 3600); the management API's revocation
+      # markers (TOKEN_CACHE_STORE_URL below) make revocations apply within a second anyway.
+      CACHE_STORE_TTL_SECONDS: ${GATEWAY_CACHE_STORE_TTL_SECONDS:-300}
+      CACHE_STORE_TIMEOUT_MS: ${GATEWAY_CACHE_STORE_TIMEOUT_MS:-100}
+      # Valkey is skipped (memory only) when this share of the last MIN_CALLS calls failed (within the
+      # window), or at once when it cannot be reached.
+      CACHE_BREAKER_WINDOW_SECONDS: ${GATEWAY_CACHE_BREAKER_WINDOW_SECONDS:-10}
+      CACHE_BREAKER_MIN_CALLS: ${GATEWAY_CACHE_BREAKER_MIN_CALLS:-20}
+      CACHE_BREAKER_FAILURE_RATIO: ${GATEWAY_CACHE_BREAKER_FAILURE_RATIO:-0.5}
+      # SAML bridge behind /saml/* (profile "saml"): http://saml-bridge:4600. Empty = /saml/* is 404.
       SAML_BRIDGE_URL: ${GATEWAY_SAML_BRIDGE_URL:-}
       <<: *log-env
 
@@ -278,7 +292,9 @@ services:
   # --- Optional shared token cache: docker compose --profile valkey up -d ---------------------------
   # Valkey (BSD-licensed, Redis-compatible) for TOKEN_CACHE=store, so every gateway shares one cache.
   # Set VALKEY_PASSWORD, then GATEWAY_TOKEN_CACHE=store, CACHE_STORE_URL=redis://:<password>@valkey:6379/0
-  # and CACHE_KEY_SECRET in .env. Cache only: no persistence, oldest entries evicted when full.
+  # and CACHE_KEY_SECRET in .env. Cache only: no persistence. When full, volatile-ttl evicts the keys
+  # closest to expiry first: cache entries (minutes) go before the API's revocation markers (24 h).
+  # Production: VALKEY_MAXMEMORY=512mb (about 100 MB at the expected peak with a 5-minute TTL).
   valkey:
     <<: *hardening
     image: valkey/valkey:8.1-alpine
@@ -292,7 +308,7 @@ services:
       - -c
       - |
         test -n "$$VALKEY_PASSWORD" || { echo "VALKEY_PASSWORD is required"; exit 1; }
-        exec valkey-server --requirepass "$$VALKEY_PASSWORD" --maxmemory "$$VALKEY_MAXMEMORY" --maxmemory-policy allkeys-lru --save "" --appendonly no
+        exec valkey-server --requirepass "$$VALKEY_PASSWORD" --maxmemory "$$VALKEY_MAXMEMORY" --maxmemory-policy volatile-ttl --save "" --appendonly no
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 10s

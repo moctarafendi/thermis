@@ -116,19 +116,41 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
 - **Caching.** Discovery is cached for `DISCOVERY_CACHE_SECONDS` (60), the JWKS for `JWKS_CACHE_SECONDS` (30) and an active introspection caller for `INTROSPECT_CALLER_CACHE_SECONDS` (30); a stale discovery/JWKS copy is served while Hydra is unreachable, errors are never cached, `0` disables a cache. After a signing-key rotation the new key is published through the gateway at most `JWKS_CACHE_SECONDS` later, so keep it short.
 - **Token cache (introspection and userinfo).** `TOKEN_CACHE` = `off` | `memory` (default) | `store`.
   The answer for the *introspected* token (only `active: true`) and a successful `GET /connect/userinfo`
-  (Bearer header) are kept for `TOKEN_CACHE_SECONDS` (5), never past the token's `exp`; a `scope`
-  request is answered from the cache only when the token was granted that scope. Keys are an HMAC of
-  the token: neither memory nor the store holds a token. `memory` is per process; `store` shares one
-  cache between all gateway instances through **Valkey** (BSD-licensed, Redis protocol; Redis works too):
-  `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`, `CACHE_KEY_SECRET` (same on every instance), a
-  1-second memory layer in front, `CACHE_STORE_TIMEOUT_MS` (100). A failing store never fails a
-  request: lookups go to Hydra and the store is skipped for 30 s after three failures in a row.
-  `TOKEN_CACHE_USERINFO=false` keeps userinfo (personal data) out of the cache.
-  **Revocation:** `POST /connect/revocation` through the gateway deletes the token's entries (memory
-  and store) before and after Hydra revokes it. A token revoked elsewhere (portal session revoke,
-  logout, Hydra admin API) can still be answered `active` for up to `TOKEN_CACHE_SECONDS`, and other
-  instances' 1-second memory layer may keep it that long in `store` mode: use `off` if revocation must take
-  effect immediately. docker-compose: `GATEWAY_TOKEN_CACHE*`, Valkey with `--profile valkey`.
+  (Bearer header) are cached, never past the token's `exp` (a userinfo document takes the `exp`,
+  subject and client of the token's introspection); a `scope` request is answered from the cache only
+  when the token was granted that scope. Keys are an HMAC of the token: neither memory nor the store
+  holds a token. Concurrent lookups of one token share one call to Valkey or Hydra (single flight).
+  - `memory`: per process, `TOKEN_CACHE_SECONDS` (5).
+  - `store`: one cache for all gateway instances through **Valkey** (BSD-licensed, Redis protocol;
+    Redis works too; `EVAL` must be allowed): `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`,
+    `CACHE_KEY_SECRET` (the same on every instance and on the api), entries for
+    `CACHE_STORE_TTL_SECONDS` (300, at most 3600) behind a 1-second memory layer. Valkey runs with
+    `maxmemory-policy volatile-ttl` (cache entries are evicted before revocation markers).
+  - **Revocation.** `POST /connect/revocation` through the gateway deletes the token's entries (memory
+    and store) before and after Hydra revokes it. When the portal revokes a subject's sessions, all of a
+    client's tokens, or disables/deletes an application, the api writes a *revocation marker*
+    (`thermis:tc:v1:rv:s|c:<HMAC>` = time + 5 s clock margin, kept 24 h; api env
+    `TOKEN_CACHE_STORE_URL` / `TOKEN_CACHE_KEY_SECRET` = the gateway's values). Each store entry records
+    when it was fetched from Hydra and an HMAC of its subject and client; the lookup (one Lua script, one
+    round trip) ignores entries fetched before a marker. Revocations therefore apply within the
+    1-second memory layer, not the store TTL. Not covered: tokens revoked directly in Hydra's admin
+    API, and an active *introspection caller* (`INTROSPECT_CALLER_CACHE_SECONDS`, memory). In
+    `memory` mode a token revoked elsewhere can be answered `active` for up to `TOKEN_CACHE_SECONDS`;
+    use `off` when revocation must take effect immediately everywhere.
+  - **Failures.** A failing store never fails a request: the lookup goes to Hydra. A store call times
+    out after `CACHE_STORE_TIMEOUT_MS` (100), checked after the pending replies were read, so a busy
+    event loop is not mistaken for a slow Valkey; a timed-out command does not drop the connection, and
+    opening a connection counts against the same timeout. The circuit breaker skips the store when
+    `CACHE_BREAKER_FAILURE_RATIO` (0.5) of the last `CACHE_BREAKER_MIN_CALLS` (20) calls, all within
+    `CACHE_BREAKER_WINDOW_SECONDS` (10), failed, or at once when a connection cannot be opened; one
+    dropped connection counts once. While skipped, memory keeps entries for `TOKEN_CACHE_SECONDS` (not 1 s) and
+    revocation markers cannot be read; after 5, 10, then 30 s a single `PING` decides. Metrics:
+    `gateway_cache_store_breaker_state`, `gateway_cache_store_duration_seconds`,
+    `gateway_cache_store_timeouts_total`, `gateway_singleflight_coalesced_total` (alerts in
+    `infra/observability/prometheus/alerts.yml`). Load test behind these choices:
+    `scripts/loadtest/README.md`.
+  - `TOKEN_CACHE_USERINFO=false` keeps userinfo (personal data) out of the cache.
+  docker-compose: `GATEWAY_TOKEN_CACHE*`, `GATEWAY_CACHE_*`, Valkey with `--profile valkey`.
 - **Processes.** One Node process saturates one CPU core; in load tests the gateway reached that limit before Hydra. `GATEWAY_WORKERS=N` (or `auto` = one per CPU) starts N worker processes sharing the port (round-robin); caches are per worker. In production prefer more gateway containers with one worker each.
 - **Upstream concurrency.** `UPSTREAM_MAX_INFLIGHT` (default 0 = unlimited) caps the requests each worker has open to Hydra (proxied requests and admin introspection); others wait up to `UPSTREAM_QUEUE_TIMEOUT_MS` (5000) and then get `503 temporarily_unavailable` with `Retry-After: 1`. Hydra holds a database connection per request, sometimes two; when more requests reach it than its pool has connections, every connection ends up *idle in transaction* and all requests time out (load test: 16–20% errors at ~30 logins/s with the default pool). Keep `UPSTREAM_MAX_INFLIGHT × workers × gateway replicas` well below Hydra's pool, leaving room for admin calls that do not pass the gateway (login app, API).
 - **Hydra database pool.** Always set `max_conns`/`max_idle_conns` in Hydra's DSN (`…?sslmode=…&max_conns=40&max_idle_conns=20`; docker-compose: `HYDRA_DB_MAX_CONNS`). Hydra's default is 2 × CPUs, only 4 on a 2-CPU server. Budget: Hydra `max_conns` × replicas + API `DATABASE_POOL_MAX` × replicas + others < Postgres `max_connections` (PgBouncer for many replicas). In shell-sourced env files quote the DSN: an unquoted `&` ends the assignment.

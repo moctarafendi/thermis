@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { busy, fetchBuffered, json, readBody } from "./http.mjs";
 import { busyError } from "./limiter.mjs";
+import { createSingleFlight } from "./singleflight.mjs";
 
 const CALLER_CACHE_MAX = 10_000;
 
@@ -20,10 +21,12 @@ const scopeCovered = (result, scope) => {
 };
 
 /**
- * `tokenCache` (token-cache.mjs) keeps ACTIVE results of the introspected token for a few seconds;
- * an answer from the cache is used for a `scope` request only when the token was granted that scope.
+ * `tokenCache` (token-cache.mjs) keeps ACTIVE results of the introspected token, with its subject,
+ * client and fetch time (revocation markers); an answer from the cache is used for a `scope` request
+ * only when the token was granted that scope. The returned handler also offers
+ * `lookupToken(token)`: the same cached introspection, for the userinfo cache (its exp and subject).
  */
-export function createIntrospectionHandler({ adminUrl, requiredScope, callerCacheMs, limiter, noteRejected, log, tokenCache }) {
+export function createIntrospectionHandler({ adminUrl, requiredScope, callerCacheMs, limiter, noteRejected, log, tokenCache, onCoalesced = () => {} }) {
   /** Asks Hydra's admin API whether `token` is active. Returns the RFC 7662 response body. */
   const adminIntrospect = async (token, scope) => {
     const release = await limiter.acquire();
@@ -67,15 +70,25 @@ export function createIntrospectionHandler({ adminUrl, requiredScope, callerCach
     return result;
   };
 
+  // Concurrent introspections of the same token (and scope) share one call to Hydra.
+  const flights = createSingleFlight({ onCoalesced: () => onCoalesced("introspect") });
+  const fromHydra = (token, scope) =>
+    flights.run(`${scope}\u0000${createHash("sha256").update(token).digest("base64url")}`, async () => {
+      const fetchedAt = Date.now(); // before asking: a revocation after this moment invalidates the entry
+      const result = await adminIntrospect(token, scope);
+      if (result.active === true) {
+        await tokenCache?.set("introspect", token, result, result.exp, { subject: result.sub, clientId: result.client_id, fetchedAt });
+      }
+      return result;
+    });
+
   const introspectToken = async (token, scope) => {
     const cached = await tokenCache?.get("introspect", token);
     if (cached && cached.active === true && scopeCovered(cached, scope)) return { result: cached, cached: true };
-    const result = await adminIntrospect(token, scope);
-    if (result.active === true) await tokenCache?.set("introspect", token, result, result.exp);
-    return { result, cached: false };
+    return { result: await fromHydra(token, scope), cached: false };
   };
 
-  return async (req, res) => {
+  const handler = async (req, res) => {
     if (req.method !== "POST") {
       return json(res, 405, { error: "invalid_request", error_description: "Use POST" }, { allow: "POST" });
     }
@@ -122,4 +135,6 @@ export function createIntrospectionHandler({ adminUrl, requiredScope, callerCach
       return json(res, 502, { error: "server_error", error_description: "Introspection unavailable" });
     }
   };
+  handler.lookupToken = async (token) => (await introspectToken(token, "")).result;
+  return handler;
 }

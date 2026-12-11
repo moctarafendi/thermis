@@ -2,13 +2,15 @@
 import type { Actor } from "../../context.js";
 import type { IntrospectedOAuth2Token } from "../../hydra/hydra-admin.js";
 import { AppError } from "../../lib/errors.js";
-import type { AuditTrail, ClientOwnerLookup, TokenAuthority } from "./ports.js";
+import { noTokenCacheInvalidation } from "../common/ports.js";
+import type { AuditTrail, ClientOwnerLookup, TokenAuthority, TokenCacheInvalidation } from "./ports.js";
 
 export class TokenService {
   constructor(
     private readonly tokens: TokenAuthority,
     private readonly clients: ClientOwnerLookup,
     private readonly auditTrail: AuditTrail,
+    private readonly tokenCache: TokenCacheInvalidation = noTokenCacheInvalidation,
   ) {}
 
   /** The token itself is never audited, only the outcome. */
@@ -28,6 +30,7 @@ export class TokenService {
     const owner = await this.clients.findByClientId(clientId);
     if (!owner) throw AppError.notFound("OAuth client");
     await this.tokens.deleteClientTokens(clientId);
+    await this.tokenCache.revokeClient(clientId);
     await this.auditTrail.record(actor, {
       action: "token.revoked",
       targetType: "application",

@@ -27,6 +27,7 @@ import { diff } from "../../security/redact.js";
 import type { ApplicationQueryService } from "./application-query.service.js";
 import type { ApplicationProvisioner } from "./application-provisioner.js";
 import { toApplicationColumns, toClientUris, toHistorySnapshot, toOAuthClientMirror } from "./application.mapper.js";
+import { noTokenCacheInvalidation, type TokenCacheInvalidation } from "../common/ports.js";
 import type { ApplicationRepository, AuditTrail, ErrorLogger, OAuthClientRegistry } from "./ports.js";
 
 export class ApplicationCommandService {
@@ -38,6 +39,7 @@ export class ApplicationCommandService {
     private readonly queries: ApplicationQueryService,
     private readonly logger: ErrorLogger,
     private readonly samlBridge: SamlBridgeSettings | null = null,
+    private readonly tokenCache: TokenCacheInvalidation = noTokenCacheInvalidation,
   ) {}
 
   /** Registers an application and its Hydra client. The secret is returned only here. */
@@ -134,7 +136,10 @@ export class ApplicationCommandService {
   async delete(id: string, actor: Actor): Promise<void> {
     const app = await this.queries.load(id);
     const clientId = app.oauthClient?.hydraClientId ?? null;
-    if (clientId) await this.clients.deleteClient(clientId);
+    if (clientId) {
+      await this.clients.deleteClient(clientId);
+      await this.tokenCache.revokeClient(clientId);
+    }
     await this.repository.inTransaction(async (uow) => {
       await uow.recordHistory(actor, id, { deleted: true, name: app.name, clientId }, "Application deleted");
       await uow.deleteApplication(id);
@@ -160,6 +165,7 @@ export class ApplicationCommandService {
       const clientId = app.oauthClient.hydraClientId;
       await this.clients.deleteClientTokens(clientId).catch((e: Error) => warnings.push(`Access tokens were not revoked: ${e.message}`));
       await this.clients.revokeConsentSessions({ client: clientId, all: true }).catch((e: Error) => warnings.push(`Consent sessions were not revoked: ${e.message}`));
+      if (!(await this.tokenCache.revokeClient(clientId))) warnings.push("The gateway's token cache was not told: cached token answers may stay valid until its cache TTL");
     }
     return { warnings };
   }

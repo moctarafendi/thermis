@@ -23,3 +23,16 @@ describe("loadEnv: PASSWORD_HISTORY_API_SECRET", () => {
     expect(loadEnv({ ...required, PASSWORD_HISTORY_API_SECRET: "duende-secret-key" }).PASSWORD_HISTORY_API_SECRET).toBe("duende-secret-key");
   });
 });
+
+describe("loadEnv: gateway token cache revocation markers", () => {
+  it("are off unless TOKEN_CACHE_STORE_URL is set (empty counts as unset)", () => {
+    const env = loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "", TOKEN_CACHE_KEY_SECRET: "" });
+    expect([env.TOKEN_CACHE_STORE_URL, env.TOKEN_CACHE_KEY_SECRET]).toEqual([undefined, undefined]);
+  });
+
+  it("need the gateway's key secret (at least 16 characters) with a store URL", () => {
+    expect(() => loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@valkey:6379/0" })).toThrow(/TOKEN_CACHE_KEY_SECRET/);
+    expect(() => loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@valkey:6379/0", TOKEN_CACHE_KEY_SECRET: "short" })).toThrow(/TOKEN_CACHE_KEY_SECRET/);
+    expect(loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@valkey:6379/0", TOKEN_CACHE_KEY_SECRET: "x".repeat(32) }).TOKEN_CACHE_STORE_URL).toBe("redis://:pw@valkey:6379/0");
+  });
+});

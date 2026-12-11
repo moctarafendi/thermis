@@ -2,7 +2,8 @@
 import type { Actor } from "../../context.js";
 import { looksLikeSubjectId, type FederatedIdentityView } from "../../domain/security/security.js";
 import type { OAuth2ConsentSession } from "../../hydra/hydra-admin.js";
-import type { AuditTrail, FederatedIdentityRepository, SessionAuthority } from "./ports.js";
+import { noTokenCacheInvalidation } from "../common/ports.js";
+import type { AuditTrail, FederatedIdentityRepository, SessionAuthority, TokenCacheInvalidation } from "./ports.js";
 
 /** Most identities returned by one search. */
 const SEARCH_LIMIT = 50;
@@ -28,6 +29,7 @@ export class SessionService {
     private readonly sessions: SessionAuthority,
     private readonly identities: FederatedIdentityRepository,
     private readonly auditTrail: AuditTrail,
+    private readonly tokenCache: TokenCacheInvalidation = noTokenCacheInvalidation,
   ) {}
 
   async searchIdentities(q: string | undefined) {
@@ -47,11 +49,13 @@ export class SessionService {
 
   /**
    * Revokes the subject's consent for one client (or all clients), and by default also their
-   * Hydra login session, so the next authorization asks them to sign in again.
+   * Hydra login session, so the next authorization asks them to sign in again. The gateway's token
+   * cache then stops serving answers cached for the subject's tokens.
    */
   async revoke(subject: string, clientId: string | undefined, revokeLoginSessions: boolean, actor: Actor): Promise<void> {
     await this.sessions.revokeConsentSessions(clientId ? { subject, client: clientId } : { subject, all: true });
     if (revokeLoginSessions) await this.sessions.revokeLoginSessions({ subject });
+    await this.tokenCache.revokeSubject(subject);
     await this.auditTrail.record(actor, { action: "session.revoked", targetType: "subject", targetId: subject, details: { clientId: clientId ?? "all", revokeLoginSessions } });
   }
 }

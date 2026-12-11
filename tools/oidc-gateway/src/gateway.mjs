@@ -40,6 +40,13 @@ export function createGateway(config) {
   const recordRequest = metrics ? httpMetrics(metrics) : null;
   const rejectedTotal = metrics?.counter("gateway_upstream_rejected_total", "Requests rejected because UPSTREAM_MAX_INFLIGHT was reached.");
   const cacheLookups = metrics?.counter("gateway_token_cache_lookups_total", "Token cache lookups by kind (introspect, userinfo) and result (hit, miss).");
+  const storeDuration = metrics?.histogram(
+    "gateway_cache_store_duration_seconds",
+    "Token cache store (Valkey) calls by operation and outcome (ok, error, timeout).",
+    [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1],
+  );
+  const storeTimeouts = metrics?.counter("gateway_cache_store_timeouts_total", "Token cache store calls that timed out, by operation.");
+  const coalesced = metrics?.counter("gateway_singleflight_coalesced_total", "Lookups that waited for the same lookup already in flight, by kind (store, introspect).");
   const reportRejected = rejectionReporter(limiter, log);
   const noteRejected = (what) => {
     rejectedTotal?.inc();
@@ -51,14 +58,27 @@ export function createGateway(config) {
   const tokenCache = createTokenCache({
     mode: config.tokenCache ?? "off",
     ttlMs: config.tokenCacheMs ?? 5_000,
+    storeTtlMs: config.cacheStoreTtlMs ?? 300_000,
     maxEntries: config.tokenCacheMaxEntries ?? 50_000,
     keySecret: config.cacheKeySecret ?? "",
     storeUrl: config.cacheStoreUrl ?? "",
     storeTimeoutMs: config.cacheStoreTimeoutMs ?? 100,
+    breakerWindowMs: config.cacheBreakerWindowMs ?? 10_000,
+    breakerMinCalls: config.cacheBreakerMinCalls ?? 20,
+    breakerFailureRatio: config.cacheBreakerFailureRatio ?? 0.5,
     store: config.cacheStore ?? null,
     log,
     onLookup: (kind, result) => cacheLookups?.inc({ kind, result }),
+    onStoreCall: (operation, outcome, seconds) => {
+      storeDuration?.observe(seconds, { operation, outcome });
+      if (outcome === "timeout") storeTimeouts?.inc({ operation });
+    },
+    onCoalesced: () => coalesced?.inc({ kind: "store" }),
   });
+  if (metrics && tokenCache.mode === "store") {
+    const STATE_VALUES = { closed: 0, open: 1, probing: 2 };
+    metrics.gauge("gateway_cache_store_breaker_state", "Token cache store circuit breaker: 0 closed (store used), 1 open (memory only), 2 probing.", () => STATE_VALUES[tokenCache.breakerState()] ?? 0);
+  }
   const cacheUserinfo = tokenCache.enabled && config.tokenCacheUserinfo !== false;
 
   const cors = createCorsPolicy({ config, adminUrl, log });
@@ -73,10 +93,24 @@ export function createGateway(config) {
     noteRejected,
     log,
     tokenCache,
+    onCoalesced: (kind) => coalesced?.inc({ kind }),
   });
   const endSession = createEndSessionHandler({ proxy, log });
   const saml = createSamlForward({ bridgeUrl: config.samlBridgeUrl ?? "", log });
   const userinfoOmit = new Set((config.userinfoOmitClaims ?? []).map((c) => String(c).trim()).filter((c) => c && c !== "sub"));
+
+  // A userinfo document is cached like the token's introspection: never past its exp, and with its
+  // subject and client so a revocation by the management API reaches it. Best effort: a token that
+  // cannot be introspected (Hydra busy, inactive) leaves the document uncached.
+  const cacheUserinfoDoc = async (token, doc, fetchedAt) => {
+    try {
+      const info = await introspect.lookupToken(token);
+      if (info?.active !== true || (info.sub && doc.sub && info.sub !== doc.sub)) return;
+      await tokenCache.set("userinfo", token, doc, info.exp, { subject: info.sub, clientId: info.client_id, fetchedAt });
+    } catch {
+      /* not cached */
+    }
+  };
 
   const handle = async (req, res) => {
     const url = new URL(req.url ?? "/", "http://gateway.local");
@@ -192,12 +226,13 @@ export function createGateway(config) {
       const cached = await tokenCache.get("userinfo", bearer);
       if (cached) return json(res, 200, cached);
     }
+    const fetchedAt = Date.now();
     const shape =
       userinfo && (userinfoOmit.size || bearer)
         ? (doc) => {
             if (doc && typeof doc === "object" && !Array.isArray(doc)) {
               for (const c of userinfoOmit) delete doc[c];
-              if (bearer) void tokenCache.set("userinfo", bearer, doc);
+              if (bearer) void cacheUserinfoDoc(bearer, doc, fetchedAt);
             }
             return doc;
           }

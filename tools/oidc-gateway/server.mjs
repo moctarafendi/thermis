@@ -59,6 +59,13 @@
 // when a signing key is rotated. After a rotation, the new key appears here at most that many seconds
 // later, so keep the value short (Hydra signs with a new key right away). 0 disables it.
 //
+// Token cache (src/token-cache.mjs, TOKEN_CACHE=off|memory|store): introspection results and userinfo
+// documents. memory: per process for TOKEN_CACHE_SECONDS (5). store: shared through Valkey for
+// CACHE_STORE_TTL_SECONDS (300, at most 3600), CACHE_STORE_URL + CACHE_KEY_SECRET (the same on every
+// gateway and on the management API, which writes revocation markers), CACHE_STORE_TIMEOUT_MS (100).
+// Circuit breaker: CACHE_BREAKER_FAILURE_RATIO (0.5) of the last CACHE_BREAKER_MIN_CALLS (20) calls
+// within CACHE_BREAKER_WINDOW_SECONDS (10), or an unreachable store. Concurrent lookups of one token share one call (singleflight.mjs).
+//
 // Upstream concurrency: UPSTREAM_MAX_INFLIGHT (default 0 = unlimited) caps the requests one worker
 // has open to Hydra at the same time (proxied requests and admin introspection). Further requests wait
 // up to UPSTREAM_QUEUE_TIMEOUT_MS (default 5000) for a slot, then get 503 temporarily_unavailable with
@@ -74,7 +81,8 @@
 //
 // Code layout (src/): gateway.mjs routes each request; proxy.mjs (streaming + limiter),
 // cors.mjs, discovery.mjs (discovery + JWKS caches), introspection.mjs, endsession.mjs,
-// state-padding.mjs, limiter.mjs, logger.mjs (LOG_ENABLED / LOG_LEVEL), main.mjs (env, cluster).
+// token-cache.mjs + resp-client.mjs (Valkey) + singleflight.mjs, state-padding.mjs, limiter.mjs,
+// logger.mjs (LOG_ENABLED / LOG_LEVEL), main.mjs (env, cluster).
 import { pathToFileURL } from "node:url";
 import { start } from "./src/main.mjs";
 
@@ -85,7 +93,7 @@ export { clientCorsOrigins, clientOrigins, extractClientId, parseOrigin } from "
 export { createLimiter } from "./src/limiter.mjs";
 export { createLog } from "./src/logger.mjs";
 export { createGateway } from "./src/gateway.mjs";
-export { configFromEnv, workerCount } from "./src/main.mjs";
+export { configFromEnv, numberFromEnv, workerCount } from "./src/main.mjs";
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) start();

@@ -413,3 +413,46 @@ Cara membaca tabel per step sama dengan bagian [Membaca hasil](#membaca-hasil). 
   tua dari 24 jam).
 - Session admin: jalankan SQL di bagian [Bersihkan setelah selesai](#bersihkan-setelah-selesai) API admin
   pada database staging.
+
+## Hasil: token cache gateway, memory vs Valkey (Desember 2026)
+
+Dasar keputusan desain token cache di `tools/oidc-gateway` (lihat `docs/architecture.md`, bagian OIDC
+gateway). Diuji di laptop dengan WSL2 dan Docker Engine:
+- stack (Postgres, Hydra, API, gateway, Valkey) di-pin ke **2 vCPU**, setara satu VM D2s v5;
+- k6 berjalan sebagai container di 2 CPU lain;
+- skenario `resource`, profil `stress`, `SCALE=3` (60 → 1.200 iterasi/detik; 1 iterasi = introspect +
+  userinfo), pool 200 token.
+
+| Konfigurasi | Sebelum perbaikan | Sesudah (Opsi B) |
+|---|---|---|
+| `memory`, 1 worker | 874 it/s | 873 it/s (tidak berubah) |
+| `store` (Valkey), 1 worker | 588 it/s, lalu runtuh: breaker terbuka karena timeout palsu dan Hydra kebanjiran | **≥1.275 it/s** (semua step lolos), 0 dropped, CPU Hydra ±1% |
+| `store`, 4 worker | 437 it/s, lalu runtuh | **≥1.273 it/s** |
+
+Kapasitas = step terakhir dengan p95 < 100 ms dan aktual ≥95% dari target. Tidak ada error HTTP di
+semua run.
+
+**Uji gangguan** (`store`, ±300 it/s; Valkey di-`docker pause` 30 detik, lalu di-`docker stop` 30 detik):
+- 0 error dari ±201 ribu request.
+- Breaker terbuka 0,6 detik setelah pause, dan langsung saat stop.
+- p95 per 10 detik tetap ≤ 10,4 ms (maksimum satu request 291 ms).
+- Breaker pulih dengan satu PING setelah Valkey kembali.
+
+Sebelum perbaikan, p95 di 10 detik pertama gangguan mencapai 1,2–1,7 detik, dan breaker baru terbuka
+setelah 7–9 detik.
+
+**Pencabutan:** pencabutan sesi lewat portal membuat gateway menjawab `active: false` dalam 1,2 detik,
+walaupun entri cache di Valkey masih punya TTL ±299 detik. Token yang dicabut langsung di Hydra admin
+API (tanpa lewat portal) masih dijawab dari cache sampai TTL habis; celah ini terdokumentasi.
+
+Yang mengubah hasil:
+- **Timeout yang sadar event loop:** sebelumnya CPU sibuk dikira Valkey lambat.
+- **Perintah yang lambat tidak memutus koneksi:** sebelumnya satu timeout menggagalkan ratusan perintah.
+- **Breaker yang menilai 20 panggilan terakhir** dan langsung terbuka saat Valkey tidak bisa dihubungi.
+- **Cache lokal 5 detik** selama Valkey dilewati.
+- **TTL Valkey 300 detik dengan penanda pencabutan.**
+
+Catatan:
+- Setiap konfigurasi dijalankan sekali. memory-w1 pernah turun ke 587 it/s di satu run lalu kembali ke
+  873 di rerun, jadi variasi antar-run bisa besar di sekitar titik jenuh.
+- Data mentah ada di `results/cache-20261211-*` (folder ini di-gitignore).

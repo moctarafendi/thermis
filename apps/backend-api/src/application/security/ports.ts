@@ -2,7 +2,7 @@
 import type { FederatedIdentityView } from "../../domain/security/security.js";
 import type { HydraDiscovery, IntrospectedOAuth2Token, OAuth2ConsentSession, PublicJwk } from "../../hydra/hydra-admin.js";
 
-export type { AuditTrail } from "../common/ports.js";
+export type { AuditTrail, TokenCacheInvalidation } from "../common/ports.js";
 
 /** Signing keys in Hydra. Implementations return public key parameters only. */
 export interface SigningKeyStore {

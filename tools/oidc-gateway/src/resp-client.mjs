@@ -75,21 +75,37 @@ export function parseStoreUrl(url) {
 
 /**
  * `command(...args)` resolves with the reply (rejects on an error reply, a timeout or a dropped
- * connection). The connection is opened on first use and again after it dropped; a timed-out
- * command drops it, so replies can never be matched to the wrong command.
+ * connection). The connection is opened on first use and again after it dropped.
+ *
+ * Timeouts are told apart from a busy event loop: when this process was blocked (CPU saturated),
+ * Node runs due timers before it reads sockets, so a reply that already arrived would look late.
+ * A timer therefore checks once more after the pending I/O was read (setImmediate) before it
+ * rejects. A command that really timed out is *abandoned*, not dropped: it stays in the queue so
+ * its late reply is still matched to it (and discarded), and the other commands on the connection
+ * carry on. Only a reply missing after `hardTimeoutMs`, or more than `maxAbandoned` abandoned
+ * commands, drops the connection. Every command failed by one drop is rejected with the SAME error
+ * object, so a caller can count a drop once (token-cache.mjs does). Opening the connection (and
+ * AUTH/SELECT) counts against a command's own timeout, and an error before the connection was
+ * established carries `connectFailed: true`: the store cannot be reached at all.
  */
-export function createRespClient({ url, timeoutMs = 100, connectTimeoutMs = 1_000, tlsOptions = {} }) {
+export function createRespClient({ url, timeoutMs = 100, hardTimeoutMs = 2_000, maxAbandoned = 1_000, connectTimeoutMs = 1_000, tlsOptions = {} }) {
   const settings = parseStoreUrl(url);
   let socket = null;
   let buffer = Buffer.alloc(0);
-  const pending = []; // { resolve, reject, timer }
+  const pending = []; // { resolve, reject, timer, hardTimer, settled, abandoned }
+  let abandoned = 0;
 
   const failAll = (err) => {
     while (pending.length) {
       const p = pending.shift();
       clearTimeout(p.timer);
-      p.reject(err);
+      clearTimeout(p.hardTimer);
+      if (!p.settled) {
+        p.settled = true;
+        p.reject(err);
+      }
     }
+    abandoned = 0;
   };
 
   const drop = (err) => {
@@ -114,6 +130,12 @@ export function createRespClient({ url, timeoutMs = 100, connectTimeoutMs = 1_00
         const p = pending.shift();
         if (!p) continue;
         clearTimeout(p.timer);
+        clearTimeout(p.hardTimer);
+        if (p.abandoned) {
+          abandoned--; // its caller already got the timeout: the late reply is discarded
+          continue;
+        }
+        p.settled = true;
         if (reply.value instanceof RespError) p.reject(reply.value);
         else p.resolve(reply.value);
       }
@@ -125,8 +147,20 @@ export function createRespClient({ url, timeoutMs = 100, connectTimeoutMs = 1_00
 
   const send = (args, timeout) =>
     new Promise((resolve, reject) => {
-      const timer = setTimeout(() => drop(new Error(`cache store timed out after ${timeout} ms`)), timeout);
-      pending.push({ resolve, reject, timer });
+      const p = { resolve, reject, timer: null, hardTimer: null, settled: false, abandoned: false };
+      p.timer = setTimeout(() => {
+        // Read whatever already arrived (poll phase) before calling this a timeout (check phase).
+        setImmediate(() => {
+          if (p.settled) return;
+          p.settled = true;
+          p.abandoned = true;
+          abandoned++;
+          reject(Object.assign(new Error(`cache store timed out after ${timeout} ms`), { timeout: true }));
+          if (abandoned > maxAbandoned) return drop(new Error(`cache store not answering (${abandoned} commands without reply)`));
+          p.hardTimer = setTimeout(() => drop(new Error(`cache store did not answer within ${hardTimeoutMs} ms`)), Math.max(0, hardTimeoutMs - timeout));
+        });
+      }, timeout);
+      pending.push(p);
       socket.write(encodeCommand(args));
     });
 
@@ -135,8 +169,14 @@ export function createRespClient({ url, timeoutMs = 100, connectTimeoutMs = 1_00
       ? tls.connect({ host: settings.host, port: settings.port, servername: settings.host, ...tlsOptions })
       : net.connect({ host: settings.host, port: settings.port });
     s.setNoDelay(true);
+    let established = false;
+    s.once(settings.tls ? "secureConnect" : "connect", () => (established = true));
     s.on("data", onData);
-    s.on("error", (err) => socket === s && drop(err));
+    s.on("error", (err) => {
+      if (socket !== s) return;
+      if (!established) err.connectFailed = true;
+      drop(err);
+    });
     s.on("close", () => socket === s && drop(new Error("cache store connection closed")));
     socket = s;
     // Queued first, so they run before any command of the caller.
@@ -146,6 +186,7 @@ export function createRespClient({ url, timeoutMs = 100, connectTimeoutMs = 1_00
     // A refused AUTH must not leave an unauthenticated connection behind for the next command.
     return Promise.all(setup).catch((err) => {
       if (socket === s) drop(err);
+      if (err && typeof err === "object") err.connectFailed = true; // no usable connection was made
       throw err;
     });
   };
@@ -163,7 +204,20 @@ export function createRespClient({ url, timeoutMs = 100, connectTimeoutMs = 1_00
 
   return {
     async command(...args) {
-      await ensure();
+      if (!socket || socket.destroyed || connecting) {
+        // A caller never waits longer than its timeout for a connection being (re)opened.
+        let timer;
+        try {
+          await Promise.race([
+            ensure(),
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(Object.assign(new Error(`cache store timed out after ${timeoutMs} ms (connecting)`), { timeout: true })), timeoutMs);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
       if (!socket) throw new Error("cache store connection closed");
       return send(args, timeoutMs);
     },

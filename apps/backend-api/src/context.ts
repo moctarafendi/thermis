@@ -1,5 +1,5 @@
 import type { Logger } from "pino";
-import type { MetricsRegistry, RateLimitStores } from "@thermis/server-kit";
+import type { MetricsRegistry, RateLimitStores, TokenCacheRevocations } from "@thermis/server-kit";
 import type { Env } from "./config/env.js";
 import type { HydraAdmin } from "./hydra/hydra-admin.js";
 import type { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
@@ -19,6 +19,8 @@ export interface AppContext {
   metrics?: MetricsRegistry;
   /** Shared rate-limit counters (RATE_LIMIT_STORE_URL); absent = per-process memory. */
   rateLimits?: RateLimitStores;
+  /** Revocation markers for the gateway's shared token cache (TOKEN_CACHE_STORE_URL); absent = none. */
+  tokenCacheRevocations?: TokenCacheRevocations;
 }
 
 /** Store options for the rate limiter `name` (empty = in-memory counters). */

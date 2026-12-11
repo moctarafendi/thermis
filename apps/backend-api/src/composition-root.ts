@@ -1,6 +1,7 @@
 // Composition root (≈ the service registrations in Program.cs / Startup.ConfigureServices).
 // The only place that picks concrete implementations for the ports in src/application.
 // Modules not yet moved to the layered structure still receive AppContext directly.
+import { noTokenCacheInvalidation, type TokenCacheInvalidation } from "./application/common/ports.js";
 import { ApplicationCommandService } from "./application/applications/application-command.service.js";
 import { ApplicationProvisioner } from "./application/applications/application-provisioner.js";
 import { ApplicationQueryService } from "./application/applications/application-query.service.js";
@@ -64,11 +65,16 @@ export function createApplicationServices(ctx: AppContext): ApplicationServices 
   const samlBridge = samlBridgeSettings(ctx);
   const queries = new ApplicationQueryService(repository, ctx.hydra, oidc, samlBridge);
   const provisioner = new ApplicationProvisioner(repository, ctx.hydra, auditTrail, ctx.logger);
-  const commands = new ApplicationCommandService(repository, ctx.hydra, auditTrail, provisioner, queries, ctx.logger, samlBridge);
+  const commands = new ApplicationCommandService(repository, ctx.hydra, auditTrail, provisioner, queries, ctx.logger, samlBridge, tokenCacheInvalidation(ctx));
   return { queries, commands };
 }
 
 /** SAML bridge addresses, or null when SAML applications cannot be registered (not configured). */
+/** Revocation markers for the gateway's shared token cache, or nothing when no store is configured. */
+function tokenCacheInvalidation(ctx: AppContext): TokenCacheInvalidation {
+  return ctx.tokenCacheRevocations ?? noTokenCacheInvalidation;
+}
+
 function samlBridgeSettings(ctx: AppContext): SamlBridgeSettings | null {
   const { SAML_BRIDGE_PUBLIC_URL: publicUrl, SAML_BRIDGE_JWKS_URI: jwksUri } = ctx.env;
   return publicUrl && jwksUri ? { publicUrl, jwksUri } : null;
@@ -146,8 +152,8 @@ export function createSecurityServices(ctx: AppContext) {
   const auditTrail = new PrismaAuditTrail(ctx.db);
   return {
     keys: new SigningKeyService(ctx.hydra, auditTrail),
-    tokens: new TokenService(ctx.hydra, new PrismaClientOwnerLookup(ctx.db), auditTrail),
-    sessions: new SessionService(ctx.hydra, new PrismaFederatedIdentityRepository(ctx.db), auditTrail),
+    tokens: new TokenService(ctx.hydra, new PrismaClientOwnerLookup(ctx.db), auditTrail, tokenCacheInvalidation(ctx)),
+    sessions: new SessionService(ctx.hydra, new PrismaFederatedIdentityRepository(ctx.db), auditTrail, tokenCacheInvalidation(ctx)),
   };
 }
 

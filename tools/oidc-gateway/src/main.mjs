@@ -13,28 +13,45 @@ export const workerCount = (value, cpus = availableParallelism()) => {
   return Number.isFinite(n) && n > 0 ? Math.min(n, 64) : 1;
 };
 
+/**
+ * A number from the environment. Empty (docker-compose passes an unset `${VAR:-}` as ""), not a
+ * number, or outside [min, max] means `fallback`: Number("") is 0, which would silently turn a
+ * timeout or a TTL off.
+ */
+export const numberFromEnv = (value, fallback, min = -Infinity, max = Infinity) => {
+  if (value === undefined || value === null || String(value).trim() === "") return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+};
+
 export const configFromEnv = (env = process.env) => ({
   upstreamUrl: env.UPSTREAM_URL ?? "http://127.0.0.1:4446",
   adminUrl: env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:4445",
   introspectRequiredScope: env.INTROSPECT_REQUIRED_SCOPE ?? "",
   corsAllowedOrigins: (env.CORS_ALLOWED_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean),
-  corsCacheMs: Number(env.CORS_CACHE_SECONDS ?? 30) * 1000,
+  corsCacheMs: numberFromEnv(env.CORS_CACHE_SECONDS, 30, 0) * 1000,
   dynamicCors: env.CORS_FROM_CLIENTS !== "false",
   statePadding: env.STATE_PADDING !== "false",
   userinfoOmitClaims: (env.USERINFO_OMIT_CLAIMS ?? "").split(",").map((c) => c.trim()).filter(Boolean),
-  discoveryCacheMs: Number(env.DISCOVERY_CACHE_SECONDS ?? 60) * 1000,
-  introspectCallerCacheMs: Number(env.INTROSPECT_CALLER_CACHE_SECONDS ?? 30) * 1000,
-  jwksCacheMs: Number(env.JWKS_CACHE_SECONDS ?? 30) * 1000,
-  upstreamMaxInflight: Number(env.UPSTREAM_MAX_INFLIGHT ?? 0),
-  upstreamQueueTimeoutMs: Number(env.UPSTREAM_QUEUE_TIMEOUT_MS ?? 5000),
+  discoveryCacheMs: numberFromEnv(env.DISCOVERY_CACHE_SECONDS, 60, 0) * 1000,
+  introspectCallerCacheMs: numberFromEnv(env.INTROSPECT_CALLER_CACHE_SECONDS, 30, 0) * 1000,
+  jwksCacheMs: numberFromEnv(env.JWKS_CACHE_SECONDS, 30, 0) * 1000,
+  upstreamMaxInflight: numberFromEnv(env.UPSTREAM_MAX_INFLIGHT, 0, 0),
+  upstreamQueueTimeoutMs: numberFromEnv(env.UPSTREAM_QUEUE_TIMEOUT_MS, 5000, 0),
   // Token cache (src/token-cache.mjs): off | memory (default) | store (Valkey/Redis).
   tokenCache: String(env.TOKEN_CACHE ?? "memory").trim().toLowerCase() || "memory",
-  tokenCacheMs: Number(env.TOKEN_CACHE_SECONDS ?? 5) * 1000,
+  // Memory mode, and the memory fallback of store mode while the store is skipped.
+  tokenCacheMs: numberFromEnv(env.TOKEN_CACHE_SECONDS, 5, 0) * 1000,
   tokenCacheUserinfo: env.TOKEN_CACHE_USERINFO !== "false",
-  tokenCacheMaxEntries: Number(env.TOKEN_CACHE_MAX_ENTRIES ?? 50000),
+  tokenCacheMaxEntries: numberFromEnv(env.TOKEN_CACHE_MAX_ENTRIES, 50000, 1),
   cacheStoreUrl: env.CACHE_STORE_URL ?? "",
   cacheKeySecret: env.CACHE_KEY_SECRET ?? "",
-  cacheStoreTimeoutMs: Number(env.CACHE_STORE_TIMEOUT_MS ?? 100),
+  // Store mode. The TTL is capped at 1 hour: the management API's revocation markers live 24 hours.
+  cacheStoreTtlMs: numberFromEnv(env.CACHE_STORE_TTL_SECONDS, 300, 1, 3600) * 1000,
+  cacheStoreTimeoutMs: numberFromEnv(env.CACHE_STORE_TIMEOUT_MS, 100, 10, 10_000),
+  cacheBreakerWindowMs: numberFromEnv(env.CACHE_BREAKER_WINDOW_SECONDS, 10, 1, 600) * 1000,
+  cacheBreakerMinCalls: numberFromEnv(env.CACHE_BREAKER_MIN_CALLS, 20, 1),
+  cacheBreakerFailureRatio: numberFromEnv(env.CACHE_BREAKER_FAILURE_RATIO, 0.5, 0.01, 1),
   // SAML bridge (tools/saml-bridge) behind /saml/*; empty = /saml/* answers 404.
   samlBridgeUrl: env.SAML_BRIDGE_URL ?? "",
 });

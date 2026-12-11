@@ -84,8 +84,19 @@ const schema = z
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().default(300),
 
+    /**
+     * The OIDC gateway's shared token cache (TOKEN_CACHE=store): the same Valkey URL and key secret as
+     * the gateway's CACHE_STORE_URL / CACHE_KEY_SECRET. Revoking a subject's sessions or an
+     * application's tokens then writes a revocation marker, so the gateway stops serving cached
+     * answers for them within a second instead of its cache TTL. Unset = no markers.
+     */
+    TOKEN_CACHE_STORE_URL: optionalUrl,
+    TOKEN_CACHE_KEY_SECRET: optionalString,
   })
   .superRefine((e, ctx) => {
+    if (e.TOKEN_CACHE_STORE_URL && (e.TOKEN_CACHE_KEY_SECRET ?? "").length < 16) {
+      ctx.addIssue({ code: "custom", path: ["TOKEN_CACHE_KEY_SECRET"], message: "Required with TOKEN_CACHE_STORE_URL: the gateway's CACHE_KEY_SECRET (at least 16 characters)" });
+    }
     if (e.NODE_ENV === "production") {
       if (e.ALLOW_INSECURE_DISCOVERY) {
         ctx.addIssue({ code: "custom", path: ["ALLOW_INSECURE_DISCOVERY"], message: "Not allowed in production" });

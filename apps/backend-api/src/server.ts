@@ -2,7 +2,7 @@ import { loadEnv } from "./config/env.js";
 import type { AppContext } from "./context.js";
 import { createApiApp, createInternalApp } from "./app.js";
 import { HydraAdmin } from "./hydra/hydra-admin.js";
-import { createRateLimitStores, MetricsRegistry, proxySettings, registerProcessMetrics, setOutboundTrace, startMetricsServer } from "@thermis/server-kit";
+import { createRateLimitStores, createTokenCacheRevocations, MetricsRegistry, proxySettings, registerProcessMetrics, setOutboundTrace, startMetricsServer } from "@thermis/server-kit";
 import { createServiceLogger } from "./lib/logger.js";
 import { createPrisma } from "./lib/prisma.js";
 import { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
@@ -34,8 +34,15 @@ const ctx: AppContext = {
     service: "api",
     onError: (err) => logger.warn({ err: err.message }, "rate-limit store unavailable: limits are not enforced until it is back"),
   }),
+  tokenCacheRevocations: createTokenCacheRevocations({
+    url: env.TOKEN_CACHE_STORE_URL,
+    keySecret: env.TOKEN_CACHE_KEY_SECRET,
+    onError: (err, { kind }) =>
+      logger.warn({ err: err.message, target: kind === "s" ? "subject" : "client" }, "token cache revocation marker not written: the gateway may serve cached answers until its cache TTL"),
+  }),
 };
 logger.info({ mode: ctx.rateLimits!.mode }, "rate-limit counters");
+logger.info({ mode: ctx.tokenCacheRevocations!.mode }, "gateway token cache revocation markers");
 registerProcessMetrics(ctx.metrics!);
 const metricsServer = startMetricsServer(ctx.metrics!, env.METRICS_PORT);
 if (metricsServer) logger.info({ port: env.METRICS_PORT }, "metrics listening");
@@ -61,6 +68,7 @@ async function shutdown(signal: string) {
   await Promise.all([new Promise((r) => api.close(r)), new Promise((r) => internal.close(r))]);
   metricsServer?.close();
   await ctx.rateLimits?.close();
+  await ctx.tokenCacheRevocations?.close();
   await ctx.tokenStats?.stop(); // write the last few seconds of token statistics
   await ctx.db.$disconnect();
   process.exit(0);
