@@ -503,9 +503,8 @@ or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
   and `/saml/` to the gateway (`infra/nginx/stg-thermis.conf.template`), which forwards to Hydra's
   public port. Without it the Duende-style `/connect/*` paths do not exist.
 - **Running Hydra without `--dev`.** `--dev` allows `http://` issuer/URLs and non-secure cookies;
-  never use it in production. docker-compose keeps `--dev` by default (the default `.env` uses
-  `http://`): set `HYDRA_SERVE_FLAGS=` (empty) once the issuer, login app and portal are served over
-  HTTPS. Hydra then refuses an `http://` issuer and sets `Secure` cookies, so TLS must terminate in
+  never use it in production. docker-compose runs Hydra **without** `--dev` by default; only a local
+  stack served over `http://` sets `HYDRA_SERVE_FLAGS=--dev` in `.env`. Without it Hydra refuses an `http://` issuer and sets `Secure` cookies, so TLS must terminate in
   front of it (reverse proxy) and the public URLs (`HYDRA_ISSUER`, login/consent/logout URLs,
   `PORTAL_ORIGIN`, `AUTH_APP_PUBLIC_URL`) must all be `https://`.
 

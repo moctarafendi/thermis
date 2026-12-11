@@ -81,10 +81,10 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 |---|---|
 | TLS terminated at Nginx for the public host; https-only PORTAL_ORIGIN enforced in production config | 🔧 `infra/nginx/stg-thermis.conf.template`, `env.ts` |
 | Application images run as non-root (`USER node`) | ☑️ `infra/docker/*.Dockerfile` |
-| docker-compose `gateway` service non-root: it uses `node:22-alpine` with a bind mount (not `gateway.Dockerfile`) and runs as root unless `user: node` is set | 🔧 |
-| Containers hardened in docker-compose: read-only root filesystem, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]` | 🔧 not configured yet |
+| docker-compose `gateway` service non-root (`user: node`; it runs `node:22-alpine` with a read-only bind mount); Valkey as `user: valkey` | ☑️ `infra/docker/docker-compose.yml` |
+| Containers hardened in docker-compose: read-only root filesystem (tmpfs `/tmp` only, plus Next.js `.next/cache` for the portal), `cap_drop: [ALL]`, `no-new-privileges` for Hydra, api, auth, portal, gateway, SAML bridge and Valkey (`x-hardening`). The optional observability services (Loki, Grafana, Prometheus, Alloy) are not hardened: they write data volumes and Alloy reads the Docker socket | ☑️ `infra/docker/docker-compose.yml` |
 | Only ports 3000, 3001 and 4444 published; the host firewall allows them only from the Nginx server | 🔧 `infra/nginx/README-STAGING.md` (firewall section) |
-| Hydra without `--dev` in staging and production (`HYDRA_SERVE_FLAGS=` empty; the compose default is `--dev`) | 🔧 |
+| Hydra without `--dev`: the compose default; only a local http:// stack sets `HYDRA_SERVE_FLAGS=--dev` | ☑️ `infra/docker/docker-compose.yml` |
 | Token hook is on the critical path for token issuance: run the API with ≥2 instances (e.g. two servers behind Nginx) | 🔧 |
 | Database TLS (`sslmode=require`), backups and point-in-time recovery for both databases | 🔧 |
 | Rotate `SECRETS_SYSTEM` using Hydra's rotation procedure (prepend the new secret) | 🔧 |

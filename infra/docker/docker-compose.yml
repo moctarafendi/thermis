@@ -6,6 +6,15 @@ x-build-proxy: &build-proxy
   HTTPS_PROXY: ${HTTPS_PROXY:-}
   NO_PROXY: ${NO_PROXY:-}
 
+# Container hardening for every Thermis and Hydra service: read-only root filesystem (writable /tmp
+# only), no Linux capabilities, no privilege escalation. All of them listen on ports above 1024 and
+# write nothing but stdout. Merged into a service with `<<: *hardening`.
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+
 # Outbound proxy for the containers that call Azure AD / B2C (api: provider tests and directory lookups,
 # auth: federated sign-in). Used by safeFetch; empty OUTBOUND_PROXY_URL = direct connections.
 # Hydra, gateway and portal only talk to other containers, so they do not get it.
@@ -60,6 +69,7 @@ x-api-env: &api-env
 services:
 
   hydra-migrate:
+    <<: *hardening
     image: oryd/hydra:v26.2.0
     command: migrate sql up -e --yes
     environment:
@@ -67,10 +77,12 @@ services:
     restart: on-failure
 
   hydra:
+    <<: *hardening
     image: oryd/hydra:v26.2.0
-    # --dev allows the http:// issuer and URLs this compose file uses by default. Behind HTTPS set
-    # HYDRA_SERVE_FLAGS= (empty) in .env: see docs/architecture.md "Running Hydra without --dev".
-    command: serve all --config /etc/config/hydra/hydra.yml ${HYDRA_SERVE_FLAGS---dev}
+    # Without --dev by default: Hydra then requires an https:// issuer and sets Secure cookies (TLS ends
+    # at the reverse proxy). A local stack on http:// needs HYDRA_SERVE_FLAGS=--dev in .env; never use it
+    # in staging or production (docs/architecture.md "Running Hydra without --dev").
+    command: serve all --config /etc/config/hydra/hydra.yml ${HYDRA_SERVE_FLAGS:-}
     volumes:
       - ../hydra/hydra.yml:/etc/config/hydra/hydra.yml:ro
     environment:
@@ -106,6 +118,7 @@ services:
   # Daily clean-up of Hydra's database (expired tokens, finished login/consent requests, expired
   # grants). Hydra never deletes them itself. Interval: HYDRA_JANITOR_INTERVAL_SECONDS (default 1 day).
   hydra-janitor:
+    <<: *hardening
     image: oryd/hydra:v26.2.0
     entrypoint: ["/bin/sh", "-c"]
     command:
@@ -127,7 +140,10 @@ services:
     restart: unless-stopped
 
   gateway:
+    <<: *hardening
     image: node:22-alpine
+    # The image's default user is root; the gateway needs no privileges (port 4444, read-only code).
+    user: node
     working_dir: /app
     command: ["node", "server.mjs"]
     volumes:
@@ -146,7 +162,6 @@ services:
       TOKEN_CACHE_USERINFO: ${GATEWAY_TOKEN_CACHE_USERINFO:-true}
       CACHE_STORE_URL: ${CACHE_STORE_URL:-}
       CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:-}
-      # SAML bridge behind /saml/* (profile "saml"): http://saml-bridge:4600. Empty = /saml/* is 404.
       SAML_BRIDGE_URL: ${GATEWAY_SAML_BRIDGE_URL:-}
       <<: *log-env
 
@@ -166,6 +181,7 @@ services:
   # runs them again. THERMIS_AUTO_MIGRATE=false: migrations are applied by hand (e.g. by a DBA,
   # followed by `prisma migrate resolve --applied <name>`); THERMIS_AUTO_SEED=false skips the seed.
   api-migrate:
+    <<: *hardening
     build: &api-build
       context: ../..
       dockerfile: infra/docker/api.Dockerfile
@@ -190,6 +206,7 @@ services:
     restart: on-failure:5
 
   api:
+    <<: *hardening
     build: *api-build
     image: thermis-api:local
 
@@ -210,6 +227,7 @@ services:
     restart: unless-stopped
 
   auth:
+    <<: *hardening
     build:
       context: ../..
       dockerfile: infra/docker/auth.Dockerfile
@@ -238,6 +256,9 @@ services:
     restart: unless-stopped
 
   portal:
+    <<: *hardening
+    # Next.js writes its runtime cache under .next/cache.
+    tmpfs: ["/tmp", "/app/apps/frontend-portal/.next/cache"]
     build:
       context: ../..
       dockerfile: infra/docker/portal.Dockerfile
@@ -259,7 +280,9 @@ services:
   # Set VALKEY_PASSWORD, then GATEWAY_TOKEN_CACHE=store, CACHE_STORE_URL=redis://:<password>@valkey:6379/0
   # and CACHE_KEY_SECRET in .env. Cache only: no persistence, oldest entries evicted when full.
   valkey:
+    <<: *hardening
     image: valkey/valkey:8.1-alpine
+    user: valkey
     profiles: [valkey]
     environment:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
@@ -280,6 +303,7 @@ services:
   # GATEWAY_SAML_BRIDGE_URL=http://saml-bridge:4600). SAML applications are registered in the portal;
   # the bridge reads them from the API's internal listener. Setup: infra/docker/saml/README.md.
   saml-bridge:
+    <<: *hardening
     build:
       context: ../..
       dockerfile: infra/docker/saml-bridge.Dockerfile
