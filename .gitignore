@@ -17,3 +17,6 @@ next-env.d.ts
 .yarn/*
 !.yarn/releases
 .pnp.*
+# Python bytecode cache (scripts/e2e)
+__pycache__/
+*.py[cod]
