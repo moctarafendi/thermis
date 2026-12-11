@@ -7,6 +7,21 @@ permissions:
   contents: read
 
 jobs:
+  # Scans the full git history, not only the latest commit: a secret that was
+  # committed and then deleted is still readable by anyone with the repo.
+  # Exceptions live in .gitleaks.toml. Output is redacted so the log never shows a secret.
+  # Run locally: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Gitleaks
+        run: >-
+          docker run --rm -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --config /repo/.gitleaks.toml --redact --no-banner --verbose
+
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -55,10 +70,10 @@ jobs:
           docker run -d --name hydra --network host \
             -e DSN=postgres://thermis:thermis@localhost:5432/hydra?sslmode=disable \
             -e SECRETS_SYSTEM=ci-system-secret-0123456789abcdef \
-            -e OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE=$TOKEN_HOOK_KEY \
-            -v $PWD/infra/hydra/hydra.yml:/etc/hydra.yml:ro \
+            -e OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE="$TOKEN_HOOK_KEY" \
+            -v "$PWD/infra/hydra/hydra.yml:/etc/hydra.yml:ro" \
             --entrypoint sh oryd/hydra:v26.2.0 -c "hydra migrate sql up -e --yes && hydra serve all --config /etc/hydra.yml --dev"
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4445/health/ready && break; sleep 2; done
+          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:4445/health/ready && break; sleep 2; done
       - name: Migrate, seed and start the API (token hook target)
         working-directory: apps/backend-api
         run: |
@@ -66,7 +81,7 @@ jobs:
           yarn prisma generate
           yarn tsx src/scripts/seed.ts
           nohup yarn tsx src/server.ts > /tmp/api.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4000/health/ready && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:4000/health/ready && break; sleep 1; done
       - run: yarn vitest run test/integration
         working-directory: apps/backend-api
       - if: failure()

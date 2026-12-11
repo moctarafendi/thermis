@@ -1,0 +1,23 @@
+# Secret scanning config for gitleaks (CI job "secrets" in .github/workflows/ci.yml).
+# Default gitleaks rules plus a few narrow exceptions for test fixtures.
+#
+# Each exception names one rule and exact file paths, so a different kind of
+# secret in the same file, or the same kind in any other file, is still reported.
+# Do not add whole directories here. If a finding is a real secret, rotate it
+# first: removing it from the repo does not remove it from git history.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Self-signed TLS key used only by proxy tests (fake SANs: login.microsoftonline.com, contoso.b2clogin.com, idp.example.com)"
+targetRules = ["private-key"]
+paths = [
+  '''^packages/server-kit/test/helpers/proxy-harness\.ts$''',
+  '''^packages/server-kit/test/safe-fetch-proxy\.test\.ts$''',
+]
+
+[[allowlists]]
+description = "Fake idToken in an old redaction test (apps/api was later renamed; the file only exists in history)"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/test/redact\.test\.ts$''']
