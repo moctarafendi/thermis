@@ -3,7 +3,7 @@
 //   TOKEN_CACHE=off      every lookup goes to Hydra (revocation takes effect at once)
 //   TOKEN_CACHE=memory   (default) per gateway process; a revoked token can stay "active" for up to
 //                        TOKEN_CACHE_SECONDS in the processes that cached it
-//   TOKEN_CACHE=store    shared by every gateway pod through Valkey (or Redis): CACHE_STORE_URL,
+//   TOKEN_CACHE=store    shared by every gateway instance through Valkey (or Redis): CACHE_STORE_URL,
 //                        CACHE_KEY_SECRET; a 1-second memory layer in front of it
 //
 // Rules: only positive answers are cached (an active token, a 200 userinfo), never past the token's
@@ -38,7 +38,7 @@ export function createTokenCache({
   }
   if (mode === "store") {
     if (!storeUrl && !store) throw new Error("TOKEN_CACHE=store needs CACHE_STORE_URL");
-    // Every pod must derive the same key from the same token.
+    // Every gateway instance must derive the same key from the same token.
     if (String(keySecret).length < 16) throw new Error("TOKEN_CACHE=store needs CACHE_KEY_SECRET (at least 16 characters)");
   }
   const secret = keySecret || randomBytes(32).toString("base64url");

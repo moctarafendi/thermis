@@ -68,7 +68,7 @@
 //
 // Processes: GATEWAY_WORKERS (default 1) starts that many worker processes sharing the port
 // ("auto" = one per CPU). One Node process tops out at one CPU core; this gateway reached that limit
-// first in load tests. Caches are per worker. In Kubernetes, prefer more pods over more workers.
+// first in load tests. Caches are per worker. In production, prefer more gateway containers (one worker each) over more workers.
 //
 // No dependencies; Node >= 22.
 //

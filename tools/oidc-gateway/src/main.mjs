@@ -77,8 +77,8 @@ export function start(env = process.env) {
     log({ level: "info", msg: "oidc-gateway primary started", workers });
     return;
   }
-  // Metrics need one process per port: with GATEWAY_WORKERS > 1 they stay off (on Kubernetes the
-  // gateway runs one worker per pod).
+  // Metrics need one process per port: with GATEWAY_WORKERS > 1 they stay off (in production run
+  // more gateway containers with one worker each).
   const metricsPort = env.METRICS_PORT ? Number(env.METRICS_PORT) : undefined;
   if (metricsPort !== undefined && workers === 1) {
     config.metrics = createMetrics({ service: "oidc-gateway" });

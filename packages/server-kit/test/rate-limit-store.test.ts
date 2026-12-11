@@ -46,7 +46,7 @@ function fakeValkey() {
 const servers: { close(): void }[] = [];
 afterEach(() => servers.splice(0).forEach((s) => s.close()));
 
-async function pod(options: object) {
+async function instance(options: object) {
   const app = express();
   app.use(rateLimit({ windowMs: 60_000, limit: 3, standardHeaders: "draft-8", legacyHeaders: false, ...options }));
   app.get("/", (_req, res) => void res.send("ok"));
@@ -63,11 +63,11 @@ describe("shared rate-limit store", () => {
     expect(stores.options("login")).toEqual({});
   });
 
-  it("two pods share one limit", async () => {
+  it("two instances share one limit", async () => {
     const valkey = fakeValkey();
     const stores = createRateLimitStores({ url: "redis://valkey:6379", service: "auth", createClient: () => valkey as never });
-    const a = await pod(stores.options("login"));
-    const b = await pod(stores.options("login"));
+    const a = await instance(stores.options("login"));
+    const b = await instance(stores.options("login"));
     const statuses = [];
     for (const url of [a, b, a, b, a]) statuses.push((await fetch(url)).status);
     expect(statuses).toEqual([200, 200, 200, 429, 429]);
@@ -79,7 +79,7 @@ describe("shared rate-limit store", () => {
     valkey.setDown(true);
     const errors: Error[] = [];
     const stores = createRateLimitStores({ url: "redis://valkey:6379", service: "auth", createClient: () => valkey as never, onError: (e) => errors.push(e) });
-    const url = await pod(stores.options("login"));
+    const url = await instance(stores.options("login"));
     const statuses = [];
     for (let i = 0; i < 5; i++) statuses.push((await fetch(url)).status);
     expect(statuses).toEqual([200, 200, 200, 200, 200]);

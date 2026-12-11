@@ -1,7 +1,5 @@
 # Prometheus for the docker-compose "observability" profile: scrapes the metrics port (METRICS_PORT,
 # 9464, never published) of every Thermis service plus Hydra's admin metrics, and evaluates alerts.yml.
-# On Kubernetes use the cluster's Prometheus: the pods carry prometheus.io/* annotations
-# (infra/k8s/base) and the same rules can be loaded from alerts.yml.
 global:
   scrape_interval: 15s
   evaluation_interval: 30s

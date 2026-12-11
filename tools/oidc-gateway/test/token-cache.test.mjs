@@ -190,8 +190,8 @@ describe("token cache", () => {
       const dump = JSON.stringify([...valkey.data.entries()]);
       assert.ok(!dump.includes("ory_at_SECRET"), "the store must not hold the token");
       assert.match([...valkey.data.keys()][0], /^thermis:tc:v1:introspect:[A-Za-z0-9_-]{43}$/);
-      // A revocation in one pod removes the entry from the store, so no other pod gets it from there
-      // (a pod that read it itself keeps it in its 1-second memory layer at most).
+      // A revocation in one instance removes the entry from the store, so no other instance gets it from
+      // there (an instance that read it itself keeps it in its 1-second memory layer at most).
       await podB.delete("ory_at_SECRET");
       assert.equal(valkey.data.size, 0);
       const podC = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret });
@@ -333,7 +333,7 @@ describe("gateway with the token cache", () => {
     assert.equal(userinfoCalls.length, 2);
   });
 
-  it("store: two gateway pods share one cache", async () => {
+  it("store: two gateway instances share one cache", async () => {
     const opts = { tokenCache: "store", cacheStoreUrl: valkey.url(), cacheKeySecret: "s".repeat(32) };
     const podA = await start(opts);
     const podB = await start(opts);

@@ -4,7 +4,7 @@
 
 * Monorepo: `apps/backend-api`, `apps/backend-auth`, `apps/frontend-portal`, `packages/shared`, `packages/server-kit`.
 * PostgreSQL schema (Prisma 7) and migrations.
-* Ory Hydra v26.2.0: native binary for local development (`scripts/hydra-local.sh`), Docker Compose, Kubernetes.
+* Ory Hydra v26.2.0: native binary for local development (`scripts/hydra-local.sh`), Docker Compose.
 * Management API with a single Hydra Admin adapter (`@ory/hydra-client-fetch` 26.2.0).
 * Application CRUD with a saga, compensation, optimistic locking, configuration history and drift detection.
 * Four-step registration wizard with type-aware validation shared between UI and API.
@@ -39,14 +39,14 @@
 | Dashboard: Hydra reachability, provider health, sign-in and token metrics | ✅ |
 | Reconciliation: scheduled detection, explicit repair | ✅ |
 | Automated tests: shared rules, SSRF guard, vault/redaction, login-app helpers, live-Hydra integration suite, federation E2E script | ✅ |
-| Dockerfiles, Compose, Kubernetes base (Kustomize, NetworkPolicies, PDBs, Pod Security restricted) | ✅ written; not yet exercised on a cluster |
+| Dockerfiles, Docker Compose, Nginx reverse proxy for staging | ✅ written; Compose stack exercised locally (WSL2 load test, Dec 2026) |
 | CI (typecheck, lint, unit, build, live-Hydra integration) | ✅ written; not yet run on GitHub |
 | Prometheus metrics and OpenTelemetry tracing export | ⏭ next |
 | Alerting on provider health and drift | ⏭ next |
 
 ## Next increments
 
-1. **Run CI and the container stack.** Execute the GitHub workflow, run `docker compose up`, and deploy the Kustomize base to a staging cluster. Wire Azure Key Vault (CSI driver or External Secrets) for `thermis-secrets` and `hydra-secrets`.
+1. **Run CI and the container stack.** Execute the GitHub workflow and deploy the Compose stack behind Nginx to staging (`infra/nginx/README-STAGING.md`). Keep secrets out of the repository: `infra/docker/.env` on the host, owner-only, or written from Azure Key Vault at deploy time.
 2. **Observability.** Expose `/metrics` (prom-client) on the API and login app. Add OpenTelemetry traces across portal → API → Hydra. Hydra already supports tracing via its `tracing` config.
 3. **Ory Kratos adapter** for larger local-identity populations: self-service registration, recovery and MFA. It plugs into the existing `LOCAL` provider type.
 4. **SAML federation** via Ory Polis, registered as a Generic OIDC provider.

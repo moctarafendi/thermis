@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cleans up Hydra's database for the local (non-Docker) setup: expired/inactive tokens, finished
 # login/consent/logout requests and expired grants. Hydra never deletes these itself.
-# Same settings as the docker-compose service and the Kubernetes CronJob. Safe to run any time;
+# Same settings as the docker-compose service hydra-janitor. Safe to run any time;
 # only rows that can no longer be used and are older than 24 hours are deleted.
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -11,7 +11,7 @@ flowchart LR
     U[End user]
   end
 
-  subgraph Public["Public entry points (TLS via ingress)"]
+  subgraph Public["Public entry points (TLS via Nginx)"]
     P["Identity Management Portal<br/>Next.js :3000"]
     L["Login & Consent app<br/>Express :3001"]
     GW["OIDC gateway<br/>:4444"]
@@ -58,7 +58,7 @@ flowchart LR
 | **Internal listener** (`apps/backend-api`, :4001) | Login-app support (login context, provider runtime config, identity resolution, local-account verification, auth events) and Hydra's **token hook**. Bearer service token / hook key. | Private; login app + Hydra only |
 | **Login & Consent app** (`apps/backend-auth`) | Implements Hydra's login, consent and logout challenge flows, provider selection, upstream OIDC federation, local login. | Public |
 | **OIDC gateway** (`tools/oidc-gateway`, :4444) | Reverse proxy in front of Hydra's public port. Serves the `/connect/*` endpoint paths, rewrites the discovery document and implements `/connect/introspect`. No dependencies. | Public (this is the issuer URL) |
-| **SAML bridge** (`tools/saml-bridge`, :4600, optional) | SAML 2.0 IdP for SAML applications registered in the portal (e.g. UL360). Signs in as each application's OAuth client (code + PKCE, `private_key_jwt`) and turns the result into a signed SAML Response. samlify + libxml2-wasm. | Public under `/saml` on the issuer host (gateway or ingress forwards it) |
+| **SAML bridge** (`tools/saml-bridge`, :4600, optional) | SAML 2.0 IdP for SAML applications registered in the portal (e.g. UL360). Signs in as each application's OAuth client (code + PKCE, `private_key_jwt`) and turns the result into a signed SAML Response. samlify + libxml2-wasm. | Public under `/saml` on the issuer host (the gateway forwards it; Nginx routes `/saml/` to the gateway) |
 | **Ory Hydra v26.2** | OAuth 2.0 / OIDC authorization server: clients, tokens, signing keys, sessions. | Public port (:4446) reachable only by the gateway; admin port private |
 | **PostgreSQL** | `thermis` (Prisma) and `hydra` (Hydra migrations) databases. | Private |
 | **Ory Kratos** | Optional local-identity backend, not deployed in Phase 1–4; see roadmap. Bootstrap/break-glass local accounts use the built-in store. | — |
@@ -91,7 +91,7 @@ Every feature was classified before implementation, so nothing assumes a Duende 
 | Token issuance statistics | | ● hook counters | | | |
 | RBAC, audit, configuration history | | ● | | | |
 | Secret encryption at rest | | ● AES-256-GCM vault | | | KMS / Key Vault for the key ring |
-| Network isolation of admin endpoints | | | | | ● NetworkPolicy / private Services |
+| Network isolation of admin endpoints | | | | | ● unpublished ports + host firewall (docker-compose, Nginx) |
 
 ## OIDC gateway (`/connect/*` endpoints)
 
@@ -119,20 +119,19 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
   (Bearer header) are kept for `TOKEN_CACHE_SECONDS` (5), never past the token's `exp`; a `scope`
   request is answered from the cache only when the token was granted that scope. Keys are an HMAC of
   the token: neither memory nor the store holds a token. `memory` is per process; `store` shares one
-  cache between all gateway pods through **Valkey** (BSD-licensed, Redis protocol; Redis works too):
-  `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`, `CACHE_KEY_SECRET` (same on every pod), a
+  cache between all gateway instances through **Valkey** (BSD-licensed, Redis protocol; Redis works too):
+  `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`, `CACHE_KEY_SECRET` (same on every instance), a
   1-second memory layer in front, `CACHE_STORE_TIMEOUT_MS` (100). A failing store never fails a
   request: lookups go to Hydra and the store is skipped for 30 s after three failures in a row.
   `TOKEN_CACHE_USERINFO=false` keeps userinfo (personal data) out of the cache.
   **Revocation:** `POST /connect/revocation` through the gateway deletes the token's entries (memory
   and store) before and after Hydra revokes it. A token revoked elsewhere (portal session revoke,
   logout, Hydra admin API) can still be answered `active` for up to `TOKEN_CACHE_SECONDS`, and other
-  pods' 1-second memory layer may keep it that long in `store` mode: use `off` if revocation must take
-  effect immediately. docker-compose: `GATEWAY_TOKEN_CACHE*`, Valkey with `--profile valkey`;
-  Kubernetes: `TOKEN_CACHE` in `gateway.yaml`, store settings from the optional secret `gateway-cache`.
-- **Processes.** One Node process saturates one CPU core; in load tests the gateway reached that limit before Hydra. `GATEWAY_WORKERS=N` (or `auto` = one per CPU) starts N worker processes sharing the port (round-robin); caches are per worker. On Kubernetes prefer more pods with one worker each.
+  instances' 1-second memory layer may keep it that long in `store` mode: use `off` if revocation must take
+  effect immediately. docker-compose: `GATEWAY_TOKEN_CACHE*`, Valkey with `--profile valkey`.
+- **Processes.** One Node process saturates one CPU core; in load tests the gateway reached that limit before Hydra. `GATEWAY_WORKERS=N` (or `auto` = one per CPU) starts N worker processes sharing the port (round-robin); caches are per worker. In production prefer more gateway containers with one worker each.
 - **Upstream concurrency.** `UPSTREAM_MAX_INFLIGHT` (default 0 = unlimited) caps the requests each worker has open to Hydra (proxied requests and admin introspection); others wait up to `UPSTREAM_QUEUE_TIMEOUT_MS` (5000) and then get `503 temporarily_unavailable` with `Retry-After: 1`. Hydra holds a database connection per request, sometimes two; when more requests reach it than its pool has connections, every connection ends up *idle in transaction* and all requests time out (load test: 16–20% errors at ~30 logins/s with the default pool). Keep `UPSTREAM_MAX_INFLIGHT × workers × gateway replicas` well below Hydra's pool, leaving room for admin calls that do not pass the gateway (login app, API).
-- **Hydra database pool.** Always set `max_conns`/`max_idle_conns` in Hydra's DSN (`…?sslmode=…&max_conns=40&max_idle_conns=20`; docker-compose: `HYDRA_DB_MAX_CONNS`). Hydra's default is 2 × CPUs, only 4 on a 2-CPU pod. Budget: Hydra `max_conns` × replicas + API `DATABASE_POOL_MAX` × replicas + others < Postgres `max_connections` (PgBouncer for many replicas). In shell-sourced env files quote the DSN: an unquoted `&` ends the assignment.
+- **Hydra database pool.** Always set `max_conns`/`max_idle_conns` in Hydra's DSN (`…?sslmode=…&max_conns=40&max_idle_conns=20`; docker-compose: `HYDRA_DB_MAX_CONNS`). Hydra's default is 2 × CPUs, only 4 on a 2-CPU server. Budget: Hydra `max_conns` × replicas + API `DATABASE_POOL_MAX` × replicas + others < Postgres `max_connections` (PgBouncer for many replicas). In shell-sourced env files quote the DSN: an unquoted `&` ends the assignment.
 - **`/saml/*` → SAML bridge.** With `SAML_BRIDGE_URL` set, the gateway streams `/saml` and `/saml/…` (decoded path, so `%73aml` counts) to the bridge unchanged — query byte for byte (the HTTP-Redirect binding signs the raw query), body, `Set-Cookie` — outside the Hydra concurrency limiter. Unset: `/saml/*` answers 404 and never reaches Hydra.
 - Tests: `yarn workspace @thermis/oidc-gateway test`.
 
@@ -149,8 +148,7 @@ SP ◄─signed SAML Response (auto-POST, RelayState)─ bridge ◄─ <issuer>/
 - **Own container**, not part of the gateway or the login app: SAML/XML parsing of foreign messages is
   kept out of the token path, it has dependencies (samlify, libxml2-wasm) the gateway does not, and it
   can be switched off. docker-compose: profile `saml` + `GATEWAY_SAML_BRIDGE_URL`
-  (`infra/docker/saml/README.md`); Kubernetes: component `infra/k8s/components/saml-bridge` (Deployment,
-  ingress path `/saml` on the issuer host, network policies).
+  (`infra/docker/saml/README.md`); Nginx routes `/saml/` on the issuer host to the gateway.
 - **One public address**: entityID `<issuer>/saml/metadata`, SSO `<issuer>/saml/sso`. Fix the issuer URL
   before registering with an SP; changing it means every SP re-imports the metadata.
 - **SAML applications are applications** (type `SAML`, managed in the portal): SP metadata, NameID
@@ -166,7 +164,7 @@ SP ◄─signed SAML Response (auto-POST, RelayState)─ bridge ◄─ <issuer>/
   NameID value) go back to the SP as a signed SAML Response with status `Responder`, `StatusMessage`
   `Id:<correlation id> ; Message: THERMIS-SAML-00x: …` and `StatusDetail/IsPolicySpecificError` (the
   Azure AD B2C format); untrusted requests get an error page.
-- **Stateless**: the sign-in in progress is an encrypted, browser-bound cookie; any number of pods.
+- **Stateless**: the sign-in in progress is an encrypted, browser-bound cookie; any number of instances.
 
 ## Key flows
 
@@ -458,10 +456,8 @@ exits and is restarted) and `unhandledRejection` handlers. Hydra logs JSON too (
 | Where | How |
 |---|---|
 | docker-compose | `docker compose --profile observability up -d` starts Loki, Alloy (`infra/observability/alloy/docker.alloy`, reads the containers through the Docker socket) and Grafana on `GRAFANA_PORT` (default 3002) with the Loki data source and the dashboard *Thermis / Thermis logs* provisioned. Existing Loki: start only `alloy` and set `LOKI_PUSH_URL`. Retention: `LOKI_RETENTION` (default 14 days). |
-| Kubernetes | `helm upgrade --install thermis-logs grafana/alloy -f infra/observability/k8s/alloy-values.yaml` with `LOKI_PUSH_URL` (command in the file). Alloy reads the pods of namespace `thermis` through the Kubernetes API; no NetworkPolicy change. |
 
-Labels are kept few so queries stay fast: `stack="thermis"`, `app` (compose service / pod label
-`app`) and `level` (Hydra's `warning` becomes `warn`). Everything else stays in the line, e.g.
+Labels are kept few so queries stay fast: `stack="thermis"`, `app` (compose service name) and `level` (Hydra's `warning` becomes `warn`). Everything else stays in the line, e.g.
 `{stack="thermis", app="api", level="error"} | json | reqId="..."`. Turning a service's logging off
 or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
 
@@ -478,22 +474,20 @@ or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
   pattern, process and event-loop metrics, plus `thermis_auth_events_total`,
   `gateway_upstream_rejected_total`, `gateway_token_cache_lookups_total`, `saml_responses_total`,
   `saml_requests_rejected_total`. docker-compose: Prometheus in the `observability` profile, rules in
-  `infra/observability/prometheus/alerts.yml`, dashboard "Thermis / Thermis metrics". Kubernetes: pod
-  annotations `prometheus.io/*`, NetworkPolicy `allow-metrics-scrape` (namespace `monitoring`). Alerts
+  `infra/observability/prometheus/alerts.yml`, dashboard "Thermis / Thermis metrics". Alerts
   are visible in Prometheus and Grafana; for notifications add an Alertmanager or Grafana contact points.
   The gateway exposes metrics only with `GATEWAY_WORKERS=1` (one process per port).
 - **Timeouts.** Calls to Hydra from the API and the login app give up after `HYDRA_TIMEOUT_MS`
   (10 s); the login app's calls to the internal API after 5 s.
-- **Rate limits across replicas.** express-rate-limit counts per process; with several api/auth pods set
+- **Rate limits across replicas.** express-rate-limit counts per process; with several api/auth instances set
   `RATE_LIMIT_STORE_URL` (Valkey) so the limits hold for the whole deployment. If the store is down the
   limits are skipped (logged) rather than blocking sign-ins; local-account lockout stays in PostgreSQL.
-- **Scaling.** api, auth, portal, gateway, Hydra and the SAML bridge are stateless and have an HPA (min 2)
-  and a PodDisruptionBudget. Budget database connections for the HPA maximum (see the comment in
-  `infra/k8s/base/api.yaml`).
+- **Scaling.** api, auth, portal, gateway, Hydra and the SAML bridge are stateless: scale out with more
+  containers or more servers behind Nginx (add them to the `upstream` groups). Budget database
+  connections for the largest number of instances (see *Hydra database pool* above).
 - **Hydra janitor.** Hydra never deletes expired tokens or finished login/consent requests; the
   tables grow until every query slows down. `hydra janitor` (part of the Hydra binary, free) removes
-  rows that can no longer be used and are older than 24 hours: Kubernetes CronJob
-  `infra/k8s/base/hydra-janitor.yaml` (daily 02:17), docker-compose service `hydra-janitor`
+  rows that can no longer be used and are older than 24 hours: docker-compose service `hydra-janitor`
   (`HYDRA_JANITOR_INTERVAL_SECONDS`), local `scripts/hydra-janitor.sh`.
 - **Migrations and seed (docker-compose).** The one-shot service `api-migrate` runs `prisma migrate
   deploy` and the idempotent seed at every `docker compose up`, then exits; `api` starts only after it
@@ -502,19 +496,18 @@ or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
   when a DBA applies the migration SQL by hand (then record it: `prisma migrate resolve --applied
   <name>`, or the next automatic run tries to apply it again and fails); `THERMIS_AUTO_SEED=false`
   skips the seed. Long-running services restart `unless-stopped` (crash, server reboot); one-shot
-  services retry `on-failure` only. Kubernetes uses the Job `thermis-migrate` (`api.yaml`) instead.
+  services retry `on-failure` only.
   The seed only creates missing rows: an existing *Standard* policy keeps its lifetimes (change it in
   the portal), and API resources created by earlier seeds stay until deleted in the portal.
-- **Gateway in Kubernetes.** The issuer host routes to the `gateway` Deployment
-  (`infra/k8s/base/gateway.yaml`, image from `infra/docker/gateway.Dockerfile`), which forwards to
-  Hydra's public port. Without it the Duende-style `/connect/*` paths do not exist.
+- **Gateway behind Nginx.** The issuer host routes `/connect/`, `/oauth2/`, `/.well-known/`, `/userinfo`
+  and `/saml/` to the gateway (`infra/nginx/stg-thermis.conf.template`), which forwards to Hydra's
+  public port. Without it the Duende-style `/connect/*` paths do not exist.
 - **Running Hydra without `--dev`.** `--dev` allows `http://` issuer/URLs and non-secure cookies;
   never use it in production. docker-compose keeps `--dev` by default (the default `.env` uses
   `http://`): set `HYDRA_SERVE_FLAGS=` (empty) once the issuer, login app and portal are served over
   HTTPS. Hydra then refuses an `http://` issuer and sets `Secure` cookies, so TLS must terminate in
   front of it (reverse proxy) and the public URLs (`HYDRA_ISSUER`, login/consent/logout URLs,
-  `PORTAL_ORIGIN`, `AUTH_APP_PUBLIC_URL`) must all be `https://`. The Kubernetes manifests already run
-  without `--dev`.
+  `PORTAL_ORIGIN`, `AUTH_APP_PUBLIC_URL`) must all be `https://`.
 
 ## Data ownership and consistency
 
@@ -548,4 +541,4 @@ Repairs are explicit administrator actions: *restore from history* or *delete or
   * PKCE enforcement and the refresh-token rotation grace period are global.
   * Per-client PKCE for confidential clients is enforced by the login app.
 * **Token policy changes** reach Hydra when each application is next saved, because Hydra stores lifespans per client. The API returns the affected applications.
-* **Token hook availability.** Hydra calls the token hook on every grant. If the management API's internal listener is down, token issuance fails closed. Run it highly available (≥2 replicas, PDB).
+* **Token hook availability.** Hydra calls the token hook on every grant. If the management API's internal listener is down, token issuance fails closed. Run it highly available (≥2 instances).

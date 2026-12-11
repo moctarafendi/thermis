@@ -7,7 +7,7 @@ bridge signs in as that client (authorization code + PKCE, `private_key_jwt`) an
 into a signed SAML response. Sign-in, MFA, federation (Entra ID) and the session stay in the login app.
 
 ```
-SP ──AuthnRequest──► <issuer>/saml/sso ──(gateway or ingress)──► saml-bridge
+SP ──AuthnRequest──► <issuer>/saml/sso ──(gateway)──► saml-bridge
                                                                    │ verify request, SP registered, ACS from metadata
 saml-bridge ──302──► <issuer>/connect/authorize (code + PKCE) ──► Hydra ⇄ login app
 Hydra ──code──► <issuer>/saml/oidc-callback ──► saml-bridge
@@ -16,8 +16,7 @@ saml-bridge ──signed SAML Response (auto-POST) + RelayState──► SP ACS
 ```
 
 It is served under `/saml` on the issuer host, so the SAML IdP and the OIDC issuer share one public
-address: in docker-compose the gateway forwards `/saml/*` (`SAML_BRIDGE_URL`), in Kubernetes the
-ingress does (`infra/k8s/components/saml-bridge`).
+address: the gateway forwards `/saml/*` to the bridge (`SAML_BRIDGE_URL`).
 
 | Endpoint | |
 |---|---|
@@ -39,7 +38,7 @@ ingress does (`infra/k8s/components/saml-bridge`).
 | `SP_REFRESH_SECONDS` | `30` | How often the list is reloaded. An AuthnRequest from an unknown entityID reloads it at once (at most every 5 s); if the API is down the last list is kept. |
 | `SAML_SIGNING_KEY[_FILE]` / `SAML_SIGNING_CERT[_FILE]` | required | PEM key pair the responses are signed with (RSA-SHA256). |
 | `OIDC_CLIENT_KEY[_FILE]` | the signing key | RSA key for `private_key_jwt`; its public half is served at `/saml/jwks`. Set it to keep SAML signing and client authentication apart. |
-| `SAML_TRANSACTION_SECRET` | required | ≥ 32 characters; encrypts the sign-in-in-progress cookie. Same on every pod. |
+| `SAML_TRANSACTION_SECRET` | required | ≥ 32 characters; encrypts the sign-in-in-progress cookie. Same on every bridge instance. |
 | `SAML_WANT_AUTHN_REQUESTS_SIGNED` | `true` | Published in the metadata (each application can still turn the check off). |
 | `SAML_ASSERTION_LIFETIME_SECONDS` | `300` | Assertion `NotOnOrAfter`. |
 | `SAML_TRANSACTION_SECONDS` | `600` | How long a sign-in may take. |
@@ -101,7 +100,7 @@ an error page instead: there is no verified address to answer to.
   `relay_state_too_long`, `no_id`), `AuthnRequest from unknown service provider` (`issuer`),
   `AuthnRequest asks for an unregistered ACS`, `sign-in callback without a usable transaction`
   (`reason`: `no_cookie` = other browser / cookies blocked / callback opened twice, `expired`,
-  `invalid` = tampered or `SAML_TRANSACTION_SECRET` differs between pods, `state_mismatch`).
+  `invalid` = tampered or `SAML_TRANSACTION_SECRET` differs between instances, `state_mismatch`).
 - **SAML error responses** carry the correlation id in `StatusMessage`; the log line `SAML error
   response issued` has the cause (`oidcError`, the token error, the missing NameID format).
 - **Successful sign-ins** log `AuthnRequest accepted` and `SAML response issued` with the AuthnRequest
@@ -125,7 +124,7 @@ an error page instead: there is no verified address to answer to.
   a message cannot read a local file or a URL through an external entity or DTD.
 - **Sign-in state** is an AES-256-GCM cookie per sign-in (`Path=/saml/oidc-callback`, HttpOnly,
   SameSite=Lax, Secure on https), bound to the browser that started it and cleared at the callback.
-  No shared store: any pod can finish a sign-in another pod started.
+  No shared store: any bridge instance can finish a sign-in another instance started.
 - **AuthnRequest**: signature required by default, issuer must be registered, an
   `AssertionConsumerServiceURL` that is not the metadata's ACS is refused, RelayState ≤ 512 bytes.
 - **OIDC**: code + PKCE + nonce; the ID token is verified (RS256 signature, iss, aud/azp, exp,

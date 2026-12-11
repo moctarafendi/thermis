@@ -55,7 +55,8 @@ tools/
 infra/
   hydra/        hydra.yml
   docker/       Dockerfiles, docker-compose.yml
-  k8s/base/     Kustomize base: Deployments, Services, Jobs, Ingress, NetworkPolicies, PDBs
+  nginx/        Nginx reverse proxy for staging (TLS, routing to portal, login app, gateway)
+  observability/ Loki, Alloy, Prometheus, Grafana (docker-compose profile "observability")
 scripts/        local setup, native Hydra runner, E2E scripts, ERD generator
 docs/
 ```

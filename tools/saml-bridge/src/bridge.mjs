@@ -5,7 +5,7 @@
 //
 // The bridge is an ordinary confidential OIDC client of Thermis: sign-in, MFA, federation (Entra) and
 // the session stay in the login app; the bridge only translates protocols. It is served under /saml on
-// the issuer host (the gateway forwards /saml/* here; in Kubernetes the ingress does).
+// the issuer host (the gateway forwards /saml/* here).
 import http from "node:http";
 import zlib from "node:zlib";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -289,7 +289,7 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
     if (clear) res.setHeader("set-cookie", clear); // the transaction is over, whatever happens next
     if (!tx) {
       // no_cookie: another browser, cookies blocked, or the callback opened twice; expired: took longer than
-      // SAML_TRANSACTION_SECONDS; invalid: tampered or SAML_TRANSACTION_SECRET differs between pods.
+      // SAML_TRANSACTION_SECONDS; invalid: tampered or SAML_TRANSACTION_SECRET differs between instances.
       return fail(res, 400, "Sign-in expired", "This sign-in is unknown, already finished or expired. Start again from the application.", {
         msg: "sign-in callback without a usable transaction",
         reason,

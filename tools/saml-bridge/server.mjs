@@ -1,5 +1,5 @@
 // Thermis SAML bridge: SAML 2.0 IdP for SAML-only service providers, backed by Thermis OIDC.
-// Served under /saml on the issuer host (the gateway or the ingress forwards /saml/* here):
+// Served under /saml on the issuer host (the gateway forwards /saml/* here):
 //
 //   GET       /saml/metadata          IdP metadata (entityID = <SAML_PUBLIC_URL>/saml/metadata)
 //   GET|POST  /saml/sso               AuthnRequest (HTTP-Redirect or HTTP-POST binding)

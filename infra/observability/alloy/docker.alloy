@@ -32,7 +32,6 @@ loki.source.docker "thermis" {
   forward_to    = [loki.process.thermis.receiver]
 }
 
-// Same pipeline as infra/observability/k8s/alloy-values.yaml: keep the two in step.
 loki.process "thermis" {
   stage.json {
     expressions = { level = "level", time = "time" }

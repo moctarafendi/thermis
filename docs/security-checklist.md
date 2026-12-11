@@ -42,7 +42,7 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 
 | Control | Status | Where |
 |---|---|---|
-| Hydra Admin API never exposed (127.0.0.1 locally; ClusterIP + NetworkPolicy in Kubernetes) | ☑️ 🔧 | `hydra.yml`, `infra/k8s/base/network-policies.yaml` |
+| Hydra Admin API never exposed (127.0.0.1 locally; in docker-compose port 4445 is not published and Nginx does not route it) | ☑️ 🔧 | `hydra.yml`, `infra/docker/docker-compose.yml`, `infra/nginx/stg-thermis.conf.template` |
 | All admin operations go through the API; RBAC enforced per route | ✅ | `requirePermission`; auditor RBAC test |
 | Session: opaque random cookie, SHA-256 stored, HttpOnly, SameSite=Lax, Secure + `__Host-` in production, absolute and idle timeouts | ☑️ | `http/middleware.ts`, `auth.routes.ts` |
 | CSRF: Origin + Sec-Fetch-Site + session-bound token | ✅ | `csrfProtection`; integration test |
@@ -58,7 +58,7 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 | Control | Status | Where |
 |---|---|---|
 | IdP client secrets encrypted at rest (AES-256-GCM, per-record AAD, key ring with rotation) | ✅ | `security/vault.ts` + tests |
-| Key ring from a secret manager (Azure Key Vault / External Secrets) | 🔧 | `infra/k8s/base/secrets.example.yaml` |
+| Key ring from a secret manager (e.g. Azure Key Vault), written to the host's `infra/docker/.env` at deploy time | 🔧 | `infra/docker/.env.example` |
 | Hydra client secrets never stored by Thermis; shown once at creation or rotation | ✅ | integration test asserts the secret is absent from detail and audit |
 | Secrets never returned by read APIs (`hasClientSecret` flag only) | ☑️ | `toDetail` |
 | Private signing keys never leave the API | ✅ | `toPublicJwk`; verified against live keys |
@@ -79,10 +79,12 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 
 | Control | Status |
 |---|---|
-| TLS terminated at the ingress for all three public hosts; https-only PORTAL_ORIGIN enforced in production config | 🔧 `ingress.yaml`, `env.ts` |
-| Pods non-root, read-only root filesystem, all capabilities dropped, seccomp RuntimeDefault, restricted Pod Security | ☑️ `infra/k8s/base` |
-| Default-deny NetworkPolicy with explicit flows | ☑️ |
-| Hydra `--dev` only in local/compose, never in Kubernetes | ☑️ |
-| Token hook is on the critical path for token issuance: run the API with ≥2 replicas and a PDB | 🔧 |
+| TLS terminated at Nginx for the public host; https-only PORTAL_ORIGIN enforced in production config | 🔧 `infra/nginx/stg-thermis.conf.template`, `env.ts` |
+| Application images run as non-root (`USER node`) | ☑️ `infra/docker/*.Dockerfile` |
+| docker-compose `gateway` service non-root: it uses `node:22-alpine` with a bind mount (not `gateway.Dockerfile`) and runs as root unless `user: node` is set | 🔧 |
+| Containers hardened in docker-compose: read-only root filesystem, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]` | 🔧 not configured yet |
+| Only ports 3000, 3001 and 4444 published; the host firewall allows them only from the Nginx server | 🔧 `infra/nginx/README-STAGING.md` (firewall section) |
+| Hydra without `--dev` in staging and production (`HYDRA_SERVE_FLAGS=` empty; the compose default is `--dev`) | 🔧 |
+| Token hook is on the critical path for token issuance: run the API with ≥2 instances (e.g. two servers behind Nginx) | 🔧 |
 | Database TLS (`sslmode=require`), backups and point-in-time recovery for both databases | 🔧 |
 | Rotate `SECRETS_SYSTEM` using Hydra's rotation procedure (prepend the new secret) | 🔧 |

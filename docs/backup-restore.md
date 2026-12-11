@@ -31,17 +31,15 @@ scripts/ops/backup-db.sh
   folders older than `KEEP_DAYS`. Files are created owner-only (`umask 077`).
 - `pg_dump` must be the server's major version or newer (the `postgres:<version>` image works:
   `docker run --rm -e PG… -v /srv/backups:/srv/backups postgres:17 bash scripts/ops/backup-db.sh`).
-- Run it daily (cron on the Docker host, or a Kubernetes CronJob with the same image and the
-  database credentials from the existing secrets), and copy the folder off the host (object storage
-  with versioning / immutability).
+- Run it daily (cron on the Docker host), and copy the folder off the host (object storage with
+  versioning / immutability).
 - The two databases are dumped one after the other, not in one snapshot. Thermis mirrors Hydra's
   clients, so a client changed in between can differ after a restore: reconciliation (below) reports
   and repairs it.
 
 ## Restoring
 
-1. Stop everything that writes: `docker compose stop api auth gateway saml-bridge hydra hydra-janitor`
-   (Kubernetes: scale those Deployments to 0 and suspend the janitor CronJob).
+1. Stop everything that writes: `docker compose stop api auth gateway saml-bridge hydra hydra-janitor`.
 2. Make sure the restored services will get the **same** `THERMIS_ENCRYPTION_KEYS` and Hydra
    `SECRETS_SYSTEM` as when the backup was taken.
 3. Restore (overwrites the databases; refuses without `--yes`, checks the checksums first):

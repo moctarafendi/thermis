@@ -1,5 +1,5 @@
-// Rate limits shared by every replica. express-rate-limit keeps its counters in process memory: with N
-// pods every limit is effectively N times higher (e.g. the login app's password-guessing limit). With
+// Rate limits shared by every replica. express-rate-limit keeps its counters in process memory: with
+// N instances every limit is effectively N times higher (e.g. the login app's password-guessing limit). With
 // RATE_LIMIT_STORE_URL (redis[s]://[:password@]host:6379[/db], Valkey or Redis) the counters live in
 // one place instead. The store is optional at run time: when it cannot be reached the limiter lets
 // requests through (passOnStoreError) and the error is logged, so an outage of Valkey never blocks

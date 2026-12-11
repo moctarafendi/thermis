@@ -1,6 +1,6 @@
 // The sign-in in progress between the SP's AuthnRequest and Hydra's callback, kept in an encrypted,
-// HttpOnly cookie instead of server memory: any bridge pod can finish a sign-in another pod started,
-// and nothing needs a shared store.
+// HttpOnly cookie instead of server memory: any bridge instance can finish a sign-in another
+// instance started, and nothing needs a shared store.
 //
 // - AES-256-GCM, key derived from SAML_TRANSACTION_SECRET (tampering or another secret = rejected).
 // - One cookie per sign-in, named after its OIDC `state`, so sign-ins in two tabs do not collide.
