@@ -10,6 +10,7 @@ Tujuan: mencari **bottleneck** — di beban berapa tiap endpoint mulai melambat/
 | `admin-session.mts` | Membuat akun + session SUPER_ADMIN untuk load test API admin |
 | `monitor.ps1` | Mencatat CPU/RAM/thread per service + koneksi TCP ke CSV selama tes (Windows, stack lokal) |
 | `monitor.sh` | Sama untuk server Linux: CPU/RAM per container Docker, CPU nginx, koneksi TCP (lihat [staging](#load-test-ke-staging-linux--nginx)) |
+| `wsl/` | Stack Docker uji di WSL2 dan load test token cache gateway (lihat [Load test stack Docker di WSL2](#load-test-stack-docker-di-wsl2)) |
 | `results/` | Output ringkasan (`summary-*.json/.txt`) dan CSV monitor (di-gitignore) |
 
 ## Prasyarat
@@ -413,6 +414,41 @@ Cara membaca tabel per step sama dengan bagian [Membaca hasil](#membaca-hasil). 
   tua dari 24 jam).
 - Session admin: jalankan SQL di bagian [Bersihkan setelah selesai](#bersihkan-setelah-selesai) API admin
   pada database staging.
+
+## Load test stack Docker di WSL2
+
+Untuk menguji stack `infra/docker` apa adanya (image produksi, hardening, Valkey) di laptop Windows tanpa
+Docker Desktop. Butuh WSL2 + Docker Engine, dan `C:\Users\<user>\.wslconfig` dengan `processors=4`
+(atau lebih) dan `memory=8GB`. Semua skrip dijalankan **di dalam WSL** dari folder repo di `/mnt/c/...`:
+
+| Skrip | Isi |
+|---|---|
+| `wsl/setup.sh` | Menyalin working tree (termasuk perubahan yang belum di-commit) ke `~/thermis-lt`, membuat `.env` uji (secret acak, Hydra `--dev` karena http lokal), Postgres di container, lalu build dan start. Stack di-pin ke CPU 0–1 (= satu server 2 vCPU); k6 memakai CPU 2–3 |
+| `wsl/verify.sh` | Cek fungsional: hardening container, Hydra tanpa `--dev`, dan pencabutan token end to end (cabut sesi lewat API → gateway mode store menjawab `active: false` dalam ±1 detik) |
+| `wsl/run.sh` | Satu run `stress` skenario `resource` per konfigurasi gateway, mis. `run.sh "memory-w1:memory:1 store-w1:store:1"` |
+| `wsl/chaos.sh` | Valkey di-pause lalu di-stop di tengah beban ±300 it/s; timeline per 10 detik |
+| `wsl/analyze.py`, `wsl/analyze-chaos.py` | Ringkasan dari folder `results/cache-<STAMP>` |
+| `wsl/stop.sh` | Menghentikan tes dan stack |
+
+```bash
+cd /mnt/c/<path>/ory
+bash scripts/loadtest/wsl/setup.sh
+bash scripts/loadtest/wsl/verify.sh
+STAMP=coba bash scripts/loadtest/wsl/run.sh "memory-w1:memory:1 store-w1:store:1"   # ±8 menit per konfigurasi
+python3 scripts/loadtest/wsl/analyze.py scripts/loadtest/results/cache-coba
+bash scripts/loadtest/wsl/chaos.sh
+bash scripts/loadtest/wsl/stop.sh
+```
+
+Catatan WSL:
+- **k6 jalan di dalam WSL** (container `grafana/k6`, network host), bukan di Windows. Dari Windows, port
+  Docker di WSL tidak terjangkau dengan stabil walaupun `networkingMode=mirrored`; memperbaikinya butuh
+  aturan firewall Hyper-V (admin).
+- **Build memakai network host WSL** (`build.network: host` di `docker-compose.loadtest.yml`). Lewat VPN
+  kantor, network bridge Docker (MTU 1500) bisa membuat unduhan paket npm macet tanpa error.
+- **`setup.sh` mengembalikan line ending (LF) dan mode file sesuai repo.** Checkout Windows memakai CRLF
+  dan di `/mnt/c` semua file tampak executable; keduanya mengubah cache key Docker, sehingga semua image
+  di-build ulang dari nol.
 
 ## Hasil: token cache gateway, memory vs Valkey (Desember 2026)
 
