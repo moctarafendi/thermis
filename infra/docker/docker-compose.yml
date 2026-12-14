@@ -77,7 +77,10 @@ x-api-env: &api-env
   TOKEN_HOOK_KEY: ${TOKEN_HOOK_KEY}
   PORTAL_ORIGIN: ${PORTAL_ORIGIN}
   AUTH_APP_PUBLIC_URL: ${AUTH_APP_PUBLIC_URL}
+  ADMIN_PORTAL_CLIENT_ID: ${ADMIN_PORTAL_CLIENT_ID:-thermis-admin-portal}
   ADMIN_PORTAL_CLIENT_SECRET: ${ADMIN_PORTAL_CLIENT_SECRET}
+  # Generic OIDC providers may only be registered on these host suffixes. Empty = any host.
+  DISCOVERY_HOST_ALLOWLIST: ${DISCOVERY_HOST_ALLOWLIST:-}
   # /api/PasswordHistory (Duende SecretKey / Salted / PasswordHistoryLimit). Empty secret = endpoint refuses all calls.
   PASSWORD_HISTORY_API_SECRET: ${PASSWORD_HISTORY_API_SECRET:-}
   PASSWORD_HISTORY_PEPPER: ${PASSWORD_HISTORY_PEPPER:-}
@@ -206,6 +209,15 @@ services:
       TOKEN_CACHE_SECONDS: ${GATEWAY_TOKEN_CACHE_SECONDS:-5}
       TOKEN_CACHE_USERINFO: ${GATEWAY_TOKEN_CACHE_USERINFO:-true}
       TOKEN_CACHE_MAX_ENTRIES: ${GATEWAY_TOKEN_CACHE_MAX_ENTRIES:-50000}
+      # /connect/introspect callers must also hold this scope. Empty = any active access token.
+      INTROSPECT_REQUIRED_SCOPE: ${GATEWAY_INTROSPECT_REQUIRED_SCOPE:-}
+      # CORS: origins always allowed, and whether the allowed_cors_origins of the registered clients count.
+      CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-}
+      CORS_FROM_CLIENTS: ${GATEWAY_CORS_FROM_CLIENTS:-true}
+      # Pads a missing/short `state` (Hydra needs 8+ characters) and removes the padding on the way back.
+      STATE_PADDING: ${GATEWAY_STATE_PADDING:-true}
+      # Claims removed from /connect/userinfo JSON answers (Duende parity: aud,iat,iss,rat). Empty = none.
+      USERINFO_OMIT_CLAIMS: ${GATEWAY_USERINFO_OMIT_CLAIMS:-}
       CACHE_STORE_URL: ${CACHE_STORE_URL:-}
       CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:-}
       # Store mode: entries live this long in Valkey (at most 3600); the management API's revocation
@@ -371,6 +383,7 @@ services:
 
     environment:
       THERMIS_API_URL: http://api:4000
+      LOG_ENABLED: ${LOG_ENABLED:-true}
 
     ports:
       # Published on PUBLISH_HOST only (see .env.example): Docker ports bypass ufw/firewalld.
@@ -438,6 +451,10 @@ services:
       SAML_TRANSACTION_SECONDS: ${SAML_TRANSACTION_SECONDS:-600}
       SP_REFRESH_SECONDS: ${SAML_SP_REFRESH_SECONDS:-30}
       OIDC_TIMEOUT_SECONDS: ${SAML_OIDC_TIMEOUT_SECONDS:-10}
+      OIDC_SCOPES: ${SAML_OIDC_SCOPES:-openid email profile}
+      # Separate private_key_jwt key (a file in infra/docker/saml, e.g. /config/oidc-client.key).
+      # Empty = the SAML signing key.
+      OIDC_CLIENT_KEY_FILE: ${SAML_OIDC_CLIENT_KEY_FILE:-}
     volumes:
       # Signing key pair (also used for private_key_jwt unless OIDC_CLIENT_KEY_FILE is set).
       - ./saml:/config:ro
