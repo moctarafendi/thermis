@@ -81,6 +81,15 @@ groups:
         annotations:
           summary: "More than one failed sign-in per second for 10 minutes (password spraying?)"
 
+      - alert: ThermisDataRetentionStale
+        # The job runs daily; the gauge starts at the API start time, so a job that never succeeds fires too.
+        expr: time() - max(thermis_retention_last_success_timestamp_seconds) > 2 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "Data retention has not completed for 2 days: old rows are piling up"
+          description: "The api log has \"data retention finished with errors\" or \"data retention failed\" with the failing table."
+
       - alert: SamlErrorResponses
         expr: |
           sum(rate(saml_responses_total{result!="success"}[15m])) / sum(rate(saml_responses_total[15m])) > 0.2

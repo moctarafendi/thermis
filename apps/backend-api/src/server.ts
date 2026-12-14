@@ -7,7 +7,7 @@ import { createServiceLogger } from "./lib/logger.js";
 import { outlastClientKeepAlive } from "./lib/keep-alive.js";
 import { createPrisma } from "./lib/prisma.js";
 import { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
-import { createReconciliationService } from "./composition-root.js";
+import { createDataRetentionService, createReconciliationService } from "./composition-root.js";
 import { AesGcmVault } from "./security/vault.js";
 
 const env = loadEnv();
@@ -67,17 +67,53 @@ const timer = setInterval(() => {
 }, 10 * 60_000);
 timer.unref();
 
+// Data retention: first run 10 minutes after start (not during a restart's busy minute), then daily.
+const retention = env.DATA_RETENTION_ENABLED ? createDataRetentionService(ctx) : null;
+const retentionAbort = new AbortController();
+const retentionLastSuccess = ctx.metrics!.gauge(
+  "thermis_retention_last_success_timestamp_seconds",
+  "Time the data-retention job last finished without a failed table (the API start time before the first run).",
+);
+let retentionRun: Promise<void> = Promise.resolve();
+let retentionTimer: NodeJS.Timeout | undefined;
+function runRetention() {
+  retentionRun = retention!
+    .run(new Date(), retentionAbort.signal)
+    .then((report) => {
+      if (!report) return;
+      const failed = Object.keys(report.failed).length > 0;
+      if (!failed) retentionLastSuccess.set(Date.now() / 1000);
+      const log = { deleted: report.deleted, incomplete: report.incomplete, failed: report.failed, auditError: report.auditError };
+      if (failed || report.auditError) logger.warn(log, "data retention finished with errors");
+      else logger.info(log, "data retention finished");
+    })
+    .catch((err) => logger.warn({ err: (err as Error).message }, "data retention failed"));
+}
+if (retention) {
+  logger.info({ shortDays: env.DATA_RETENTION_SHORT_DAYS, longDays: env.DATA_RETENTION_LONG_DAYS }, "data retention enabled");
+  retentionLastSuccess.set(Date.now() / 1000);
+  retentionTimer = setTimeout(() => {
+    runRetention();
+    retentionTimer = setInterval(runRetention, 24 * 60 * 60_000).unref();
+  }, 10 * 60_000).unref();
+} else {
+  logger.warn("data retention disabled (DATA_RETENTION_ENABLED=false): old rows are kept indefinitely");
+}
+
 let stopping = false;
 async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   logger.info({ signal }, "shutting down");
   clearInterval(timer);
+  clearTimeout(retentionTimer); // also clears the interval (same timer ids in Node)
+  retentionAbort.abort(); // stops after the batch in progress
   await Promise.all([new Promise((r) => api.close(r)), new Promise((r) => internal.close(r))]);
   metricsServer?.close();
   await ctx.rateLimits?.close();
   await ctx.tokenCacheRevocations?.close();
   await ctx.tokenStats?.stop(); // write the last few seconds of token statistics
+  await retentionRun;
   await ctx.db.$disconnect();
   process.exit(0);
 }

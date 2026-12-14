@@ -36,3 +36,16 @@ describe("loadEnv: gateway token cache revocation markers", () => {
     expect(loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@valkey:6379/0", TOKEN_CACHE_KEY_SECRET: "x".repeat(32) }).TOKEN_CACHE_STORE_URL).toBe("redis://:pw@valkey:6379/0");
   });
 });
+
+describe("loadEnv: data retention", () => {
+  it("is on by default: 180 days for AuthEvent, 365 for the other growing tables", () => {
+    const env = loadEnv(required);
+    expect([env.DATA_RETENTION_ENABLED, env.DATA_RETENTION_SHORT_DAYS, env.DATA_RETENTION_LONG_DAYS]).toEqual([true, 180, 365]);
+  });
+
+  it("can be switched off, and refuses periods under 30 days (a typo would delete recent data)", () => {
+    expect(loadEnv({ ...required, DATA_RETENTION_ENABLED: "false" }).DATA_RETENTION_ENABLED).toBe(false);
+    expect(() => loadEnv({ ...required, DATA_RETENTION_SHORT_DAYS: "0" })).toThrow(/DATA_RETENTION_SHORT_DAYS/);
+    expect(() => loadEnv({ ...required, DATA_RETENTION_LONG_DAYS: "7" })).toThrow(/DATA_RETENTION_LONG_DAYS/);
+  });
+});

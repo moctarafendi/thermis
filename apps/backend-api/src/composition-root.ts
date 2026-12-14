@@ -18,6 +18,7 @@ import { SignInService } from "./application/login-support/sign-in.service.js";
 import { TokenHookService } from "./application/login-support/token-hook.service.js";
 import type { InternalServices } from "./api/controllers/internal.controller.js";
 import { ReconciliationService } from "./application/reconciliation/reconciliation.service.js";
+import { DataRetentionService, DEFAULT_RETENTION_OPTIONS } from "./application/retention/data-retention.service.js";
 import { ApiResourceService } from "./application/catalog/api-resource.service.js";
 import { ScopeService } from "./application/catalog/scope.service.js";
 import { TokenPolicyService } from "./application/catalog/token-policy.service.js";
@@ -50,6 +51,7 @@ import { PrismaLocalAccountRepository } from "./infrastructure/persistence/prism
 import { PrismaClientOwnerLookup, PrismaFederatedIdentityRepository } from "./infrastructure/persistence/prisma-federated-identity.repository.js";
 import { PrismaIdentityProviderRepository } from "./infrastructure/persistence/prisma-identity-provider.repository.js";
 import { PrismaReconciliationRepository } from "./infrastructure/persistence/prisma-reconciliation.repository.js";
+import { PrismaRetentionRepository } from "./infrastructure/persistence/prisma-retention.repository.js";
 import { PrismaScopeRepository } from "./infrastructure/persistence/prisma-scope.repository.js";
 import { PrismaTokenPolicyRepository } from "./infrastructure/persistence/prisma-token-policy.repository.js";
 
@@ -133,6 +135,16 @@ export function createAuditLogQueryService(ctx: AppContext): AuditLogQueryServic
 /** Used by the API (endpoints + scheduled run) and by `yarn reconcile`. Restores go through the normal application update. */
 export function createReconciliationService(ctx: AppContext): ReconciliationService {
   return new ReconciliationService(new PrismaReconciliationRepository(ctx.db), ctx.hydra, createApplicationServices(ctx).commands);
+}
+
+export function createDataRetentionService(ctx: AppContext): DataRetentionService {
+  const deleted = ctx.metrics?.counter("thermis_retention_deleted_rows_total", "Rows deleted by the data-retention job, by table.");
+  return new DataRetentionService(
+    new PrismaRetentionRepository(ctx.db),
+    { shortDays: ctx.env.DATA_RETENTION_SHORT_DAYS, longDays: ctx.env.DATA_RETENTION_LONG_DAYS },
+    DEFAULT_RETENTION_OPTIONS,
+    (table, rows) => deleted?.inc({ table }, rows),
+  );
 }
 
 export interface AdministratorServices {

@@ -96,6 +96,15 @@ const schema = z
      */
     TOKEN_CACHE_STORE_URL: optionalUrl,
     TOKEN_CACHE_KEY_SECRET: optionalString,
+
+    /**
+     * Daily cleanup of rows past their retention period (src/domain/retention). SHORT_DAYS applies
+     * to the fast-growing AuthEvent, LONG_DAYS to AuditLog, ConfigurationHistory (the newest
+     * version of every entity always stays), TokenIssuanceStat, ProviderHealthCheck and AdminSession.
+     */
+    DATA_RETENTION_ENABLED: bool.default(true),
+    DATA_RETENTION_SHORT_DAYS: z.coerce.number().int().min(30).max(3650).default(180),
+    DATA_RETENTION_LONG_DAYS: z.coerce.number().int().min(30).max(3650).default(365),
   })
   .superRefine((e, ctx) => {
     if (e.TOKEN_CACHE_STORE_URL && (e.TOKEN_CACHE_KEY_SECRET ?? "").length < 16) {
