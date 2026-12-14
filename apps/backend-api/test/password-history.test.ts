@@ -88,7 +88,7 @@ function memoryStore(rows: HistoryRow[] = []) {
 }
 
 const SECRET = "duende-secret-key";
-const config: PasswordHistoryConfig = { apiSecret: SECRET, pepper: "#salted", limit: 3 };
+const config: PasswordHistoryConfig = { apiSecret: SECRET, pepper: "#salted", limit: 3, validMonths: 2 };
 
 describe("recordPasswordChange (Duende PasswordHistoryController.Create)", () => {
   let clock = Date.UTC(2026, 0, 1);
@@ -108,6 +108,14 @@ describe("recordPasswordChange (Duende PasswordHistoryController.Create)", () =>
     const apiKey = await aspNetHashPassword(SECRET);
     expect((await recordPasswordChange(store, config, { username: "budi@x.com", password: null, apiKey })).outcome).toBe("invalid");
     expect((await recordPasswordChange(store, config, { username: "x".repeat(201), password: "Sunrise#2026", apiKey })).outcome).toBe("invalid");
+  });
+
+  it("sets expiredDate PASSWORD_HISTORY_VALID_MONTHS after the change", async () => {
+    const { store } = memoryStore();
+    const apiKey = await aspNetHashPassword(SECRET);
+    const r = await recordPasswordChange(store, { ...config, validMonths: 6 }, { username: "sari@x.com", password: "Monsoon#2026", apiKey }, now);
+    if (r.outcome !== "ok") throw new Error(r.outcome);
+    expect(r.row.expiredDate?.getTime()).toBe(addMonthsLikeDotnet(r.row.createdDate!, 6).getTime());
   });
 
   it("stores the hash, rejects reuse of the last 3 passwords and keeps only 3 rows", async () => {

@@ -60,12 +60,14 @@ export class DirectoryLookup {
 
   constructor(
     private readonly logger: Logger,
+    /** DIRECTORY_LOOKUP_TIMEOUT_MS: per call (token and user query). */
+    private readonly timeoutMs: number,
     private readonly fetcher: Fetcher = (url, init, opts) => safeFetch(url, { ...init, redirect: "manual" }, opts),
   ) {}
 
   async userExists(t: DirectoryTarget, email: string): Promise<LookupOutcome> {
     const req = lookupRequest(t, email);
-    const opts: SafeFetchOptions = { allowedHostSuffixes: req.hosts, timeoutMs: 5_000 };
+    const opts: SafeFetchOptions = { allowedHostSuffixes: req.hosts, timeoutMs: this.timeoutMs };
     try {
       const token = await this.token(t, req, opts);
       const res = await this.fetcher(req.usersUrl, { method: "GET", headers: { authorization: `Bearer ${token}`, accept: "application/json" } }, opts);

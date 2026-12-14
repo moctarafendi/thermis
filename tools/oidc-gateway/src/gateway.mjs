@@ -82,9 +82,10 @@ export function createGateway(config) {
   const cacheUserinfo = tokenCache.enabled && config.tokenCacheUserinfo !== false;
 
   const cors = createCorsPolicy({ config, adminUrl, log });
-  const proxy = createProxy({ upstream, limiter, noteRejected, padStates: config.statePadding !== false, log });
-  const discovery = createDiscoveryHandler({ upstream, ttlMs: config.discoveryCacheMs ?? 60_000, log });
-  const jwks = createJwksHandler({ upstream, ttlMs: jwksCacheMs, proxy, log });
+  const timeoutMs = config.upstreamTimeoutMs; // undefined = DEFAULT_UPSTREAM_TIMEOUT_MS
+  const proxy = createProxy({ upstream, limiter, noteRejected, padStates: config.statePadding !== false, log, timeoutMs });
+  const discovery = createDiscoveryHandler({ upstream, ttlMs: config.discoveryCacheMs ?? 60_000, log, timeoutMs });
+  const jwks = createJwksHandler({ upstream, ttlMs: jwksCacheMs, proxy, log, timeoutMs });
   const introspect = createIntrospectionHandler({
     adminUrl,
     requiredScope: config.introspectRequiredScope?.trim() || "",
@@ -94,9 +95,10 @@ export function createGateway(config) {
     log,
     tokenCache,
     onCoalesced: (kind) => coalesced?.inc({ kind }),
+    timeoutMs,
   });
   const endSession = createEndSessionHandler({ proxy, log });
-  const saml = createSamlForward({ bridgeUrl: config.samlBridgeUrl ?? "", log });
+  const saml = createSamlForward({ bridgeUrl: config.samlBridgeUrl ?? "", log, timeoutMs });
   const userinfoOmit = new Set((config.userinfoOmitClaims ?? []).map((c) => String(c).trim()).filter((c) => c && c !== "sub"));
 
   // A userinfo document is cached like the token's introspection: never past its exp, and with its

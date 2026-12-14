@@ -2,7 +2,6 @@ import {
   addMonthsLikeDotnet,
   MAX_PASSWORD_LENGTH,
   MAX_USERNAME_LENGTH,
-  PASSWORD_VALID_MONTHS,
   passwordContainsUsername,
   rowsToTrim,
   type HistoryRow,
@@ -70,7 +69,7 @@ export async function recordPasswordChange(
       username,
       password: await aspNetHashPassword(password + config.pepper),
       createdDate: created,
-      expiredDate: addMonthsLikeDotnet(created, PASSWORD_VALID_MONTHS),
+      expiredDate: addMonthsLikeDotnet(created, config.validMonths),
     });
     const trim = rowsToTrim(history, limit);
     if (trim.length) await tx.deleteByIds(trim);

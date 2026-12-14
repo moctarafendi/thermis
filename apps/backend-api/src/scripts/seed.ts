@@ -134,7 +134,9 @@ try {
   await catalog();
   const local = await bootstrapAdmin();
   await adminPortalClient(local.id);
-  await seedAzureProviders({ env, db, hydra, vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS), logger: createLogger("warn") }, process.env, log);
+  // THERMIS_SEED_AZURE_PROVIDERS=false skips it (docker-compose's default: turned on deliberately, see infra/docker/.env.example).
+  if (process.env.THERMIS_SEED_AZURE_PROVIDERS?.trim().toLowerCase() === "false") log("azure providers: THERMIS_SEED_AZURE_PROVIDERS=false, skipped");
+  else await seedAzureProviders({ env, db, hydra, vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS), logger: createLogger("warn") }, process.env, log);
   log("done");
 } finally {
   await db.$disconnect();

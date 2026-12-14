@@ -4,7 +4,7 @@
 // never reach Hydra here, and the bridge calls back into the gateway for its own OIDC requests.
 // Without SAML_BRIDGE_URL, /saml/* answers 404 (it is never passed to Hydra).
 import http from "node:http";
-import { HOP_BY_HOP, UPSTREAM_TIMEOUT_MS } from "./constants.mjs";
+import { DEFAULT_UPSTREAM_TIMEOUT_MS, HOP_BY_HOP } from "./constants.mjs";
 import { forwardHeaders, json } from "./http.mjs";
 
 export const SAML_PREFIX = "/saml";
@@ -12,7 +12,7 @@ export const SAML_PREFIX = "/saml";
 /** True for /saml and /saml/... (checked on the decoded path, so %73aml cannot slip past). */
 export const isSamlPath = (decodedPath) => decodedPath === SAML_PREFIX || decodedPath.startsWith(`${SAML_PREFIX}/`);
 
-export function createSamlForward({ bridgeUrl, log }) {
+export function createSamlForward({ bridgeUrl, log, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS }) {
   if (!bridgeUrl) return (req, res) => json(res, 404, { error: "not_found" });
   const target = new URL(bridgeUrl);
   return (req, res) => {
@@ -24,7 +24,7 @@ export function createSamlForward({ bridgeUrl, log }) {
         method: req.method,
         path: req.url,
         headers: forwardHeaders(req), // keeps Host; adds X-Forwarded-For/Proto/Host
-        timeout: UPSTREAM_TIMEOUT_MS,
+        timeout: timeoutMs,
       },
       (upstreamRes) => {
         const headers = {};

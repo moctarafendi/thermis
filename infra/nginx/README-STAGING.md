@@ -407,6 +407,6 @@ Slow upstream, usually Entra over the outbound proxy during `/auth/federation/ca
 ## 13. Known risks and limits
 
 - `hydra` runs **without** `--dev` (the `docker-compose.yml` default since December 2026; `staging.env.example` also sets `HYDRA_SERVE_FLAGS=` so an old `.env` cannot keep it). With `--dev` Hydra set its login/consent CSRF cookies without the `Secure` flag even over HTTPS (`ory_hydra_login_csrf_dev_*`). Check after deploying: `docker compose exec hydra ps` / the container command must not contain `--dev`, and the CSRF cookie set on `/oauth2/auth` must carry `Secure`.
-- `NODE_ENV: test` for the `api` container is unchanged (it enables the plain-HTTP back-channel to `http://hydra:4446`).
+- The `api` container runs with `NODE_ENV: production` (December 2026; before, `test`). The plain-HTTP back-channel to `http://hydra:4446` is allowed because `HYDRA_PUBLIC_URL` is http, not because of `NODE_ENV`, and `PORTAL_ORIGIN` must be https (http only for localhost).
 - Any other proxy/load balancer placed in front of this Nginx needs the `realip` handling mentioned in section 3.
 - The firewall commands are a template; verify them on the server (section 7) because Docker/firewall versions differ.

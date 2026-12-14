@@ -4,6 +4,19 @@ const bool = z
   .enum(["true", "false", "1", "0"])
   .transform((v) => v === "true" || v === "1");
 
+/** http://localhost, http://127.0.0.1 or http://[::1]: a browser on the same machine (local Docker stack, load tests). */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Requests allowed per rate-limit window, and the window length in seconds. */
+const limitMax = (fallback: number) => z.coerce.number().int().min(1).max(100_000).default(fallback);
+const windowSeconds = (fallback: number) => z.coerce.number().int().min(1).max(86_400).default(fallback);
+
 /** Empty (as docker-compose passes an unset `${VAR:-}`) counts as not set. */
 const emptyAsUnset = (v: unknown) => (v === "" ? undefined : v);
 /** An optional URL; empty counts as not set. */
@@ -73,6 +86,19 @@ const schema = z
     PASSWORD_HISTORY_API_SECRET: optionalString,
     PASSWORD_HISTORY_PEPPER: z.string().default(""),
     PASSWORD_HISTORY_LIMIT: z.coerce.number().int().min(1).max(100).default(3),
+    /** Months until a recorded password's expiredDate (Duende: 2). Stored only; nothing enforces it. */
+    PASSWORD_HISTORY_VALID_MONTHS: z.coerce.number().int().min(1).max(120).default(2),
+
+    /** Local accounts: this many wrong passwords in a row lock the account for LOCKOUT_MINUTES. */
+    LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS: z.coerce.number().int().min(1).max(100).default(5),
+    LOCAL_ACCOUNT_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(24 * 60).default(15),
+
+    /** An administrator has this long to finish signing in to the portal (seconds; Hydra's own limit is 30 minutes). */
+    ADMIN_LOGIN_TRANSACTION_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+    /** Drift between Thermis and Hydra is checked this often (minutes). */
+    RECONCILIATION_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(24 * 60).default(10),
+    /** A Microsoft Graph user lookup (e-mail-first sign-in with user lookup on) gives up after this long (ms). */
+    DIRECTORY_LOOKUP_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(5_000),
 
     /**
      * SAML bridge (tools/saml-bridge), needed to register SAML applications. PUBLIC_URL: its public
@@ -87,6 +113,16 @@ const schema = z
     RATE_LIMIT_STORE_URL: optionalUrl,
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().default(300),
+    /** Stricter limits per administrator (or client address) on top of RATE_LIMIT_MAX: */
+    /** sign-in, callback and sign-out of the admin portal (per client address), */
+    ADMIN_AUTH_RATE_LIMIT_MAX: limitMax(30),
+    ADMIN_AUTH_RATE_LIMIT_WINDOW_SECONDS: windowSeconds(60),
+    /** signing keys, token revocation and session actions (Security pages), */
+    SENSITIVE_RATE_LIMIT_MAX: limitMax(30),
+    SENSITIVE_RATE_LIMIT_WINDOW_SECONDS: windowSeconds(60),
+    /** identity provider actions that call the provider over the network (discovery, test, health check). */
+    PROVIDER_CHECK_RATE_LIMIT_MAX: limitMax(20),
+    PROVIDER_CHECK_RATE_LIMIT_WINDOW_SECONDS: windowSeconds(60),
 
     /**
      * The OIDC gateway's shared token cache (TOKEN_CACHE=store): the same Valkey URL and key secret as
@@ -114,8 +150,10 @@ const schema = z
       if (e.ALLOW_INSECURE_DISCOVERY) {
         ctx.addIssue({ code: "custom", path: ["ALLOW_INSECURE_DISCOVERY"], message: "Not allowed in production" });
       }
-      if (!e.PORTAL_ORIGIN.startsWith("https://")) {
-        ctx.addIssue({ code: "custom", path: ["PORTAL_ORIGIN"], message: "Must be https in production" });
+      // Every server (dev, staging, production) serves the portal over https; plain http is only
+      // accepted for a browser on the same machine (local Docker stack, load tests).
+      if (!e.PORTAL_ORIGIN.startsWith("https://") && !isLoopbackUrl(e.PORTAL_ORIGIN)) {
+        ctx.addIssue({ code: "custom", path: ["PORTAL_ORIGIN"], message: "Must be https in production (http only for localhost)" });
       }
     }
   });

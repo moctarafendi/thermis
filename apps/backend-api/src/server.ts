@@ -64,7 +64,7 @@ const internal = outlastClientKeepAlive(
 const reconciliation = createReconciliationService(ctx);
 const timer = setInterval(() => {
   reconciliation.run(null).catch((err) => logger.warn({ err: (err as Error).message }, "scheduled reconciliation failed"));
-}, 10 * 60_000);
+}, env.RECONCILIATION_INTERVAL_MINUTES * 60_000);
 timer.unref();
 
 // Data retention: first run 10 minutes after start (not during a restart's busy minute), then daily.

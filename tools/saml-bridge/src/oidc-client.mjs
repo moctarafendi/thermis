@@ -11,7 +11,6 @@ import { currentRequestId, REQUEST_ID_HEADER } from "./request-context.mjs";
 
 const DISCOVERY_TTL_MS = 5 * 60_000;
 const JWKS_TTL_MS = 60_000;
-const HTTP_TIMEOUT_MS = 10_000;
 const CLOCK_SKEW_S = 60;
 const CLIENT_ASSERTION_TTL_S = 60;
 
@@ -26,13 +25,14 @@ export function clientKeyFromPem(pem) {
   return { privateKey, kid, publicJwk: { kty, n, e, kid, use: "sig", alg: "RS256" } };
 }
 
-export function createOidcClient({ issuer, internalUrl, tokenAudience, clientKey, scopes, redirectUri, fetchImpl = fetch }) {
+/** `timeoutMs`: OIDC_TIMEOUT_SECONDS, per call to the OIDC issuer (discovery, token, userinfo, JWKS). */
+export function createOidcClient({ issuer, internalUrl, tokenAudience, clientKey, scopes, redirectUri, timeoutMs, fetchImpl = fetch }) {
   const toInternal = (u) => (u && u.startsWith(issuer) ? internalUrl + u.slice(issuer.length) : u);
   const get = async (u, init = {}) => {
     const headers = { ...(init.headers ?? {}) };
     const requestId = currentRequestId();
     if (requestId) headers[REQUEST_ID_HEADER] = requestId; // the gateway and Hydra log the same id
-    const res = await fetchImpl(u, { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+    const res = await fetchImpl(u, { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
     const body = await res.json().catch(() => ({}));
     return { status: res.status, ok: res.ok, body };
   };

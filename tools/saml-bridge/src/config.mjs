@@ -54,6 +54,8 @@ export function configFromEnv(env = process.env) {
     wantAuthnRequestsSigned: env.SAML_WANT_AUTHN_REQUESTS_SIGNED !== "false",
     assertionLifetimeMs: seconds(env.SAML_ASSERTION_LIFETIME_SECONDS, 300, "SAML_ASSERTION_LIFETIME_SECONDS") * 1000,
     transactionLifetimeMs: seconds(env.SAML_TRANSACTION_SECONDS, 600, "SAML_TRANSACTION_SECONDS") * 1000,
+    // Each call to the OIDC issuer (discovery, token, userinfo, JWKS) gives up after this long.
+    oidcTimeoutMs: seconds(env.OIDC_TIMEOUT_SECONDS, 10, "OIDC_TIMEOUT_SECONDS") * 1000,
   };
   if (!config.privateKey) errors.push("SAML_SIGNING_KEY or SAML_SIGNING_KEY_FILE is required");
   if (!config.signingCert) errors.push("SAML_SIGNING_CERT or SAML_SIGNING_CERT_FILE is required");

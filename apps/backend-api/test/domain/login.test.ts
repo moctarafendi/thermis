@@ -1,14 +1,20 @@
 // Login-support rules are pure functions: no database or Hydra needed.
 import { describe, expect, it } from "vitest";
-import { afterFailedSignIn, directoryTargetOf, federatedProfile, localProfile, LOCK_MINUTES } from "../../src/domain/login/login.js";
+import { afterFailedSignIn, directoryTargetOf, federatedProfile, localProfile } from "../../src/domain/login/login.js";
 import { decideToken } from "../../src/domain/token-hook/token-hook.js";
 
 describe("local-account lockout", () => {
   const now = new Date("2026-01-01T10:00:00Z");
+  const policy = { maxFailedSignIns: 5, lockMinutes: 15 };
   it("counts failures and locks on the fifth, resetting the counter", () => {
-    expect(afterFailedSignIn(0, now)).toEqual({ failedAttempts: 1, lockedUntil: null, locked: false });
-    expect(afterFailedSignIn(3, now)).toEqual({ failedAttempts: 4, lockedUntil: null, locked: false });
-    expect(afterFailedSignIn(4, now)).toEqual({ failedAttempts: 0, lockedUntil: new Date(now.getTime() + LOCK_MINUTES * 60_000), locked: true });
+    expect(afterFailedSignIn(0, now, policy)).toEqual({ failedAttempts: 1, lockedUntil: null, locked: false });
+    expect(afterFailedSignIn(3, now, policy)).toEqual({ failedAttempts: 4, lockedUntil: null, locked: false });
+    expect(afterFailedSignIn(4, now, policy)).toEqual({ failedAttempts: 0, lockedUntil: new Date("2026-01-01T10:15:00Z"), locked: true });
+  });
+  it("follows the configured attempts and lock duration", () => {
+    const strict = { maxFailedSignIns: 3, lockMinutes: 60 };
+    expect(afterFailedSignIn(1, now, strict).locked).toBe(false);
+    expect(afterFailedSignIn(2, now, strict)).toEqual({ failedAttempts: 0, lockedUntil: new Date("2026-01-01T11:00:00Z"), locked: true });
   });
 });
 

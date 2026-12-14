@@ -31,7 +31,6 @@ interface Deps {
   rateLimits?: RateLimitStores;
 }
 
-const RETURN_TTL_SECONDS = 3600;
 const MAX_QUERY_VALUE = 2048;
 
 /** Duende page text for every rejected /Account/ChangePassword request (HTTP 200, like Duende). */
@@ -52,8 +51,8 @@ export function accountRouter(deps: Deps): Router {
 
   const historyLimiter = rateLimit({
     ...limitStore(deps, "password-history"),
-    windowMs: 60_000,
-    limit: 300,
+    windowMs: env.PASSWORD_HISTORY_RATE_LIMIT_WINDOW_SECONDS * 1000,
+    limit: env.PASSWORD_HISTORY_RATE_LIMIT_MAX,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),
@@ -133,9 +132,9 @@ export function accountRouter(deps: Deps): Router {
     const jwe = await new EncryptJWT({ returnUrl, clientId })
       .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
       .setIssuedAt()
-      .setExpirationTime(`${RETURN_TTL_SECONDS}s`)
+      .setExpirationTime(`${env.CHANGE_PASSWORD_RETURN_SECONDS}s`)
       .encrypt(cookieKey);
-    res.cookie(returnCookie, jwe, { ...cookieOptions, maxAge: RETURN_TTL_SECONDS * 1000 });
+    res.cookie(returnCookie, jwe, { ...cookieOptions, maxAge: env.CHANGE_PASSWORD_RETURN_SECONDS * 1000 });
 
     const target = await api.changePasswordTarget(email);
     if (target.result !== "ok") {

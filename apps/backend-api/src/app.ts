@@ -67,17 +67,17 @@ export function createApiApp(ctx: AppContext): Express {
     ttlMs: ctx.env.SESSION_TTL_MINUTES * 60_000,
     portalOrigin: ctx.env.PORTAL_ORIGIN,
   });
-  api.use("/auth", rateLimit({ ...limitStore(ctx, "admin-auth"), windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }), auth);
+  api.use("/auth", rateLimit({ ...limitStore(ctx, "admin-auth"), windowMs: ctx.env.ADMIN_AUTH_RATE_LIMIT_WINDOW_SECONDS * 1000, limit: ctx.env.ADMIN_AUTH_RATE_LIMIT_MAX, standardHeaders: "draft-8", legacyHeaders: false }), auth);
   api.use(requireAdmin);
   api.use("/dashboard", dashboardController(createDashboardQueryService(ctx)));
   api.use("/applications", applicationsController(createApplicationServices(ctx)));
-  api.use("/identity-providers", identityProvidersController(createIdentityProviderServices(ctx), ctx.logger, limitStore(ctx, "provider-outbound")));
+  api.use("/identity-providers", identityProvidersController(createIdentityProviderServices(ctx), ctx.logger, limitStore(ctx, "provider-outbound"), { limit: ctx.env.PROVIDER_CHECK_RATE_LIMIT_MAX, windowMs: ctx.env.PROVIDER_CHECK_RATE_LIMIT_WINDOW_SECONDS * 1000 }));
   api.use("/email-domains", emailDomainsController(createEmailDomainService(ctx)));
   const catalog = createCatalogServices(ctx);
   api.use("/scopes", scopesController(catalog.scopes));
   api.use("/api-resources", apiResourcesController(catalog.apiResources));
   api.use("/token-policies", tokenPoliciesController(catalog.tokenPolicies));
-  api.use("/security", securityController(createSecurityServices(ctx), limitStore(ctx, "security")));
+  api.use("/security", securityController(createSecurityServices(ctx), limitStore(ctx, "security"), { limit: ctx.env.SENSITIVE_RATE_LIMIT_MAX, windowMs: ctx.env.SENSITIVE_RATE_LIMIT_WINDOW_SECONDS * 1000 }));
   api.use("/audit-logs", auditLogsController(createAuditLogQueryService(ctx)));
   const admins = createAdministratorServices(ctx);
   api.use("/administrators", administratorsController(admins.administrators, admins.localAccounts));

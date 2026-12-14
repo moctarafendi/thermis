@@ -5,14 +5,18 @@ import type { LoginContext, HomeRealmResult, ProviderRuntime, ConsentContext, Pa
 export type { LoginContext, HomeRealmResult, ProviderRuntime, ConsentContext, PasswordHistoryResult, ChangePasswordTarget, AuthEventType } from "../application/ports.js";
 
 export class InternalApi implements ManagementApi {
-  // 5 s per call; the current request id goes along, so the API's log lines carry the same id.
-  private readonly fetch = serviceFetch({ timeoutMs: 5_000 });
+  // The current request id goes along, so the API's log lines carry the same id.
+  private readonly fetch: typeof fetch;
 
   constructor(
     private readonly baseUrl: string,
     private readonly token: string,
-    private readonly onEvent: (type: AuthEventType) => void = () => {},
-  ) {}
+    private readonly onEvent: (type: AuthEventType) => void,
+    /** INTERNAL_API_TIMEOUT_MS: per call. */
+    timeoutMs: number,
+  ) {
+    this.fetch = serviceFetch({ timeoutMs });
+  }
 
   private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
     const res = await this.fetch(`${this.baseUrl.replace(/\/$/, "")}/internal${path}`, {

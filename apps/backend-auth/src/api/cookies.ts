@@ -23,8 +23,6 @@ export interface FederationTx {
   forced?: boolean;
 }
 
-const TX_TTL_SECONDS = 600;
-
 /** Id under which a transaction is marked used: SHA-256 of its state, so the state is never stored. */
 export function transactionUseId(state: string): string {
   return createHash("sha256").update(state).digest("base64url");
@@ -33,7 +31,8 @@ export function transactionUseId(state: string): string {
 export class TransactionStore {
   private readonly key: Uint8Array;
 
-  constructor(secretB64: string, private readonly secure: boolean) {
+  /** `ttlSeconds`: FEDERATION_TRANSACTION_SECONDS. */
+  constructor(secretB64: string, private readonly secure: boolean, private readonly ttlSeconds: number) {
     this.key = new Uint8Array(Buffer.from(secretB64, "base64"));
   }
 
@@ -45,9 +44,9 @@ export class TransactionStore {
     const jwe = await new EncryptJWT({ ...tx })
       .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
       .setIssuedAt()
-      .setExpirationTime(`${TX_TTL_SECONDS}s`)
+      .setExpirationTime(`${this.ttlSeconds}s`)
       .encrypt(this.key);
-    res.cookie(this.name(tx.state), jwe, { httpOnly: true, secure: this.secure, sameSite: "lax", path: "/", maxAge: TX_TTL_SECONDS * 1000 });
+    res.cookie(this.name(tx.state), jwe, { httpOnly: true, secure: this.secure, sameSite: "lax", path: "/", maxAge: this.ttlSeconds * 1000 });
   }
 
   /** The transaction of `state` (and when it expires), clearing its cookie; null if absent or invalid. */
@@ -62,7 +61,7 @@ export class TransactionStore {
       const tx = payload as unknown as FederationTx;
       // The cookie is bound to the state it was issued for.
       if (tx.state !== state) return null;
-      return { ...tx, expiresAt: new Date((payload.exp ?? Math.floor(Date.now() / 1000) + TX_TTL_SECONDS) * 1000) };
+      return { ...tx, expiresAt: new Date((payload.exp ?? Math.floor(Date.now() / 1000) + this.ttlSeconds) * 1000) };
     } catch {
       return null;
     }

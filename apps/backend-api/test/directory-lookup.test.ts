@@ -49,16 +49,22 @@ describe("DirectoryLookup", () => {
       if (url.includes("/oauth2/v2.0/token")) return res(200, { access_token: "t", expires_in: 3600 });
       return res(200, { value: url.includes("budi") ? [{ id: "1" }] : [] });
     });
-    const lookup = new DirectoryLookup(pino({ level: "silent" }), fetcher);
+    const lookup = new DirectoryLookup(pino({ level: "silent" }), 5_000, fetcher);
     expect(await lookup.userExists(entra, "budi@ai.astra.co.id")).toBe("found");
     expect(await lookup.userExists(entra, "nobody@ai.astra.co.id")).toBe("not_found");
     expect(fetcher.mock.calls.filter(([u]) => u.includes("/token")).length).toBe(1);
   });
 
+  it("gives every Graph call the DIRECTORY_LOOKUP_TIMEOUT_MS timeout", async () => {
+    const fetcher = vi.fn(async (url: string, _init: unknown, _opts: { timeoutMs?: number }) => (url.includes("/token") ? res(200, { access_token: "t", expires_in: 3600 }) : res(200, { value: [] })));
+    await new DirectoryLookup(pino({ level: "silent" }), 12_000, fetcher).userExists(entra, "x@ai.astra.co.id");
+    expect(fetcher.mock.calls.map(([, , opts]) => opts.timeoutMs)).toEqual([12_000, 12_000]);
+  });
+
   it("is 'unavailable' (not 'not_found') when Graph refuses or the token fails", async () => {
-    const forbidden = new DirectoryLookup(pino({ level: "silent" }), async (url) => (url.includes("/token") ? res(200, { access_token: "t" }) : res(403, {})));
+    const forbidden = new DirectoryLookup(pino({ level: "silent" }), 5_000, async (url) => (url.includes("/token") ? res(200, { access_token: "t" }) : res(403, {})));
     expect(await forbidden.userExists(entra, "budi@ai.astra.co.id")).toBe("unavailable");
-    const badSecret = new DirectoryLookup(pino({ level: "silent" }), async () => res(401, { error: "invalid_client" }));
+    const badSecret = new DirectoryLookup(pino({ level: "silent" }), 5_000, async () => res(401, { error: "invalid_client" }));
     expect(await badSecret.userExists(entra, "budi@ai.astra.co.id")).toBe("unavailable");
   });
 });

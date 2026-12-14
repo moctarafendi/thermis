@@ -1,6 +1,6 @@
 // Subjects behind a sign-in: federated identities, local-account passwords (with lockout), the
 // profile of a subject, and the authentication event log.
-import { afterFailedSignIn, federatedProfile, localProfile } from "../../domain/login/login.js";
+import { afterFailedSignIn, federatedProfile, localProfile, type LockoutPolicy } from "../../domain/login/login.js";
 import { AppError } from "../../lib/errors.js";
 import type { AuthEventType, LoginSupportRepository, PasswordVerifier } from "./ports.js";
 
@@ -19,6 +19,7 @@ export class SignInService {
   constructor(
     private readonly repository: LoginSupportRepository,
     private readonly passwords: PasswordVerifier,
+    private readonly lockout: LockoutPolicy,
   ) {}
 
   /**
@@ -61,7 +62,7 @@ export class SignInService {
 
   /**
    * Checks a local-account password. Unknown and disabled accounts answer like a wrong password;
-   * five wrong passwords lock the account (see domain/login).
+   * LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS wrong passwords in a row lock the account (see domain/login).
    */
   async verifyLocal(rawEmail: string, password: string): Promise<LocalVerifyResult> {
     const email = rawEmail.trim().toLowerCase();
@@ -73,7 +74,7 @@ export class SignInService {
     if (account.status === "DISABLED") return { ok: false, reason: "invalid_credentials" };
     if (account.lockedUntil && account.lockedUntil > new Date()) return { ok: false, reason: "locked" };
     if (!(await this.passwords.verify(password, account.passwordHash))) {
-      const next = afterFailedSignIn(account.failedAttempts, new Date());
+      const next = afterFailedSignIn(account.failedAttempts, new Date(), this.lockout);
       await this.repository.setSignInState(account.id, next.locked ? { failedAttempts: next.failedAttempts, lockedUntil: next.lockedUntil } : { failedAttempts: next.failedAttempts, lockedUntil: account.lockedUntil });
       return { ok: false, reason: next.locked ? "locked" : "invalid_credentials" };
     }

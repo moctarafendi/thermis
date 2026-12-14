@@ -22,7 +22,8 @@ export const JWKS_PATHS = new Set(["/.well-known/openid-configuration/jwks", HYD
 export const INTROSPECT_PATH = "/connect/introspect";
 export const REVOCATION_PATHS = new Set(["/connect/revocation", "/oauth2/revoke"]);
 export const MAX_BODY_BYTES = 16 * 1024;
-export const UPSTREAM_TIMEOUT_MS = 10_000;
+/** Default of UPSTREAM_TIMEOUT_MS: a request to Hydra (or the SAML bridge) gives up after this long. */
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
 
 // Hop-by-hop headers must not be forwarded (RFC 9110 §7.6.1).
 export const HOP_BY_HOP = new Set([

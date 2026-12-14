@@ -42,7 +42,7 @@ export function ReconciliationView() {
     <>
       <PageHeader
         title="Reconciliation"
-        description="Compares the desired state recorded by Thermis with the live configuration in Hydra. Detection also runs every 10 minutes; repairs are always explicit."
+        description="Compares the desired state recorded by Thermis with the live configuration in Hydra. Detection also runs automatically on a schedule (every 10 minutes by default); repairs are always explicit."
         actions={<Button onClick={run} disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcwDot className="size-4" />} Run reconciliation</Button>}
       />
       {!report ? (

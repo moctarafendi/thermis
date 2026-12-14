@@ -15,9 +15,14 @@ export interface SecurityServices {
   sessions: SessionService;
 }
 
-export function securityController({ keys, tokens, sessions }: SecurityServices, store: Partial<Options> = {}): Router {
+export function securityController(
+  { keys, tokens, sessions }: SecurityServices,
+  store: Partial<Options>,
+  /** SENSITIVE_RATE_LIMIT_MAX / _WINDOW_SECONDS */
+  sensitiveLimit: { limit: number; windowMs: number },
+): Router {
   const r = Router();
-  const sensitive = rateLimit({ ...store, windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false, keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip ?? "") });
+  const sensitive = rateLimit({ ...store, ...sensitiveLimit, standardHeaders: "draft-8", legacyHeaders: false, keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip ?? "") });
 
   r.get("/keys", requirePermission("tokens:read"), async (_req, res) => res.json(await keys.list()));
   r.post("/keys/rotate", requirePermission("tokens:manage"), sensitive, async (req, res) => {

@@ -42,7 +42,7 @@ function setup(opts: { claims?: Record<string, unknown> & { sub: string }; oidcF
     revokeSession: async (id) => void events.push(`revoke:${id}`),
     audit: async (actor, entry) => void audits.push({ actor, entry: entry as unknown as Record<string, unknown> }),
   };
-  const svc = new AdminSignInService(oidc, store, repo, { create: () => ({ token: "tok", hash: "hash-of-tok" }) }, 3600_000, { warn: () => events.push("warn") });
+  const svc = new AdminSignInService(oidc, store, repo, { create: () => ({ token: "tok", hash: "hash-of-tok" }) }, 3600_000, { warn: () => events.push("warn") }, 600_000);
   return { svc, events, txs, admins, sessions, audits };
 }
 
@@ -52,6 +52,10 @@ describe("AdminSignInService", () => {
     expect(await svc.startLogin("//evil")).toBe("https://hydra/auth");
     expect(events).toEqual(["purge"]);
     expect(txs.get("new")).toMatchObject({ codeVerifier: "cv", nonce: "nn", returnTo: "/" });
+    // ADMIN_LOGIN_TRANSACTION_SECONDS (600 s here) decides how long it can be completed.
+    const ttl = txs.get("new")!.expiresAt.getTime() - Date.now();
+    expect(ttl).toBeGreaterThan(590_000);
+    expect(ttl).toBeLessThanOrEqual(600_000);
   });
 
   it("consumes the transaction before the code exchange and reports a failed exchange as login_failed", async () => {

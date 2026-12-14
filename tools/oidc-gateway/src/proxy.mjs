@@ -1,6 +1,6 @@
 // Streams a request to Hydra's public port and the response back, behind the concurrency limiter.
 import http from "node:http";
-import { AUTHORIZE_PATHS, HOP_BY_HOP, UPSTREAM_TIMEOUT_MS, USERINFO_MAX_BYTES } from "./constants.mjs";
+import { AUTHORIZE_PATHS, DEFAULT_UPSTREAM_TIMEOUT_MS, HOP_BY_HOP, USERINFO_MAX_BYTES } from "./constants.mjs";
 import { corsHeaders } from "./cors.mjs";
 import { busy, forwardHeaders, json } from "./http.mjs";
 import { padState, restoreState } from "./state-padding.mjs";
@@ -10,7 +10,7 @@ import { padState, restoreState } from "./state-padding.mjs";
  * `body`: a request body already read (replayed byte for byte), otherwise the request is streamed.
  * `shape(doc)`: optional rewrite of a small JSON 200 response (userinfo claims).
  */
-export function createProxy({ upstream, limiter, noteRejected, padStates, log }) {
+export function createProxy({ upstream, limiter, noteRejected, padStates, log, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS }) {
   const forward = (req, res, targetPath, search, origin, body, shape) => {
     if (padStates && req.method === "GET" && AUTHORIZE_PATHS.has(targetPath)) search = padState(search);
     const upstreamReq = http.request(
@@ -21,7 +21,7 @@ export function createProxy({ upstream, limiter, noteRejected, padStates, log })
         method: req.method,
         path: `${targetPath}${search}`,
         headers: { ...forwardHeaders(req), host: upstream.host },
-        timeout: UPSTREAM_TIMEOUT_MS,
+        timeout: timeoutMs,
       },
       (upstreamRes) => {
         const headers = {};

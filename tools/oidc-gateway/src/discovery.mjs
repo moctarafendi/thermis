@@ -1,16 +1,14 @@
 // Discovery document (rewritten to the /connect/* layout) and JWKS, both cached.
-import { DISCOVERY_PATH, HYDRA_JWKS_PATH, INTROSPECT_PATH } from "./constants.mjs";
+import { DEFAULT_UPSTREAM_TIMEOUT_MS, DISCOVERY_PATH, HYDRA_JWKS_PATH, INTROSPECT_PATH } from "./constants.mjs";
 import { cachedDocument } from "./cached-document.mjs";
 import { corsHeaders } from "./cors.mjs";
 import { fetchBuffered, json } from "./http.mjs";
 
 /** GET/HEAD /.well-known/openid-configuration, cached for `ttlMs` (stale copy while Hydra is down). */
-export function createDiscoveryHandler({ upstream, ttlMs, log }) {
+export function createDiscoveryHandler({ upstream, ttlMs, log, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS }) {
   /** Fetches Hydra's discovery document and rewrites the endpoint paths; returns the JSON payload. */
   const loadDiscovery = async () => {
-    const upstreamRes = await fetchBuffered(new URL(DISCOVERY_PATH, upstream), {
-      headers: { accept: "application/json" },
-    });
+    const upstreamRes = await fetchBuffered(new URL(DISCOVERY_PATH, upstream), { headers: { accept: "application/json" } }, timeoutMs);
     if (upstreamRes.status !== 200) throw new Error(`discovery returned ${upstreamRes.status}`);
     const doc = JSON.parse(upstreamRes.body.toString("utf8"));
     const issuer = String(doc.issuer ?? "").replace(/\/$/, "");
@@ -61,11 +59,11 @@ export function createDiscoveryHandler({ upstream, ttlMs, log }) {
  * GET/HEAD of the JWKS, cached for `ttlMs` (> 0). Only a 200 response is cached; without a cached
  * copy, a failing Hydra is proxied as before.
  */
-export function createJwksHandler({ upstream, ttlMs, proxy, log }) {
+export function createJwksHandler({ upstream, ttlMs, proxy, log, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS }) {
   const document = cachedDocument({
     ttlMs,
     load: () =>
-      fetchBuffered(new URL(HYDRA_JWKS_PATH, upstream), { headers: { accept: "application/json" } }).then((r) => {
+      fetchBuffered(new URL(HYDRA_JWKS_PATH, upstream), { headers: { accept: "application/json" } }, timeoutMs).then((r) => {
         if (r.status !== 200) throw new Error(`jwks returned ${r.status}`);
         return { body: r.body, contentType: r.headers.get("content-type") ?? "application/json" };
       }),

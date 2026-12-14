@@ -5,7 +5,6 @@ import type { Actor } from "../../context.js";
 import {
   canClaimInvitation,
   isExpired,
-  LOGIN_TRANSACTION_TTL_MS,
   refusalReason,
   safeReturnTo,
   toSignInClaims,
@@ -33,13 +32,15 @@ export class AdminSignInService {
     private readonly tokens: SessionTokenFactory,
     private readonly sessionTtlMs: number,
     private readonly log: { warn(obj: object, msg: string): void },
+    /** ADMIN_LOGIN_TRANSACTION_SECONDS, in ms: how long a started sign-in can be completed. */
+    private readonly transactionTtlMs: number,
   ) {}
 
   /** Starts a sign-in; returns the Hydra authorization URL to redirect to. */
   async startLogin(returnTo: unknown): Promise<string> {
     const { url, state, codeVerifier, nonce } = await this.oidc.beginLogin();
     await this.transactions.purgeExpired(new Date());
-    await this.transactions.save({ id: state, codeVerifier, nonce, returnTo: safeReturnTo(returnTo), expiresAt: new Date(Date.now() + LOGIN_TRANSACTION_TTL_MS) });
+    await this.transactions.save({ id: state, codeVerifier, nonce, returnTo: safeReturnTo(returnTo), expiresAt: new Date(Date.now() + this.transactionTtlMs) });
     return url;
   }
 

@@ -59,8 +59,8 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
 
   const localLimiter = rateLimit({
     ...limitStore(deps, "login-local"),
-    windowMs: 15 * 60_000,
-    limit: 20,
+    windowMs: env.LOCAL_LOGIN_RATE_LIMIT_WINDOW_SECONDS * 1000,
+    limit: env.LOCAL_LOGIN_RATE_LIMIT_MAX,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),
@@ -94,8 +94,8 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
   // throttle per client address.
   const identifyLimiter = rateLimit({
     ...limitStore(deps, "login-identify"),
-    windowMs: 5 * 60_000,
-    limit: 30,
+    windowMs: env.IDENTIFY_RATE_LIMIT_WINDOW_SECONDS * 1000,
+    limit: env.IDENTIFY_RATE_LIMIT_MAX,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),

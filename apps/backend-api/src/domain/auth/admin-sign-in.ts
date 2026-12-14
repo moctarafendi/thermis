@@ -11,8 +11,6 @@ export interface LoginTransaction {
   expiresAt: Date;
 }
 
-export const LOGIN_TRANSACTION_TTL_MS = 10 * 60_000;
-
 /** Only a same-site path outside the API is accepted as the page to return to; anything else is "/". */
 export function safeReturnTo(value: unknown): string {
   return typeof value === "string" && /^\/(?!\/)[A-Za-z0-9\-._~/?=&%]*$/.test(value) && !value.startsWith("/api/") ? value : "/";

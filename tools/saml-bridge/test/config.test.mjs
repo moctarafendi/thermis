@@ -61,3 +61,9 @@ test("short transaction secret, bad URL and bad lifetime are rejected", () => {
   assert.throws(() => configFromEnv({ ...base(), THERMIS_INTERNAL_API_URL: "nope" }), /THERMIS_INTERNAL_API_URL/);
   assert.throws(() => configFromEnv({ ...base(), SAML_ASSERTION_LIFETIME_SECONDS: "0" }), /SAML_ASSERTION_LIFETIME_SECONDS/);
 });
+
+test("OIDC_TIMEOUT_SECONDS: 10 s by default (the value that was fixed in code), configurable, never 0", () => {
+  assert.equal(configFromEnv(base()).oidcTimeoutMs, 10_000);
+  assert.equal(configFromEnv({ ...base(), OIDC_TIMEOUT_SECONDS: "25" }).oidcTimeoutMs, 25_000);
+  assert.throws(() => configFromEnv({ ...base(), OIDC_TIMEOUT_SECONDS: "0" }), /OIDC_TIMEOUT_SECONDS/);
+});

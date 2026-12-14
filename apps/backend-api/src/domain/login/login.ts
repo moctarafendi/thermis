@@ -3,18 +3,22 @@
 
 // ─────────── local accounts: lockout ───────────
 
-/** Consecutive wrong passwords before a local account is locked. */
-export const MAX_FAILED_SIGN_INS = 5;
-export const LOCK_MINUTES = 15;
+/** LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS / LOCAL_ACCOUNT_LOCKOUT_MINUTES. */
+export interface LockoutPolicy {
+  /** Consecutive wrong passwords that lock the account. */
+  maxFailedSignIns: number;
+  /** How long the account then stays locked. */
+  lockMinutes: number;
+}
 
 /**
- * State after one more wrong password. The fifth failure locks the account for LOCK_MINUTES and
- * resets the counter (so the next lock again needs five failures).
+ * State after one more wrong password. The failure that reaches maxFailedSignIns locks the account
+ * for lockMinutes and resets the counter (so the next lock again needs maxFailedSignIns failures).
  */
-export function afterFailedSignIn(failedAttempts: number, now: Date): { failedAttempts: number; lockedUntil: Date | null; locked: boolean } {
+export function afterFailedSignIn(failedAttempts: number, now: Date, policy: LockoutPolicy): { failedAttempts: number; lockedUntil: Date | null; locked: boolean } {
   const failed = failedAttempts + 1;
-  return failed >= MAX_FAILED_SIGN_INS
-    ? { failedAttempts: 0, lockedUntil: new Date(now.getTime() + LOCK_MINUTES * 60_000), locked: true }
+  return failed >= policy.maxFailedSignIns
+    ? { failedAttempts: 0, lockedUntil: new Date(now.getTime() + policy.lockMinutes * 60_000), locked: true }
     : { failedAttempts: failed, lockedUntil: null, locked: false };
 }
 

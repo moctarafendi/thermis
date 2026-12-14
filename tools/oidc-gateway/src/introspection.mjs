@@ -26,7 +26,7 @@ const scopeCovered = (result, scope) => {
  * only when the token was granted that scope. The returned handler also offers
  * `lookupToken(token)`: the same cached introspection, for the userinfo cache (its exp and subject).
  */
-export function createIntrospectionHandler({ adminUrl, requiredScope, callerCacheMs, limiter, noteRejected, log, tokenCache, onCoalesced = () => {} }) {
+export function createIntrospectionHandler({ adminUrl, requiredScope, callerCacheMs, limiter, noteRejected, log, tokenCache, onCoalesced = () => {}, timeoutMs }) {
   /** Asks Hydra's admin API whether `token` is active. Returns the RFC 7662 response body. */
   const adminIntrospect = async (token, scope) => {
     const release = await limiter.acquire();
@@ -41,7 +41,7 @@ export function createIntrospectionHandler({ adminUrl, requiredScope, callerCach
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
         body: form,
-      });
+      }, timeoutMs);
       if (adminRes.status !== 200) throw new Error(`admin introspect returned ${adminRes.status}`);
       return JSON.parse(adminRes.body.toString("utf8"));
     } finally {

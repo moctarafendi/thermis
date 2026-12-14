@@ -12,8 +12,6 @@ export interface HistoryRow {
 
 export const MAX_USERNAME_LENGTH = 200; // column size
 export const MAX_PASSWORD_LENGTH = 1024; // bounds hashing work; B2C passwords are far shorter
-/** A recorded password "expires" this many months after it was set (Duende parity). */
-export const PASSWORD_VALID_MONTHS = 2;
 
 /** Duende: lower-cased parts of the local part (split at "."), without '-' and digits. */
 export function usernameParts(username: string): string[] {

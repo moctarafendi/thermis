@@ -141,6 +141,7 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
     clientKey: clientKeyFromPem(config.clientKey),
     scopes: config.scopes,
     redirectUri,
+    timeoutMs: config.oidcTimeoutMs ?? 10_000,
     fetchImpl,
   });
   const signingCert = idp.signed.entityMeta.getX509Certificate("signing");

@@ -8,6 +8,8 @@ export interface PasswordHistoryConfig {
   pepper: string;
   /** Duende `PasswordHistoryLimit`. */
   limit: number;
+  /** Months until a recorded password's `expiredDate` (PASSWORD_HISTORY_VALID_MONTHS; Duende: 2). */
+  validMonths: number;
 }
 
 /** Storage operations, all executed inside one transaction that holds a lock on the username. */

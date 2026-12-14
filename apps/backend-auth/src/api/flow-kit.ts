@@ -39,7 +39,7 @@ export type FlowKit = ReturnType<typeof createFlowKit>;
 
 export function createFlowKit({ env, hydra, api }: FlowDeps) {
   const csrf = new Csrf(env.secureCookies);
-  const txStore = new TransactionStore(env.COOKIE_SECRET, env.secureCookies);
+  const txStore = new TransactionStore(env.COOKIE_SECRET, env.secureCookies, env.FEDERATION_TRANSACTION_SECONDS);
   const gate = new LoginGate(hydra, api);
   // Routes are mounted at the root (the reverse proxy strips the public prefix), so every URL a browser
   // follows is built with `pub()`, which puts the prefix back (/auth/login, /auth/consent, ...).
@@ -165,7 +165,7 @@ export function createFlowKit({ env, hydra, api }: FlowDeps) {
   /** Remembers the login challenge while the user resets a password at Microsoft. */
   const resetCookie = `${env.secureCookies ? "__Host-" : ""}thermis_pwreset`;
   function startPasswordReset(res: Response, challenge: string, url: string) {
-    res.cookie(resetCookie, challenge, { httpOnly: true, secure: env.secureCookies, sameSite: "lax", path: "/", maxAge: 30 * 60_000 });
+    res.cookie(resetCookie, challenge, { httpOnly: true, secure: env.secureCookies, sameSite: "lax", path: "/", maxAge: env.PASSWORD_RESET_SECONDS * 1000 });
     return res.redirect(303, url);
   }
 

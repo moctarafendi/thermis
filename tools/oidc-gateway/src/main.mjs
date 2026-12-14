@@ -1,6 +1,7 @@
 // Process start-up: configuration from the environment, optional worker cluster, crash logging.
 import cluster from "node:cluster";
 import { availableParallelism } from "node:os";
+import { DEFAULT_UPSTREAM_TIMEOUT_MS } from "./constants.mjs";
 import { createGateway } from "./gateway.mjs";
 import { createLog, logOptionsFromEnv } from "./logger.mjs";
 import { createMetrics, registerProcessMetrics, startMetricsServer } from "./metrics.mjs";
@@ -38,6 +39,8 @@ export const configFromEnv = (env = process.env) => ({
   jwksCacheMs: numberFromEnv(env.JWKS_CACHE_SECONDS, 30, 0) * 1000,
   upstreamMaxInflight: numberFromEnv(env.UPSTREAM_MAX_INFLIGHT, 0, 0),
   upstreamQueueTimeoutMs: numberFromEnv(env.UPSTREAM_QUEUE_TIMEOUT_MS, 5000, 0),
+  // A request to Hydra (or the SAML bridge) gives up after this long: 1 s to 2 minutes, default 10 s.
+  upstreamTimeoutMs: numberFromEnv(env.UPSTREAM_TIMEOUT_MS, DEFAULT_UPSTREAM_TIMEOUT_MS, 1000, 120_000),
   // Token cache (src/token-cache.mjs): off | memory (default) | store (Valkey/Redis).
   tokenCache: String(env.TOKEN_CACHE ?? "memory").trim().toLowerCase() || "memory",
   // Memory mode, and the memory fallback of store mode while the store is skipped.

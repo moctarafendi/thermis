@@ -12,8 +12,17 @@ export interface AdminOidcClientOptions {
   redirectUri: string;
   /** Where this service reaches Hydra public directly (may differ from the public issuer). */
   hydraPublicUrl: string;
-  /** Allows http:// endpoints (development only). */
+  /** Allows http:// endpoints: see backchannelAllowsHttp. */
   allowInsecure: boolean;
+}
+
+/**
+ * The only endpoints this client calls (token and JWKS) are rewritten to HYDRA_PUBLIC_URL, so plain
+ * http is allowed exactly when that address is http: Hydra inside the compose network
+ * (http://hydra:4446) or a local Hydra. NODE_ENV plays no part, so the api can run as production.
+ */
+export function backchannelAllowsHttp(hydraPublicUrl: string): boolean {
+  return new URL(hydraPublicUrl).protocol === "http:";
 }
 
 /** Discovery is re-read at most every five minutes. */

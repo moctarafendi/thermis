@@ -32,7 +32,7 @@ import type { AppContext } from "./context.js";
 import { dummyPasswordHash, hashPassword, verifyPassword } from "./security/password.js";
 import { newSessionToken, sha256 } from "./http/middleware.js";
 import { GatewayOidcEndpointsProvider } from "./infrastructure/oidc/oidc-endpoints.provider.js";
-import { OpenIdAdminOidcClient } from "./infrastructure/oidc/openid-admin-oidc-client.js";
+import { backchannelAllowsHttp, OpenIdAdminOidcClient } from "./infrastructure/oidc/openid-admin-oidc-client.js";
 import { ServerKitOidcProviderProbe } from "./infrastructure/oidc/server-kit-oidc-provider-probe.js";
 import { PrismaAdministratorRepository } from "./infrastructure/persistence/prisma-administrator.repository.js";
 import { PrismaDashboardReadModel } from "./infrastructure/persistence/prisma-dashboard.read-model.js";
@@ -180,7 +180,7 @@ export function createAdminSignInService(ctx: AppContext): AdminSignInService {
     clientSecret: ctx.env.ADMIN_PORTAL_CLIENT_SECRET,
     redirectUri: `${ctx.env.PORTAL_ORIGIN}/api/auth/callback`,
     hydraPublicUrl: ctx.env.HYDRA_PUBLIC_URL,
-    allowInsecure: ctx.env.NODE_ENV !== "production",
+    allowInsecure: backchannelAllowsHttp(ctx.env.HYDRA_PUBLIC_URL),
   });
   const tokens = {
     create: () => {
@@ -188,22 +188,22 @@ export function createAdminSignInService(ctx: AppContext): AdminSignInService {
       return { token, hash: sha256(token) };
     },
   };
-  return new AdminSignInService(oidc, new PrismaLoginTransactionStore(ctx.db), new PrismaAdminSessionRepository(ctx.db), tokens, ctx.env.SESSION_TTL_MINUTES * 60_000, ctx.logger);
+  return new AdminSignInService(oidc, new PrismaLoginTransactionStore(ctx.db), new PrismaAdminSessionRepository(ctx.db), tokens, ctx.env.SESSION_TTL_MINUTES * 60_000, ctx.logger, ctx.env.ADMIN_LOGIN_TRANSACTION_SECONDS * 1000);
 }
 
 /** The private API of the login app and Hydra's token hook. */
 export function createInternalServices(ctx: AppContext): InternalServices {
   const repository = new PrismaLoginSupportRepository(ctx.db);
-  const directory = new DirectoryLookup(ctx.logger.child({ component: "directory-lookup" }));
+  const directory = new DirectoryLookup(ctx.logger.child({ component: "directory-lookup" }), ctx.env.DIRECTORY_LOOKUP_TIMEOUT_MS);
   const tokenStats = ctx.tokenStats ?? new TokenIssuanceBuffer(ctx.db, ctx.logger).start();
   return {
     loginPage: new LoginPageService(repository, ctx.vault, directory, ctx.env.ALLOW_INSECURE_DISCOVERY, ctx.logger),
-    signIn: new SignInService(repository, { verify: verifyPassword, dummyHash: dummyPasswordHash }),
+    signIn: new SignInService(repository, { verify: verifyPassword, dummyHash: dummyPasswordHash }, { maxFailedSignIns: ctx.env.LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS, lockMinutes: ctx.env.LOCAL_ACCOUNT_LOCKOUT_MINUTES }),
     tokenHook: new TokenHookService(repository, tokenStats),
     saml: { serviceProviders: () => createApplicationServices(ctx).queries.samlServiceProviders() },
     passwordHistory: {
       store: prismaHistoryStore(ctx.db),
-      config: { apiSecret: ctx.env.PASSWORD_HISTORY_API_SECRET, pepper: ctx.env.PASSWORD_HISTORY_PEPPER, limit: ctx.env.PASSWORD_HISTORY_LIMIT },
+      config: { apiSecret: ctx.env.PASSWORD_HISTORY_API_SECRET, pepper: ctx.env.PASSWORD_HISTORY_PEPPER, limit: ctx.env.PASSWORD_HISTORY_LIMIT, validMonths: ctx.env.PASSWORD_HISTORY_VALID_MONTHS },
     },
   };
 }

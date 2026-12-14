@@ -7,10 +7,16 @@ import { discoveryRequestSchema, identityProviderInputSchema, identityProviderUp
 import type { IdentityProviderServices } from "../../composition-root.js";
 import { actorOf, parse, requirePermission, uuidParam } from "../../http/middleware.js";
 
-export function identityProvidersController({ queries, commands, health }: IdentityProviderServices, logger: Logger, store: Partial<Options> = {}): Router {
+export function identityProvidersController(
+  { queries, commands, health }: IdentityProviderServices,
+  logger: Logger,
+  store: Partial<Options>,
+  /** PROVIDER_CHECK_RATE_LIMIT_MAX / _WINDOW_SECONDS */
+  outboundLimit: { limit: number; windowMs: number },
+): Router {
   const r = Router();
   // Outbound network calls: throttle harder than ordinary API traffic.
-  const outbound = rateLimit({ ...store, windowMs: 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false, keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip ?? "") });
+  const outbound = rateLimit({ ...store, ...outboundLimit, standardHeaders: "draft-8", legacyHeaders: false, keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip ?? "") });
 
   r.get("/", requirePermission("identity-providers:read"), async (_req, res) => res.json(await queries.list()));
 

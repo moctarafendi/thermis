@@ -303,6 +303,7 @@ describe("POST /login/identify (e-mail first)", () => {
     expect(res.headers.get("location")).toMatch(/^https:\/\/reset\.test\/sspr/);
     const reset = setCookies(res).find((c) => c.startsWith("thermis_pwreset="))!;
     expect(reset).toContain(`thermis_pwreset=${CH}`);
+    expect(reset).toContain("Max-Age=1800"); // PASSWORD_RESET_SECONDS default
     expect(events.at(-1)).toEqual(["LOGIN_FAILURE", { clientId: "client-1", providerId: "id-corp", reason: "password_reset_started" }]);
 
     const back = await get("/login/password-reset/return", reset.split(";")[0]!);
@@ -361,6 +362,7 @@ describe("federation", () => {
     const tx = setCookies(res).find((c) => c.startsWith(`thermis_fed_${q.state!.slice(0, 12)}=`));
     expect(tx).toBeDefined();
     expect(tx).toMatch(/HttpOnly/i);
+    expect(tx).toContain("Max-Age=600"); // FEDERATION_TRANSACTION_SECONDS default
   });
 
   it("handles callbacks: unknown state, upstream errors, B2C forgot-password and failed verification", async () => {
