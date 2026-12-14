@@ -6,7 +6,7 @@ ADMIN_URL=http://127.0.0.1:4445
 TEST_REDIRECT_URI=https://loadtest.thermis.test/callback
 SECRET_FILE="$DIR/.lt-code-secret"
 
-valkey() { docker exec thermis-valkey-1 sh -c "valkey-cli -a \"\$VALKEY_PASSWORD\" --no-auth-warning $*"; }
+rcli() { docker exec thermis-redis-1 sh -c "REDISCLI_AUTH=\"\$REDIS_PASSWORD\" redis-cli $*"; }
 
 wait_gateway() {
   for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:4444/.well-known/openid-configuration 2>/dev/null && return 0; sleep 1; done

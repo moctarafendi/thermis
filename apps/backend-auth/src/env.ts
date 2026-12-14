@@ -24,7 +24,7 @@ const schema = z.object({
   HYDRA_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(10_000),
   /** Calls to the management API's internal port give up after this many ms. */
   INTERNAL_API_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(5_000),
-  /** Shared rate-limit counters for all replicas: redis[s]://[:password@]host:6379[/db] (Valkey). Unset = per process. */
+  /** Shared rate-limit counters for all replicas: redis[s]://[:password@]host:6379[/db] (Redis). Unset = per process. */
   RATE_LIMIT_STORE_URL: z.preprocess((v) => (v === "" ? undefined : v), z.string().url().optional()),
   /** Prometheus metrics on this port (GET /metrics), never routed publicly. Unset = off. */
   METRICS_PORT: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().min(0).max(65535).optional()),

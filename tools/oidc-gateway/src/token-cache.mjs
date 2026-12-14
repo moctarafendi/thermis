@@ -3,7 +3,7 @@
 //   TOKEN_CACHE=off      every lookup goes to Hydra (revocation takes effect at once)
 //   TOKEN_CACHE=memory   (default) per gateway process for TOKEN_CACHE_SECONDS; a token revoked
 //                        outside the gateway can stay "active" that long in the processes that cached it
-//   TOKEN_CACHE=store    shared by every gateway instance through Valkey (or Redis) for
+//   TOKEN_CACHE=store    shared by every gateway instance through Redis for
 //                        CACHE_STORE_TTL_SECONDS (default 300), with a 1-second memory layer in front.
 //                        Revocations made by the management API reach it within that second (below).
 //
@@ -16,7 +16,7 @@
 // and an HMAC of the token's subject and client. When the management API revokes a subject's sessions
 // or a client's tokens it writes `thermis:tc:v1:rv:s:<hmac>` / `...rv:c:<hmac>` = revocation time
 // (packages/server-kit/src/token-cache-revocations.ts). A lookup runs one Lua script that returns the
-// entry only when it was fetched after both markers: one round trip, no JSON parsing in Valkey.
+// entry only when it was fetched after both markers: one round trip, no JSON parsing in Redis.
 //
 // Circuit breaker (store mode). The store is skipped (memory only, TOKEN_CACHE_SECONDS) when at least
 // CACHE_BREAKER_FAILURE_RATIO of the last CACHE_BREAKER_MIN_CALLS calls (all within

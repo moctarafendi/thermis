@@ -1,7 +1,7 @@
 # Backup and restore
 
 Thermis keeps its state in two PostgreSQL databases and a few secrets. Everything else (containers,
-caches, Valkey, Loki, Prometheus) can be rebuilt.
+caches, Redis, Loki, Prometheus) can be rebuilt.
 
 | What | Where | Why it matters |
 |---|---|---|

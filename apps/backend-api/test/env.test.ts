@@ -31,9 +31,9 @@ describe("loadEnv: gateway token cache revocation markers", () => {
   });
 
   it("need the gateway's key secret (at least 16 characters) with a store URL", () => {
-    expect(() => loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@valkey:6379/0" })).toThrow(/TOKEN_CACHE_KEY_SECRET/);
-    expect(() => loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@valkey:6379/0", TOKEN_CACHE_KEY_SECRET: "short" })).toThrow(/TOKEN_CACHE_KEY_SECRET/);
-    expect(loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@valkey:6379/0", TOKEN_CACHE_KEY_SECRET: "x".repeat(32) }).TOKEN_CACHE_STORE_URL).toBe("redis://:pw@valkey:6379/0");
+    expect(() => loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@redis:6379/0" })).toThrow(/TOKEN_CACHE_KEY_SECRET/);
+    expect(() => loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@redis:6379/0", TOKEN_CACHE_KEY_SECRET: "short" })).toThrow(/TOKEN_CACHE_KEY_SECRET/);
+    expect(loadEnv({ ...required, TOKEN_CACHE_STORE_URL: "redis://:pw@redis:6379/0", TOKEN_CACHE_KEY_SECRET: "x".repeat(32) }).TOKEN_CACHE_STORE_URL).toBe("redis://:pw@redis:6379/0");
   });
 });
 

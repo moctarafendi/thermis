@@ -60,7 +60,7 @@
 // later, so keep the value short (Hydra signs with a new key right away). 0 disables it.
 //
 // Token cache (src/token-cache.mjs, TOKEN_CACHE=off|memory|store): introspection results and userinfo
-// documents. memory: per process for TOKEN_CACHE_SECONDS (5). store: shared through Valkey for
+// documents. memory: per process for TOKEN_CACHE_SECONDS (5). store: shared through Redis for
 // CACHE_STORE_TTL_SECONDS (300, at most 3600), CACHE_STORE_URL + CACHE_KEY_SECRET (the same on every
 // gateway and on the management API, which writes revocation markers), CACHE_STORE_TIMEOUT_MS (100).
 // Circuit breaker: CACHE_BREAKER_FAILURE_RATIO (0.5) of the last CACHE_BREAKER_MIN_CALLS (20) calls
@@ -81,7 +81,7 @@
 //
 // Code layout (src/): gateway.mjs routes each request; proxy.mjs (streaming + limiter),
 // cors.mjs, discovery.mjs (discovery + JWKS caches), introspection.mjs, endsession.mjs,
-// token-cache.mjs + resp-client.mjs (Valkey) + singleflight.mjs, state-padding.mjs, limiter.mjs,
+// token-cache.mjs + resp-client.mjs (Redis) + singleflight.mjs, state-padding.mjs, limiter.mjs,
 // logger.mjs (LOG_ENABLED / LOG_LEVEL), main.mjs (env, cluster).
 import { pathToFileURL } from "node:url";
 import { start } from "./src/main.mjs";

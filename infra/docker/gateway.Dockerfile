@@ -1,6 +1,6 @@
 # Thermis OIDC gateway (Duende-style /connect/* in front of Hydra). No npm dependencies.
-# Build from the repository root:
-#   docker build -f infra/docker/gateway.Dockerfile -t thermis/gateway .
+# Built by docker-compose (service gateway); by hand, from the repository root:
+#   docker build -f infra/docker/gateway.Dockerfile -t thermis-gateway:local .
 FROM node:24.14-alpine
 
 RUN apk add --no-cache tini

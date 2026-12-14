@@ -42,7 +42,7 @@ export function createGateway(config) {
   const cacheLookups = metrics?.counter("gateway_token_cache_lookups_total", "Token cache lookups by kind (introspect, userinfo) and result (hit, miss).");
   const storeDuration = metrics?.histogram(
     "gateway_cache_store_duration_seconds",
-    "Token cache store (Valkey) calls by operation and outcome (ok, error, timeout).",
+    "Token cache store (Redis) calls by operation and outcome (ok, error, timeout).",
     [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1],
   );
   const storeTimeouts = metrics?.counter("gateway_cache_store_timeouts_total", "Token cache store calls that timed out, by operation.");

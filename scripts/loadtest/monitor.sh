@@ -23,7 +23,7 @@ set -u
 
 PROJECT="${PROJECT:-thermis}"
 INTERVAL="${INTERVAL:-5}"
-SERVICES=(gateway hydra api auth portal saml-bridge valkey postgres)
+SERVICES=(gateway hydra api auth portal saml-bridge redis postgres)
 dir="$(cd "$(dirname "$0")" && pwd)/results"
 mkdir -p "$dir"
 OUT="${OUT:-$dir/monitor-linux-$(date +%Y%m%d-%H%M%S).csv}"

@@ -417,7 +417,7 @@ Cara membaca tabel per step sama dengan bagian [Membaca hasil](#membaca-hasil). 
 
 ## Load test stack Docker di WSL2
 
-Untuk menguji stack `infra/docker` apa adanya (image produksi, hardening, Valkey) di laptop Windows tanpa
+Untuk menguji stack `infra/docker` apa adanya (image produksi, hardening, Redis) di laptop Windows tanpa
 Docker Desktop. Butuh WSL2 + Docker Engine, dan `C:\Users\<user>\.wslconfig` dengan `processors=4`
 (atau lebih) dan `memory=8GB`. Semua skrip dijalankan **di dalam WSL** dari folder repo di `/mnt/c/...`:
 
@@ -426,7 +426,7 @@ Docker Desktop. Butuh WSL2 + Docker Engine, dan `C:\Users\<user>\.wslconfig` den
 | `wsl/setup.sh` | Menyalin working tree (termasuk perubahan yang belum di-commit) ke `~/thermis-lt`, membuat `.env` uji (secret acak, Hydra `--dev` karena http lokal), Postgres di container, lalu build dan start. Stack di-pin ke CPU 0–1 (= satu server 2 vCPU); k6 memakai CPU 2–3 |
 | `wsl/verify.sh` | Cek fungsional: hardening container, Hydra tanpa `--dev`, dan pencabutan token end to end (cabut sesi lewat API → gateway mode store menjawab `active: false` dalam ±1 detik) |
 | `wsl/run.sh` | Satu run `stress` skenario `resource` per konfigurasi gateway, mis. `run.sh "memory-w1:memory:1 store-w1:store:1"` |
-| `wsl/chaos.sh` | Valkey di-pause lalu di-stop di tengah beban ±300 it/s; timeline per 10 detik |
+| `wsl/chaos.sh` | Redis di-pause lalu di-stop di tengah beban ±300 it/s; timeline per 10 detik |
 | `wsl/analyze.py`, `wsl/analyze-chaos.py` | Ringkasan dari folder `results/cache-<STAMP>` |
 | `wsl/stop.sh` | Menghentikan tes dan stack |
 
@@ -450,11 +450,14 @@ Catatan WSL:
   dan di `/mnt/c` semua file tampak executable; keduanya mengubah cache key Docker, sehingga semua image
   di-build ulang dari nol.
 
-## Hasil: token cache gateway, memory vs Valkey (Desember 2026)
+## Hasil: token cache gateway, memory vs store (Desember 2026)
+
+> Diuji sebelum docker-compose beralih ke Redis 8.2, dengan server store versi sebelumnya (protokol dan
+> perintah yang dipakai gateway sama); angka di bawah belum diulang dengan Redis 8.2.
 
 Dasar keputusan desain token cache di `tools/oidc-gateway` (lihat `docs/architecture.md`, bagian OIDC
 gateway). Diuji di laptop dengan WSL2 dan Docker Engine:
-- stack (Postgres, Hydra, API, gateway, Valkey) di-pin ke **2 vCPU**, setara satu VM D2s v5;
+- stack (Postgres, Hydra, API, gateway, Redis) di-pin ke **2 vCPU**, setara satu VM D2s v5;
 - k6 berjalan sebagai container di 2 CPU lain;
 - skenario `resource`, profil `stress`, `SCALE=3` (60 → 1.200 iterasi/detik; 1 iterasi = introspect +
   userinfo), pool 200 token.
@@ -462,31 +465,31 @@ gateway). Diuji di laptop dengan WSL2 dan Docker Engine:
 | Konfigurasi | Sebelum perbaikan | Sesudah (Opsi B) |
 |---|---|---|
 | `memory`, 1 worker | 874 it/s | 873 it/s (tidak berubah) |
-| `store` (Valkey), 1 worker | 588 it/s, lalu runtuh: breaker terbuka karena timeout palsu dan Hydra kebanjiran | **≥1.275 it/s** (semua step lolos), 0 dropped, CPU Hydra ±1% |
+| `store` (Redis), 1 worker | 588 it/s, lalu runtuh: breaker terbuka karena timeout palsu dan Hydra kebanjiran | **≥1.275 it/s** (semua step lolos), 0 dropped, CPU Hydra ±1% |
 | `store`, 4 worker | 437 it/s, lalu runtuh | **≥1.273 it/s** |
 
 Kapasitas = step terakhir dengan p95 < 100 ms dan aktual ≥95% dari target. Tidak ada error HTTP di
 semua run.
 
-**Uji gangguan** (`store`, ±300 it/s; Valkey di-`docker pause` 30 detik, lalu di-`docker stop` 30 detik):
+**Uji gangguan** (`store`, ±300 it/s; Redis di-`docker pause` 30 detik, lalu di-`docker stop` 30 detik):
 - 0 error dari ±201 ribu request.
 - Breaker terbuka 0,6 detik setelah pause, dan langsung saat stop.
 - p95 per 10 detik tetap ≤ 10,4 ms (maksimum satu request 291 ms).
-- Breaker pulih dengan satu PING setelah Valkey kembali.
+- Breaker pulih dengan satu PING setelah Redis kembali.
 
 Sebelum perbaikan, p95 di 10 detik pertama gangguan mencapai 1,2–1,7 detik, dan breaker baru terbuka
 setelah 7–9 detik.
 
 **Pencabutan:** pencabutan sesi lewat portal membuat gateway menjawab `active: false` dalam 1,2 detik,
-walaupun entri cache di Valkey masih punya TTL ±299 detik. Token yang dicabut langsung di Hydra admin
+walaupun entri cache di Redis masih punya TTL ±299 detik. Token yang dicabut langsung di Hydra admin
 API (tanpa lewat portal) masih dijawab dari cache sampai TTL habis; celah ini terdokumentasi.
 
 Yang mengubah hasil:
-- **Timeout yang sadar event loop:** sebelumnya CPU sibuk dikira Valkey lambat.
+- **Timeout yang sadar event loop:** sebelumnya CPU sibuk dikira Redis lambat.
 - **Perintah yang lambat tidak memutus koneksi:** sebelumnya satu timeout menggagalkan ratusan perintah.
-- **Breaker yang menilai 20 panggilan terakhir** dan langsung terbuka saat Valkey tidak bisa dihubungi.
-- **Cache lokal 5 detik** selama Valkey dilewati.
-- **TTL Valkey 300 detik dengan penanda pencabutan.**
+- **Breaker yang menilai 20 panggilan terakhir** dan langsung terbuka saat Redis tidak bisa dihubungi.
+- **Cache lokal 5 detik** selama Redis dilewati.
+- **TTL Redis 300 detik dengan penanda pencabutan.**
 
 Catatan:
 - Setiap konfigurasi dijalankan sekali. memory-w1 pernah turun ke 587 it/s di satu run lalu kembali ke

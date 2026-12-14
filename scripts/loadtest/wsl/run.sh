@@ -7,7 +7,7 @@
 #   bash scripts/loadtest/wsl/run.sh "memory-w1:memory:1 store-w1:store:1"
 #
 # Env: SCALE (3: 60 -> 1200 it/s), PROFILE (stress), TOKEN_POOL (200), STAMP (results folder suffix).
-# Results: scripts/loadtest/results/cache-<STAMP>/ (k6 log + summary, monitor CSV, Valkey stats);
+# Results: scripts/loadtest/results/cache-<STAMP>/ (k6 log + summary, monitor CSV, Redis stats);
 # summarise with: python3 scripts/loadtest/wsl/analyze.py scripts/loadtest/results/cache-<STAMP>
 set -u
 CONFIGS=${1:-"off-w1:off:1 memory-w1:memory:1 store-w1:store:1 memory-w4:memory:4 store-w4:store:4"}
@@ -16,7 +16,7 @@ PROFILE=${PROFILE:-stress}
 TOKEN_POOL=${TOKEN_POOL:-200}
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 DIR=${THERMIS_LT_DIR:-$HOME/thermis-lt}
-C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile valkey"
+C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile redis"
 STAMP=${STAMP:-$(date +%Y%m%d-%H%M)}
 OUT_REL="scripts/loadtest/results/cache-$STAMP"
 OUT="$REPO/$OUT_REL"
@@ -39,7 +39,7 @@ for cfg in $CONFIGS; do
   got=$($C exec -T gateway sh -c 'echo "$TOKEN_CACHE/$GATEWAY_WORKERS"')
   echo "    gateway env: $got"
   [ "$got" = "$cache/$workers" ] || { echo "    gateway env mismatch, skipping"; continue; }
-  valkey FLUSHALL >/dev/null 2>&1
+  rcli FLUSHALL >/dev/null 2>&1
   sleep 3
 
   OUT="$OUT/$name-monitor.csv" INTERVAL=2 taskset -c 2,3 bash "$REPO/scripts/loadtest/monitor.sh" >/dev/null 2>&1 &
@@ -49,7 +49,7 @@ for cfg in $CONFIGS; do
   echo "    k6 exit $? (99 = a p95 threshold failed, expected past the knee)"
   kill "$mpid" 2>/dev/null; wait "$mpid" 2>/dev/null
   if [ "$cache" = "store" ]; then
-    valkey INFO stats 2>/dev/null | grep -E '^(keyspace_hits|keyspace_misses|total_commands_processed)' > "$OUT/$name-valkey.txt"
+    rcli INFO stats 2>/dev/null | grep -E '^(keyspace_hits|keyspace_misses|total_commands_processed)' > "$OUT/$name-redis.txt"
   fi
   $C logs --no-log-prefix --since 15m gateway 2>/dev/null | grep -cE '"level":"(warn|error)"' | sed 's/^/    gateway warn+error lines: /'
 done

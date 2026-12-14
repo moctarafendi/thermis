@@ -1,8 +1,8 @@
 // Rate limits shared by every replica. express-rate-limit keeps its counters in process memory: with
 // N instances every limit is effectively N times higher (e.g. the login app's password-guessing limit). With
-// RATE_LIMIT_STORE_URL (redis[s]://[:password@]host:6379[/db], Valkey or Redis) the counters live in
+// RATE_LIMIT_STORE_URL (redis[s]://[:password@]host:6379[/db], Redis) the counters live in
 // one place instead. The store is optional at run time: when it cannot be reached the limiter lets
-// requests through (passOnStoreError) and the error is logged, so an outage of Valkey never blocks
+// requests through (passOnStoreError) and the error is logged, so an outage of Redis never blocks
 // sign-ins. Account lockout (failed attempts in PostgreSQL) keeps protecting local accounts meanwhile.
 import { Redis } from "ioredis";
 import { RedisStore } from "rate-limit-redis";
@@ -16,7 +16,7 @@ export interface RateLimitStores {
   close(): Promise<void>;
 }
 
-/** Counters in memory (no URL) or in Valkey/Redis; key prefix thermis:rl:<service>:<limiter>:. */
+/** Counters in memory (no URL) or in Redis; key prefix thermis:rl:<service>:<limiter>:. */
 export function createRateLimitStores({
   url,
   service,

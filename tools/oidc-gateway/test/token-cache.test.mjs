@@ -17,12 +17,12 @@ const readText = (req) =>
   });
 
 /**
- * A stand-in for Valkey, used only by these tests: speaks RESP2 for AUTH, SELECT, PING, GET,
+ * A stand-in for Redis, used only by these tests: speaks RESP2 for AUTH, SELECT, PING, GET,
  * SET ... PX, DEL and the token cache's lookup script (EVAL, emulated in JavaScript; the real Lua runs
- * against Valkey in the load test). Like a paused Valkey, `stall()` holds replies (in order) until
+ * against Redis in the load test). Like a paused Redis, `stall()` holds replies (in order) until
  * `resume()`; `stop()` closes every connection and the listener.
  */
-async function fakeValkey({ password = "" } = {}) {
+async function fakeRedis({ password = "" } = {}) {
   const data = new Map(); // key -> { value, expiresAt }
   const commands = [];
   const sockets = new Set();
@@ -111,8 +111,8 @@ async function fakeValkey({ password = "" } = {}) {
   };
 }
 
-/** A Valkey stand-in in ANOTHER process: it answers while this process's event loop is blocked. */
-async function childValkey() {
+/** A Redis stand-in in ANOTHER process: it answers while this process's event loop is blocked. */
+async function childRedis() {
   const code = `
     const net = require("node:net");
     const srv = net.createServer((s) => s.on("data", (c) => { for (const _ of String(c).matchAll(/\\*1\\r\\n/g)) s.write("+PONG\\r\\n"); }));
@@ -157,9 +157,9 @@ describe("RESP protocol", () => {
   });
 
   it("reads host, port, credentials, database and TLS from the URL", () => {
-    assert.deepEqual(parseStoreUrl("rediss://cache-user:p%40ss@valkey.example.com:6380/2"), {
+    assert.deepEqual(parseStoreUrl("rediss://cache-user:p%40ss@redis.example.com:6380/2"), {
       tls: true,
-      host: "valkey.example.com",
+      host: "redis.example.com",
       port: 6380,
       username: "cache-user",
       password: "p@ss",
@@ -170,67 +170,67 @@ describe("RESP protocol", () => {
   });
 });
 
-describe("Valkey client", () => {
-  let valkey;
-  before(async () => (valkey = await fakeValkey({ password: "s3cret-pass" })));
-  after(() => valkey.stop());
+describe("Redis client", () => {
+  let redis;
+  before(async () => (redis = await fakeRedis({ password: "s3cret-pass" })));
+  after(() => redis.stop());
 
   it("authenticates, selects the database and runs pipelined commands", async () => {
-    const client = createRespClient({ url: `${valkey.url()}/3` });
+    const client = createRespClient({ url: `${redis.url()}/3` });
     const [set, got, missing] = await Promise.all([client.command("SET", "k1", "v1", "PX", 5000), client.command("GET", "k1"), client.command("GET", "nope")]);
     assert.deepEqual([set, got, missing], ["OK", "v1", null]);
-    assert.deepEqual(valkey.commands.slice(0, 2), [["AUTH", "s3cret-pass"], ["SELECT", "3"]]);
+    assert.deepEqual(redis.commands.slice(0, 2), [["AUTH", "s3cret-pass"], ["SELECT", "3"]]);
     assert.equal(await client.command("DEL", "k1", "k2"), 1);
     client.close();
   });
 
   it("rejects a wrong password and does not keep the connection", async () => {
-    const client = createRespClient({ url: valkey.url(":wrong@") });
+    const client = createRespClient({ url: redis.url(":wrong@") });
     await assert.rejects(client.command("GET", "k"), /WRONGPASS/);
     await assert.rejects(client.command("GET", "k"), /WRONGPASS/); // authenticates again, never skips AUTH
     client.close();
   });
 
   it("a slow reply times out its own command only: the connection and the next commands carry on", async () => {
-    const client = createRespClient({ url: valkey.url(), timeoutMs: 40, hardTimeoutMs: 2_000 });
+    const client = createRespClient({ url: redis.url(), timeoutMs: 40, hardTimeoutMs: 2_000 });
     await client.command("SET", "a", "value-a");
     await client.command("SET", "b", "value-b");
-    const connections = valkey.state.connections;
-    valkey.stall();
+    const connections = redis.state.connections;
+    redis.stall();
     const late = client.command("GET", "a");
     await assert.rejects(late, (err) => err.timeout === true && /timed out/.test(err.message));
     const next = client.command("GET", "b"); // queued behind the abandoned one
-    valkey.resume();
+    redis.resume();
     assert.equal(await next, "value-b"); // the late reply of GET a was discarded, not given to GET b
-    assert.equal(valkey.state.connections, connections, "no reconnect");
+    assert.equal(redis.state.connections, connections, "no reconnect");
     client.close();
   });
 
   it("drops the connection when a reply is still missing after the hard timeout, then reconnects", async () => {
-    const client = createRespClient({ url: valkey.url(), timeoutMs: 20, hardTimeoutMs: 100 });
+    const client = createRespClient({ url: redis.url(), timeoutMs: 20, hardTimeoutMs: 100 });
     await client.command("PING");
-    const connections = valkey.state.connections;
-    valkey.stall();
+    const connections = redis.state.connections;
+    redis.stall();
     await assert.rejects(client.command("GET", "k"), /timed out/);
     await sleep(150);
-    valkey.resume();
+    redis.resume();
     assert.equal(await client.command("PING"), "PONG");
-    assert.equal(valkey.state.connections, connections + 1);
+    assert.equal(redis.state.connections, connections + 1);
     client.close();
   });
 
-  it("never waits longer than its own timeout for a connection being opened (Valkey paused during AUTH)", async () => {
-    const client = createRespClient({ url: valkey.url(), timeoutMs: 40, connectTimeoutMs: 1_000 });
-    valkey.stall();
+  it("never waits longer than its own timeout for a connection being opened (Redis paused during AUTH)", async () => {
+    const client = createRespClient({ url: redis.url(), timeoutMs: 40, connectTimeoutMs: 1_000 });
+    redis.stall();
     const started = Date.now();
     await assert.rejects(client.command("GET", "k"), (err) => err.timeout === true && /connecting/.test(err.message));
     assert.ok(Date.now() - started < 400, `waited ${Date.now() - started} ms`);
-    valkey.resume();
+    redis.resume();
     client.close();
   });
 
   it("marks a connection that cannot be opened (connectFailed)", async () => {
-    const gone = await fakeValkey();
+    const gone = await fakeRedis();
     await gone.stop();
     const client = createRespClient({ url: gone.url(), timeoutMs: 1_000 });
     await assert.rejects(client.command("GET", "k"), (err) => err.connectFailed === true);
@@ -238,22 +238,22 @@ describe("Valkey client", () => {
   });
 
   it("fails every pending command of a dropped connection with the same error object", async () => {
-    const client = createRespClient({ url: valkey.url(), timeoutMs: 1_000 });
+    const client = createRespClient({ url: redis.url(), timeoutMs: 1_000 });
     await client.command("PING");
-    valkey.stall();
+    redis.stall();
     const all = [client.command("GET", "x"), client.command("GET", "y"), client.command("GET", "z")];
     await sleep(10); // all three written and waiting for their replies
     client.close();
     const errors = await Promise.all(all.map((p) => p.catch((e) => e)));
     assert.ok(errors[0] instanceof Error);
     assert.ok(errors.every((e) => e === errors[0]));
-    valkey.resume();
+    redis.resume();
   });
 });
 
-describe("Valkey client and a busy event loop", () => {
+describe("Redis client and a busy event loop", () => {
   let other;
-  before(async () => (other = await childValkey()));
+  before(async () => (other = await childRedis()));
   after(() => other.stop());
 
   it("a reply that arrived while this process was blocked is not a timeout", async () => {
@@ -299,32 +299,32 @@ describe("token cache", () => {
   });
 
   describe("with a store", () => {
-    let valkey;
-    beforeEach(async () => (valkey = await fakeValkey({ password: "pw-123456" })));
-    afterEach(() => valkey.stop());
+    let redis;
+    beforeEach(async () => (redis = await fakeRedis({ password: "pw-123456" })));
+    afterEach(() => redis.stop());
     const secret = "k".repeat(32);
 
     it("shares entries between gateway processes without ever storing the token", async () => {
-      const podA = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret });
-      const podB = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret });
+      const podA = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret });
+      const podB = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret });
       await podA.set("introspect", "ory_at_SECRET", { active: true, sub: "u1" });
       assert.deepEqual(await podB.get("introspect", "ory_at_SECRET"), { active: true, sub: "u1" });
-      const dump = JSON.stringify([...valkey.data.entries()]);
+      const dump = JSON.stringify([...redis.data.entries()]);
       assert.ok(!dump.includes("ory_at_SECRET"), "the store must not hold the token");
-      assert.match([...valkey.data.keys()][0], /^thermis:tc:v1:introspect:[A-Za-z0-9_-]{43}$/);
+      assert.match([...redis.data.keys()][0], /^thermis:tc:v1:introspect:[A-Za-z0-9_-]{43}$/);
       // A revocation in one instance removes the entry from the store, so no other instance gets it from
       // there (an instance that read it itself keeps it in its 1-second memory layer at most).
       await podB.delete("ory_at_SECRET");
-      assert.equal(valkey.data.size, 0);
-      const podC = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret });
+      assert.equal(redis.data.size, 0);
+      const podC = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret });
       assert.equal(await podC.get("introspect", "ory_at_SECRET"), null);
       for (const p of [podA, podB, podC]) p.close();
     });
 
     it("falls back to memory when the store fails, and pauses it once most calls fail", async () => {
       const logs = [];
-      const cache = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret, storeTimeoutMs: 50, breakerMinCalls: 3, log: (e) => logs.push(e) });
-      await valkey.stop();
+      const cache = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret, storeTimeoutMs: 50, breakerMinCalls: 3, log: (e) => logs.push(e) });
+      await redis.stop();
       for (let i = 0; i < 3; i++) assert.equal(await cache.get("introspect", `t${i}`), null);
       assert.ok(logs.some((l) => l.level === "warn" && /using memory only/.test(l.msg)));
       assert.equal(cache.breakerState(), "open");
@@ -337,20 +337,20 @@ describe("token cache", () => {
     });
 
     it("looks entries up with the revocation script, and a marker newer than the entry hides it", async () => {
-      const cache = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret });
+      const cache = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret });
       const fetchedAt = Date.now() - 1_000;
       await cache.set("introspect", "tok-1", { active: true, sub: "user-1" }, undefined, { subject: "user-1", clientId: "app-a", fetchedAt });
       await cache.set("introspect", "tok-2", { active: true, sub: "user-2" }, undefined, { subject: "user-2", clientId: "app-b", fetchedAt });
-      const other = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret }); // no memory copy
+      const other = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret }); // no memory copy
       assert.deepEqual(await other.get("introspect", "tok-1"), { active: true, sub: "user-1" });
-      assert.ok(valkey.commands.some(([c, script, n, , prefix]) => c === "EVAL" && script === LOOKUP_SCRIPT && n === "1" && prefix === REVOKED_PREFIX));
+      assert.ok(redis.commands.some(([c, script, n, , prefix]) => c === "EVAL" && script === LOOKUP_SCRIPT && n === "1" && prefix === REVOKED_PREFIX));
       // A marker older than the entry changes nothing; one at or after its fetch time hides it.
-      valkey.data.set(`${REVOKED_PREFIX}s:${revocationHash(secret, "s", "user-1")}`, { value: String(fetchedAt - 1), expiresAt: Infinity });
-      const third = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret });
+      redis.data.set(`${REVOKED_PREFIX}s:${revocationHash(secret, "s", "user-1")}`, { value: String(fetchedAt - 1), expiresAt: Infinity });
+      const third = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret });
       assert.deepEqual(await third.get("introspect", "tok-1"), { active: true, sub: "user-1" });
-      valkey.data.set(`${REVOKED_PREFIX}s:${revocationHash(secret, "s", "user-1")}`, { value: String(fetchedAt + 5), expiresAt: Infinity });
-      valkey.data.set(`${REVOKED_PREFIX}c:${revocationHash(secret, "c", "app-b")}`, { value: String(fetchedAt), expiresAt: Infinity });
-      const fourth = createTokenCache({ mode: "store", storeUrl: valkey.url(), keySecret: secret });
+      redis.data.set(`${REVOKED_PREFIX}s:${revocationHash(secret, "s", "user-1")}`, { value: String(fetchedAt + 5), expiresAt: Infinity });
+      redis.data.set(`${REVOKED_PREFIX}c:${revocationHash(secret, "c", "app-b")}`, { value: String(fetchedAt), expiresAt: Infinity });
+      const fourth = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret });
       assert.equal(await fourth.get("introspect", "tok-1"), null); // subject revoked
       assert.equal(await fourth.get("introspect", "tok-2"), null); // client revoked
       for (const c of [cache, other, third, fourth]) c.close();
@@ -435,7 +435,7 @@ describe("token cache", () => {
       const { store } = scripted();
       const cache = createTokenCache({ mode: "store", store, keySecret: secret, breakerMinCalls: 6, now: () => t });
       store.answer = async () => {
-        throw Object.assign(new Error("getaddrinfo ENOTFOUND valkey"), { connectFailed: true });
+        throw Object.assign(new Error("getaddrinfo ENOTFOUND redis"), { connectFailed: true });
       };
       await cache.get("introspect", "x");
       assert.equal(cache.breakerState(), "open", "unreachable store: no ratio needed");
@@ -541,7 +541,7 @@ describe("gateway with the token cache", () => {
   const introspected = [];
   const userinfoCalls = [];
   const revoked = [];
-  let hydraPublic, hydraAdmin, publicUrl, adminUrl, valkey;
+  let hydraPublic, hydraAdmin, publicUrl, adminUrl, redis;
   const gateways = [];
 
   before(async () => {
@@ -574,13 +574,13 @@ describe("gateway with the token cache", () => {
     });
     publicUrl = `http://127.0.0.1:${await listen(hydraPublic)}`;
     adminUrl = `http://127.0.0.1:${await listen(hydraAdmin)}`;
-    valkey = await fakeValkey();
+    redis = await fakeRedis();
   });
   after(async () => {
     for (const g of gateways) g.close();
     hydraPublic.close();
     hydraAdmin.close();
-    await valkey.stop();
+    await redis.stop();
   });
   beforeEach(() => {
     introspected.length = 0;
@@ -677,7 +677,7 @@ describe("gateway with the token cache", () => {
   });
 
   it("store: two gateway instances share one cache", async () => {
-    const opts = { tokenCache: "store", cacheStoreUrl: valkey.url(), cacheKeySecret: "s".repeat(32) };
+    const opts = { tokenCache: "store", cacheStoreUrl: redis.url(), cacheKeySecret: "s".repeat(32) };
     const podA = await start(opts);
     const podB = await start(opts);
     assert.equal((await introspect(podA, "live")).active, true);
@@ -686,7 +686,7 @@ describe("gateway with the token cache", () => {
   });
 
   it("store down: answers still come from Hydra", async () => {
-    const dead = await fakeValkey();
+    const dead = await fakeRedis();
     await dead.stop();
     const base = await start({ tokenCache: "store", cacheStoreUrl: dead.url(), cacheKeySecret: "s".repeat(32), cacheStoreTimeoutMs: 50 });
     assert.equal((await introspect(base, "live")).active, true);

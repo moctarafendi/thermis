@@ -41,7 +41,7 @@ export const configFromEnv = (env = process.env) => ({
   upstreamQueueTimeoutMs: numberFromEnv(env.UPSTREAM_QUEUE_TIMEOUT_MS, 5000, 0),
   // A request to Hydra (or the SAML bridge) gives up after this long: 1 s to 2 minutes, default 10 s.
   upstreamTimeoutMs: numberFromEnv(env.UPSTREAM_TIMEOUT_MS, DEFAULT_UPSTREAM_TIMEOUT_MS, 1000, 120_000),
-  // Token cache (src/token-cache.mjs): off | memory (default) | store (Valkey/Redis).
+  // Token cache (src/token-cache.mjs): off | memory (default) | store (Redis).
   tokenCache: String(env.TOKEN_CACHE ?? "memory").trim().toLowerCase() || "memory",
   // Memory mode, and the memory fallback of store mode while the store is skipped.
   tokenCacheMs: numberFromEnv(env.TOKEN_CACHE_SECONDS, 5, 0) * 1000,

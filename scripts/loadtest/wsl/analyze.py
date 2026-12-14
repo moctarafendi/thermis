@@ -17,7 +17,7 @@ PCTS = [10, 25, 50, 75, 100, 150, 200]
 env = open(os.path.join(base, "env.txt")).read()
 scale = float(re.search(r"scale=(\S+)", env).group(1))
 targets = [round(200 * scale * p / 100) for p in PCTS]
-SVC = ["gateway", "hydra", "api", "postgres", "valkey"]
+SVC = ["gateway", "hydra", "api", "postgres", "redis"]
 
 def load_monitor(path):
     rows = []
@@ -93,9 +93,9 @@ for name in configs:
     for h, (a, p) in hops.items():
         if a is not None:
             out.append(f"- {h}: avg {a:.1f} ms, p95 {p:.1f} ms")
-    vk = os.path.join(base, f"{name}-valkey.txt")
-    if os.path.exists(vk):
-        out.append("- valkey: " + ", ".join(l.strip() for l in open(vk) if l.strip()))
+    rs = os.path.join(base, f"{name}-redis.txt")
+    if os.path.exists(rs):
+        out.append("- redis: " + ", ".join(l.strip() for l in open(rs) if l.strip()))
     summary_rows.append((name, best, dropped, failed))
 
 out.insert(0, "## Capacity per config (last step before the first failing one; pass = actual >= 95% of expected rate incl. ramp, p95 < 100 ms, error < 1%)\n")

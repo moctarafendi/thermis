@@ -42,7 +42,7 @@ echo "working tree copied to $DIR"
 cd infra/docker
 if [ ! -f .env ]; then
   rnd() { openssl rand -hex "${1:-24}"; }
-  VALKEY_PASSWORD=$(rnd 16)
+  REDIS_PASSWORD=$(rnd 16)
   cat > .env <<EOF
 POSTGRES_USER=thermis
 POSTGRES_PASSWORD=$(rnd 16)
@@ -71,8 +71,8 @@ BOOTSTRAP_ADMIN_PASSWORD=$(rnd 12)
 LOG_LEVEL=warn
 GATEWAY_WORKERS=1
 GATEWAY_TOKEN_CACHE=memory
-VALKEY_PASSWORD=$VALKEY_PASSWORD
-CACHE_STORE_URL=redis://:$VALKEY_PASSWORD@valkey:6379/0
+REDIS_PASSWORD=$REDIS_PASSWORD
+CACHE_STORE_URL=redis://:$REDIS_PASSWORD@redis:6379/0
 CACHE_KEY_SECRET=$(rnd 24)
 PUBLISH_HOST=127.0.0.1
 # The load-test postgres container below has no TLS.
@@ -115,6 +115,7 @@ services:
     cpuset: "0,1"
   gateway:
     cpuset: "0,1"
+    build: { network: host }
   api-migrate:
     build: { network: host }
   api:
@@ -126,18 +127,18 @@ services:
   portal:
     cpuset: "0,1"
     build: { network: host }
-  valkey:
+  redis:
     cpuset: "0,1"
 volumes:
   lt-pgdata:
 EOF
 
 # 3. Build and start.
-C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile valkey"
+C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile redis"
 $C config -q
 echo "== build $(date +%T)"
-$C build api auth portal 2>&1 | grep -E "ERROR|failed|Built" || true
-$C up -d --force-recreate postgres valkey hydra gateway api auth portal 2>&1 | grep -E "Error|error|not met" || true
+$C build api auth portal gateway 2>&1 | grep -E "ERROR|failed|Built" || true
+$C up -d --force-recreate postgres redis hydra gateway api auth portal 2>&1 | grep -E "Error|error|not met" || true
 for _ in $(seq 1 90); do
   h=$($C ps --format '{{.Service}}={{.Health}}' api auth gateway 2>/dev/null | sort | tr '\n' ' ')
   [ "$h" = "api=healthy auth=healthy gateway=healthy " ] && break

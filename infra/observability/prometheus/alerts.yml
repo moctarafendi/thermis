@@ -54,8 +54,8 @@ groups:
         for: 1m
         labels: { severity: warning }
         annotations:
-          summary: "OIDC gateway skips the Valkey token cache (circuit breaker open)"
-          description: "Check Valkey and the gateway's CPU: Grafana Logs {app=\"gateway\"} |= \"token cache store\"."
+          summary: "OIDC gateway skips the Redis token cache (circuit breaker open)"
+          description: "Check Redis and the gateway's CPU: Grafana Logs {app=\"gateway\"} |= \"token cache store\"."
 
       - alert: GatewayTokenCacheStoreSlow
         expr: |
@@ -64,10 +64,10 @@ groups:
         for: 10m
         labels: { severity: warning }
         annotations:
-          summary: "Valkey token cache lookups p99 above 50 ms (timeouts start at CACHE_STORE_TIMEOUT_MS, 100 ms)"
+          summary: "Redis token cache lookups p99 above 50 ms (timeouts start at CACHE_STORE_TIMEOUT_MS, 100 ms)"
 
       - alert: GatewayCpuSaturated
-        # Before the event loop lags enough to time out Valkey calls: add gateway containers.
+        # Before the event loop lags enough to time out Redis calls: add gateway containers.
         expr: rate(process_cpu_seconds_total{app="gateway"}[5m]) > 0.6
         for: 5m
         labels: { severity: warning }

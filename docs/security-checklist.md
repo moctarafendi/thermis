@@ -81,8 +81,8 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 |---|---|
 | TLS terminated at Nginx for the public host; https-only PORTAL_ORIGIN enforced in production config | 🔧 `infra/nginx/stg-thermis.conf.template`, `env.ts` |
 | Application images run as non-root (`USER node`) | ☑️ `infra/docker/*.Dockerfile` |
-| docker-compose `gateway` service non-root (`user: node`; it runs `node:22-alpine` with a read-only bind mount); Valkey as `user: valkey` | ☑️ `infra/docker/docker-compose.yml` |
-| Containers hardened in docker-compose: read-only root filesystem (tmpfs `/tmp` only, plus Next.js `.next/cache` for the portal), `cap_drop: [ALL]`, `no-new-privileges` for Hydra, api, auth, portal, gateway, SAML bridge and Valkey (`x-hardening`). The optional observability services (Loki, Grafana, Prometheus, Alloy) are not hardened: they write data volumes and Alloy reads the Docker socket | ☑️ `infra/docker/docker-compose.yml` |
+| docker-compose `gateway` service non-root (`USER node` in `gateway.Dockerfile`, Node 24.14 like the other services, code built into the image); Redis as `user: redis` (the image's root entrypoint is bypassed) | ☑️ `infra/docker/docker-compose.yml` |
+| Containers hardened in docker-compose: read-only root filesystem (tmpfs `/tmp` only, plus Next.js `.next/cache` for the portal), `cap_drop: [ALL]`, `no-new-privileges` for Hydra, api, auth, portal, gateway, SAML bridge and Redis (`x-hardening`). The optional observability services (Loki, Grafana, Prometheus, Alloy) are not hardened: they write data volumes and Alloy reads the Docker socket | ☑️ `infra/docker/docker-compose.yml` |
 | Only ports 3000, 3001 and 4444 published; the host firewall allows them only from the Nginx server | 🔧 `infra/nginx/README-STAGING.md` (firewall section) |
 | Hydra without `--dev`: the compose default; only a local http:// stack sets `HYDRA_SERVE_FLAGS=--dev` | ☑️ `infra/docker/docker-compose.yml` |
 | Token hook is on the critical path for token issuance: run the API with ≥2 instances (e.g. two servers behind Nginx) | 🔧 |

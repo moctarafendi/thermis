@@ -119,12 +119,12 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
   (Bearer header) are cached, never past the token's `exp` (a userinfo document takes the `exp`,
   subject and client of the token's introspection); a `scope` request is answered from the cache only
   when the token was granted that scope. Keys are an HMAC of the token: neither memory nor the store
-  holds a token. Concurrent lookups of one token share one call to Valkey or Hydra (single flight).
+  holds a token. Concurrent lookups of one token share one call to Redis or Hydra (single flight).
   - `memory`: per process, `TOKEN_CACHE_SECONDS` (5).
-  - `store`: one cache for all gateway instances through **Valkey** (BSD-licensed, Redis protocol;
-    Redis works too; `EVAL` must be allowed): `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`,
+  - `store`: one cache for all gateway instances through **Redis** (8.2 in docker-compose;
+    any Redis-protocol server works; `EVAL` must be allowed): `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`,
     `CACHE_KEY_SECRET` (the same on every instance and on the api), entries for
-    `CACHE_STORE_TTL_SECONDS` (300, at most 3600) behind a 1-second memory layer. Valkey runs with
+    `CACHE_STORE_TTL_SECONDS` (300, at most 3600) behind a 1-second memory layer. Redis runs with
     `maxmemory-policy volatile-ttl` (cache entries are evicted before revocation markers).
   - **Revocation.** `POST /connect/revocation` through the gateway deletes the token's entries (memory
     and store) before and after Hydra revokes it. When the portal revokes a subject's sessions, all of a
@@ -139,7 +139,7 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
     use `off` when revocation must take effect immediately everywhere.
   - **Failures.** A failing store never fails a request: the lookup goes to Hydra. A store call times
     out after `CACHE_STORE_TIMEOUT_MS` (100), checked after the pending replies were read, so a busy
-    event loop is not mistaken for a slow Valkey; a timed-out command does not drop the connection, and
+    event loop is not mistaken for a slow Redis; a timed-out command does not drop the connection, and
     opening a connection counts against the same timeout. The circuit breaker skips the store when
     `CACHE_BREAKER_FAILURE_RATIO` (0.5) of the last `CACHE_BREAKER_MIN_CALLS` (20) calls, all within
     `CACHE_BREAKER_WINDOW_SECONDS` (10), failed, or at once when a connection cannot be opened; one
@@ -150,7 +150,7 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
     `infra/observability/prometheus/alerts.yml`). Load test behind these choices:
     `scripts/loadtest/README.md`.
   - `TOKEN_CACHE_USERINFO=false` keeps userinfo (personal data) out of the cache.
-  docker-compose: `GATEWAY_TOKEN_CACHE*`, `GATEWAY_CACHE_*`, Valkey with `--profile valkey`.
+  docker-compose: `GATEWAY_TOKEN_CACHE*`, `GATEWAY_CACHE_*`, Redis with `--profile redis`.
 - **Processes.** One Node process saturates one CPU core; in load tests the gateway reached that limit before Hydra. `GATEWAY_WORKERS=N` (or `auto` = one per CPU) starts N worker processes sharing the port (round-robin); caches are per worker. In production prefer more gateway containers with one worker each.
 - **Upstream concurrency.** `UPSTREAM_MAX_INFLIGHT` (default 0 = unlimited) caps the requests each worker has open to Hydra (proxied requests and admin introspection); others wait up to `UPSTREAM_QUEUE_TIMEOUT_MS` (5000) and then get `503 temporarily_unavailable` with `Retry-After: 1`. Hydra holds a database connection per request, sometimes two; when more requests reach it than its pool has connections, every connection ends up *idle in transaction* and all requests time out (load test: 16–20% errors at ~30 logins/s with the default pool). Keep `UPSTREAM_MAX_INFLIGHT × workers × gateway replicas` well below Hydra's pool, leaving room for admin calls that do not pass the gateway (login app, API).
 - **Hydra database pool.** Always set `max_conns`/`max_idle_conns` in Hydra's DSN (`…?sslmode=…&max_conns=40&max_idle_conns=20`; docker-compose: `HYDRA_DB_MAX_CONNS`). Hydra's default is 2 × CPUs, only 4 on a 2-CPU server. Budget: Hydra `max_conns` × replicas + API `DATABASE_POOL_MAX` × replicas + others < Postgres `max_connections` (PgBouncer for many replicas). In shell-sourced env files quote the DSN: an unquoted `&` ends the assignment.
@@ -502,7 +502,7 @@ or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
 - **Timeouts.** Calls to Hydra from the API and the login app give up after `HYDRA_TIMEOUT_MS`
   (10 s); the login app's calls to the internal API after 5 s.
 - **Rate limits across replicas.** express-rate-limit counts per process; with several api/auth instances set
-  `RATE_LIMIT_STORE_URL` (Valkey) so the limits hold for the whole deployment. If the store is down the
+  `RATE_LIMIT_STORE_URL` (Redis) so the limits hold for the whole deployment. If the store is down the
   limits are skipped (logged) rather than blocking sign-ins; local-account lockout stays in PostgreSQL.
 - **Scaling.** api, auth, portal, gateway, Hydra and the SAML bridge are stateless: scale out with more
   containers or more servers behind Nginx (add them to the `upstream` groups). Budget database

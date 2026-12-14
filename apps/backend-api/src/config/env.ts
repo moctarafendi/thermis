@@ -109,7 +109,7 @@ const schema = z
     SAML_BRIDGE_PUBLIC_URL: optionalUrl,
     SAML_BRIDGE_JWKS_URI: optionalUrl,
 
-    /** Shared rate-limit counters for all replicas: redis[s]://[:password@]host:6379[/db] (Valkey). Unset = per process. */
+    /** Shared rate-limit counters for all replicas: redis[s]://[:password@]host:6379[/db] (Redis). Unset = per process. */
     RATE_LIMIT_STORE_URL: optionalUrl,
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().default(300),
@@ -125,7 +125,7 @@ const schema = z
     PROVIDER_CHECK_RATE_LIMIT_WINDOW_SECONDS: windowSeconds(60),
 
     /**
-     * The OIDC gateway's shared token cache (TOKEN_CACHE=store): the same Valkey URL and key secret as
+     * The OIDC gateway's shared token cache (TOKEN_CACHE=store): the same Redis URL and key secret as
      * the gateway's CACHE_STORE_URL / CACHE_KEY_SECRET. Revoking a subject's sessions or an
      * application's tokens then writes a revocation marker, so the gateway stops serving cached
      * answers for them within a second instead of its cache TTL. Unset = no markers.

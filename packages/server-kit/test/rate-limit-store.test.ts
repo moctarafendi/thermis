@@ -4,8 +4,8 @@ import { rateLimit } from "express-rate-limit";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRateLimitStores } from "../src/rate-limit-store";
 
-/** Valkey stand-in for the two Lua scripts rate-limit-redis uses (increment and get). */
-function fakeValkey() {
+/** Redis stand-in for the two Lua scripts rate-limit-redis uses (increment and get). */
+function fakeRedis() {
   const data = new Map<string, { hits: number; expires: number }>();
   const scripts = new Map<string, string>();
   let down = false;
@@ -64,21 +64,21 @@ describe("shared rate-limit store", () => {
   });
 
   it("two instances share one limit", async () => {
-    const valkey = fakeValkey();
-    const stores = createRateLimitStores({ url: "redis://valkey:6379", service: "auth", createClient: () => valkey as never });
+    const redis = fakeRedis();
+    const stores = createRateLimitStores({ url: "redis://redis:6379", service: "auth", createClient: () => redis as never });
     const a = await instance(stores.options("login"));
     const b = await instance(stores.options("login"));
     const statuses = [];
     for (const url of [a, b, a, b, a]) statuses.push((await fetch(url)).status);
     expect(statuses).toEqual([200, 200, 200, 429, 429]);
-    expect([...valkey.data.keys()].every((k) => k.startsWith("thermis:rl:auth:login:"))).toBe(true);
+    expect([...redis.data.keys()].every((k) => k.startsWith("thermis:rl:auth:login:"))).toBe(true);
   });
 
   it("store down: requests pass (fail open) and the error is reported once", async () => {
-    const valkey = fakeValkey();
-    valkey.setDown(true);
+    const redis = fakeRedis();
+    redis.setDown(true);
     const errors: Error[] = [];
-    const stores = createRateLimitStores({ url: "redis://valkey:6379", service: "auth", createClient: () => valkey as never, onError: (e) => errors.push(e) });
+    const stores = createRateLimitStores({ url: "redis://redis:6379", service: "auth", createClient: () => redis as never, onError: (e) => errors.push(e) });
     const url = await instance(stores.options("login"));
     const statuses = [];
     for (let i = 0; i < 5; i++) statuses.push((await fetch(url)).status);

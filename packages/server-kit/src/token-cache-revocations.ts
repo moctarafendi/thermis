@@ -1,5 +1,5 @@
 // Revocation markers for the OIDC gateway's shared token cache (tools/oidc-gateway/src/token-cache.mjs,
-// TOKEN_CACHE=store). The gateway keeps introspection results and userinfo documents in Valkey for
+// TOKEN_CACHE=store). The gateway keeps introspection results and userinfo documents in Redis for
 // CACHE_STORE_TTL_SECONDS (default 5 minutes). When the management API revokes a subject's sessions or
 // a client's tokens in Hydra, it writes a marker here; the gateway's lookup script ignores every cached
 // answer that was fetched from Hydra before the marker, so the revocation applies within the

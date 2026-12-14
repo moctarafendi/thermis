@@ -1,4 +1,4 @@
-// Minimal client for Valkey (or any server speaking the Redis protocol, RESP2): one connection,
+// Minimal client for Redis (or any server speaking the Redis protocol, RESP2): one connection,
 // pipelined commands, AUTH/SELECT from the URL, TLS with rediss://. Only what the token cache needs:
 // it is a cache, so there is no retry, no cluster and no pub/sub. Zero dependencies.
 import net from "node:net";

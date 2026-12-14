@@ -1,5 +1,5 @@
 """Timeline of a chaos.sh run: requests/s, p95, errors, Hydra and gateway CPU per 10 s, aligned with
-the Valkey events and the gateway's breaker log.
+the Redis events and the gateway's breaker log.
 
   python3 scripts/loadtest/wsl/analyze-chaos.py scripts/loadtest/results/cache-<STAMP>
 """
@@ -33,7 +33,7 @@ for name, ts, v in rows:
         d["n"] += 1
         d["fail"] += v
 
-# Hydra / gateway / valkey CPU from the monitor (local time = UTC + offset)
+# Hydra / gateway CPU from the monitor (local time = UTC + offset)
 mon = list(csv.DictReader(open(os.path.join(base, "chaos-monitor.csv"))))
 def mon_avg(col, lo, hi, off):
     vals = []

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Functional checks of the running test stack (setup.sh), against real containers and a real Valkey:
-#   1. container hardening (read-only, no capabilities, no-new-privileges, non-root gateway/Valkey)
+# Functional checks of the running test stack (setup.sh), against real containers and a real Redis:
+#   1. container hardening (read-only, no capabilities, no-new-privileges, non-root gateway/Redis)
 #   2. Hydra without --dev: plain HTTP inside the network, https issuer, Secure CSRF cookie
 #   3. token cache revocation markers end to end: a session revoked through the management API is no
 #      longer answered "active" by the gateway (store mode) after the 1-second memory layer, while a
@@ -10,7 +10,7 @@
 set -u
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 DIR=${THERMIS_LT_DIR:-$HOME/thermis-lt}
-C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile valkey"
+C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile redis"
 TOKEN_POOL=1
 cd "$DIR/infra/docker" || { echo "run setup.sh first" >&2; exit 1; }
 . "$(dirname "$0")/lib.sh"
@@ -22,11 +22,11 @@ bad() { echo "  FAIL $*"; fail=$((fail + 1)); }
 json() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 
 echo "== 1. Hardening"
-for c in hydra-migrate hydra gateway api-migrate api auth portal valkey; do
+for c in hydra-migrate hydra gateway api-migrate api auth portal redis; do
   r=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}|{{.HostConfig.CapDrop}}|{{.HostConfig.SecurityOpt}}' "thermis-$c-1" 2>/dev/null)
   [ "$r" = "true|[ALL]|[no-new-privileges:true]" ] && ok "$c hardened (user $(docker inspect -f '{{.Config.User}}' "thermis-$c-1"))" || bad "$c not hardened ($r)"
 done
-for c in gateway valkey; do
+for c in gateway redis; do
   uid=$(docker exec "thermis-$c-1" id -u)
   [ "$uid" != 0 ] && ok "$c runs as uid $uid" || bad "$c runs as root"
 done
@@ -54,7 +54,7 @@ echo "$cookie" | grep -qi secure && ok "login CSRF cookie has Secure" || bad "lo
 echo "$cookie" | grep -q _dev_ && bad "dev cookie name" || ok "no _dev_ cookie"
 docker rm -f hydra-nodev >/dev/null
 
-echo "== 3. Revocation markers end to end (store mode, real Valkey)"
+echo "== 3. Revocation markers end to end (store mode, real Redis)"
 GATEWAY_TOKEN_CACHE=store $C up -d --force-recreate --no-deps gateway >/dev/null 2>&1
 wait_gateway
 [ "$($C exec -T gateway sh -c 'echo $TOKEN_CACHE')" = store ] && ok "gateway in store mode" || bad "gateway not in store mode"
@@ -80,8 +80,8 @@ TA=$(login verify-user-a); TB=$(login verify-user-b); TC=$(login verify-user-c)
 [ -n "$TA" ] && [ -n "$TB" ] && [ -n "$TC" ] && ok "three users signed in (B is the introspection caller)" || { bad "login failed"; exit 1; }
 [ "$(introspect "$TB" "$TA")" = True ] && ok "A active (fetched from Hydra, stored)" || bad "A not active"
 [ "$(introspect "$TB" "$TC")" = True ] && ok "C active (fetched from Hydra, stored)" || bad "C not active"
-n=$(valkey "--scan --pattern 'thermis:tc:v1:introspect:*'" | wc -l)
-[ "$n" -ge 2 ] && ok "$n introspect entries in Valkey" || bad "no entries in Valkey ($n)"
+n=$(rcli "--scan --pattern 'thermis:tc:v1:introspect:*'" | wc -l)
+[ "$n" -ge 2 ] && ok "$n introspect entries in Redis" || bad "no entries in Redis ($n)"
 # Admin session as scripts/loadtest/admin-session.mts creates it, then the portal's revoke call for A.
 TOKEN=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 HASH=$(printf %s "$TOKEN" | sha256sum | cut -d' ' -f1)
@@ -93,11 +93,11 @@ INSERT INTO "AdminSession"(id,"tokenHash","administratorId","expiresAt") SELECT 
 SQL
 resp=$(docker exec thermis-api-1 wget -S -qO- --header="cookie: thermis_session=$TOKEN" --header="x-csrf-token: $CSRF" --header="origin: http://localhost:3000" --header="sec-fetch-site: same-origin" --header="content-type: application/json" --post-data='{"subject":"verify-user-a"}' http://127.0.0.1:4000/api/security/sessions/revoke 2>&1 | grep -E "HTTP/" | tail -1)
 echo "$resp" | grep -qE " 20[04]" && ok "portal revoke of A accepted ($(echo $resp))" || bad "revoke call: $resp"
-valkey "--scan --pattern 'thermis:tc:v1:rv:s:*'" | grep -q rv:s: && ok "revocation marker written by the api" || bad "no marker in Valkey"
+rcli "--scan --pattern 'thermis:tc:v1:rv:s:*'" | grep -q rv:s: && ok "revocation marker written by the api" || bad "no marker in Redis"
 curl -s -o /dev/null -X DELETE "$ADMIN_URL/admin/oauth2/auth/sessions/consent?subject=verify-user-c&all=true" # C: Hydra only
 sleep 1.2 # past the 1-second memory layer
 [ "$(introspect "$TB" "$TA")" = False ] && ok "A inactive through the gateway 1.2 s after the portal revoke" || bad "A still active (stale cache)"
-[ "$(introspect "$TB" "$TC")" = True ] && ok "C still answered from Valkey (revoked in Hydra only: documented gap)" || bad "C unexpectedly inactive"
+[ "$(introspect "$TB" "$TC")" = True ] && ok "C still answered from Redis (revoked in Hydra only: documented gap)" || bad "C unexpectedly inactive"
 docker exec -i thermis-postgres-1 psql -q -U thermis -d thermis -c "DELETE FROM \"AdminSession\" WHERE \"tokenHash\"='$HASH';" >/dev/null
 GATEWAY_TOKEN_CACHE=memory $C up -d --force-recreate --no-deps gateway >/dev/null 2>&1
 echo
