@@ -21,3 +21,13 @@ paths = [
 description = "Fake idToken in an old redaction test (apps/api was later renamed; the file only exists in history)"
 targetRules = ["generic-api-key"]
 paths = ['''^apps/api/test/redact\.test\.ts$''']
+
+[[allowlists]]
+# The only whole-directory exception in this file (approved by the repo owner, 2026-12-15). Hydra's
+# source is third-party code kept byte for byte (infra/hydra/README.md): its tests carry about a
+# thousand fake keys and tokens (snapshots under internal/, fixtures in test/, cmd/, oryx/, fosite/).
+# Any change to that folder is caught by scripts/vendor/hydra-verify.sh, so only these three rules are
+# switched off there; every other rule still applies.
+description = "Hydra source (third-party, checksum-verified): test keys and tokens"
+targetRules = ["generic-api-key", "jwt", "private-key"]
+paths = ['''^infra/hydra/source/''']

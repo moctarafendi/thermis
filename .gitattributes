@@ -6,3 +6,11 @@ scripts/loadtest/wsl/*.py text eol=lf
 infra/redis/source/** -text
 # Its checksum list and lock file are read by scripts/vendor/redis-verify.sh: always LF.
 infra/redis/redis.* text eol=lf
+# Hydra source + Go modules (infra/hydra/README.md) are kept byte for byte. eol=lf as well: nested
+# .gitattributes inside vendor/ (e.g. go-toml's "* text=auto") override -text, and without an eol of
+# its own such a file would check out with CRLF on Windows. Every file in source/ is LF or binary.
+infra/hydra/source/** -text eol=lf
+# Read by scripts/vendor/hydra-verify.sh: always LF (named one by one: hydra.yml is not part of this).
+infra/hydra/hydra.lock text eol=lf
+infra/hydra/hydra.sha256sums text eol=lf
+infra/hydra/hydra.executables text eol=lf

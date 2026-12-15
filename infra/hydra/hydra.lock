@@ -1,0 +1,6 @@
+version=26.2.0
+commit=0b84568fffccf151dc5e6c7955fdfb738555bf4b
+url=https://github.com/ory/hydra/archive/refs/tags/v26.2.0.tar.gz
+archive_sha256=85aa8265eb6149d8bb70dd70867e27886e0d6d4d49fa9587b2bb53b3bb4a5607
+go_image=golang:1.26.12-alpine3.25
+date=2026-12-15

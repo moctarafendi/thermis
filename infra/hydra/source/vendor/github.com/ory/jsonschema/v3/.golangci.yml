@@ -1,0 +1,15 @@
+linters:
+  enable:
+    - errcheck
+    - gosimple
+    - govet
+    - staticcheck
+    - typecheck
+    - unused
+    - bodyclose
+    - dupl
+    - gosec
+    - godox
+
+run:
+  tests: false
