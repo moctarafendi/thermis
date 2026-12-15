@@ -110,9 +110,13 @@ x-api-env: &api-env
 
 services:
 
+  # Hydra is built from the copy in infra/hydra/source (infra/hydra/README.md), not pulled from Docker
+  # Hub: service hydra builds the image thermis-hydra:local once, hydra-migrate and hydra-janitor run
+  # the same image (pull_policy: never, so nothing looks for it on a registry).
   hydra-migrate:
     <<: *hardening
-    image: oryd/hydra:v26.2.0
+    image: thermis-hydra:local
+    pull_policy: never
     command: migrate sql up -e --yes
     environment:
       DSN: postgres://${HYDRA_DB_USER:-${POSTGRES_USER}}:${HYDRA_DB_PASSWORD:-${POSTGRES_PASSWORD}}@${POSTGRES_HOST}:5432/${HYDRA_DB_NAME:-hydra}?sslmode=${POSTGRES_SSLMODE:-require}
@@ -120,7 +124,18 @@ services:
 
   hydra:
     <<: *hardening
-    image: oryd/hydra:v26.2.0
+    build:
+      context: ../..
+      dockerfile: infra/docker/hydra.Dockerfile
+      args:
+        <<: *build-proxy
+        # Harbor mirrors of the Go toolchain and the runtime base (optional; Docker Hub by default).
+        GO_IMAGE: ${HYDRA_GO_IMAGE:-golang:1.26.12-alpine3.25}
+        BASE_IMAGE: ${HYDRA_BASE_IMAGE:-alpine:3.22}
+    image: thermis-hydra:local
+    # Never look for thermis-hydra on a registry: a missing image is built (by default compose first
+    # tries to pull an image that also has a build section).
+    pull_policy: never
     # Without --dev by default: Hydra then requires an https:// issuer and sets Secure cookies (TLS ends
     # at the reverse proxy). A local stack on http:// needs HYDRA_SERVE_FLAGS=--dev in .env; never use it
     # in staging or production (docs/architecture.md "Running Hydra without --dev").
@@ -161,7 +176,8 @@ services:
   # grants). Hydra never deletes them itself. Interval: HYDRA_JANITOR_INTERVAL_SECONDS (default 1 day).
   hydra-janitor:
     <<: *hardening
-    image: oryd/hydra:v26.2.0
+    image: thermis-hydra:local
+    pull_policy: never
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-

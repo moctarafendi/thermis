@@ -8,3 +8,7 @@
 .git
 coverage
 apps/backend-api/src/generated
+# Hydra's copy (infra/hydra/README.md) must reach the image build complete, or hydra-verify.sh stops
+# it: its .env files are example files of vendored Go modules (envy, gotenv), not configuration.
+!infra/hydra/source/**/.env
+!infra/hydra/source/**/.env.*
