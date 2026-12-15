@@ -4,7 +4,7 @@ import { Router } from "express";
 import * as oidc from "openid-client";
 import { normaliseEmail } from "@thermis/shared";
 import { mapProfile, tenantAllowed, upstreamAddresses, upstreamSubject } from "../../domain/federation.js";
-import { isB2cForgotPassword } from "../../domain/home-realm.js";
+import { MESSAGES, isB2cForgotPassword } from "../../domain/home-realm.js";
 import { relyingParty } from "../../infrastructure/upstream-oidc.js";
 import { transactionUseId } from "../cookies.js";
 import { challengeOf, type FlowDeps, type FlowKit } from "../flow-kit.js";
@@ -12,7 +12,7 @@ import { incomingCallbackUrl } from "../public-path.js";
 
 export function federationRoutes({ env, api, logger }: FlowDeps, kit: FlowKit): Router {
   const r = Router();
-  const { txStore, pub, callbackUrl, errorPage, deny, loginGate, acceptLogin, federateHref, startPasswordReset } = kit;
+  const { txStore, pub, callbackUrl, errorPage, deny, loginGate, acceptLogin, federateHref, startPasswordReset, domainAllowed } = kit;
 
   r.get("/login/federate", async (req, res) => {
     const challenge = challengeOf(req.query.login_challenge);
@@ -139,6 +139,14 @@ export function federationRoutes({ env, api, logger }: FlowDeps, kit: FlowKit): 
         return res.redirect(303, `${federateHref(tx.challenge, slug)}&login_hint=${encodeURIComponent(tx.expectedEmail)}&force=1`);
       }
       return deny(res, tx.challenge, clientId, "account_mismatch", `You entered ${tx.expectedEmail} but signed in as a different account. Start again and sign in with the address you entered.`, gate.ctx.application);
+    }
+    // Same e-mail domain rule as the e-mail-first page and SSO sessions: closes the shortcut of
+    // typing /login/federate?provider=<b2c> for an address this application would not send there.
+    // Judged after the account-mismatch retry; a typed address the account answers to is the one the
+    // e-mail-first page routed here, otherwise every address the account is known by.
+    const addresses = tx.expectedEmail ? [tx.expectedEmail] : [...upstreamAddresses(provider, claims as Record<string, unknown>, profile.email), profile.preferred_username];
+    if (!(await domainAllowed(gate.ctx.providers, provider.id, addresses, { provider: slug }))) {
+      return deny(res, tx.challenge, clientId, "email_domain_not_allowed", MESSAGES.invalidDomain, gate.ctx.application);
     }
     const { subject } = await api.resolveIdentity({
       providerId: provider.id,

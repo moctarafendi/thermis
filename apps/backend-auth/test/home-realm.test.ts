@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MESSAGES, decideHomeRealm, isB2cForgotPassword, passwordResetTarget, usesHomeRealmDiscovery } from "../src/domain/home-realm.js";
+import { MESSAGES, decideHomeRealm, isB2cForgotPassword, passwordResetTarget, sessionDomainAllowed, usesHomeRealmDiscovery } from "../src/domain/home-realm.js";
 import type { HomeRealmResult } from "../src/infrastructure/internal-api.js";
 
-const AAD = { id: "aad", slug: "astra-aad", name: "Astra AD", type: "ENTRA_ID", label: "Astra", isDefault: true, hasEmailDomains: true };
-const B2C = { id: "b2c", slug: "astra-b2c", name: "Affco", type: "AZURE_AD_B2C", label: "Affco", isDefault: false, hasEmailDomains: true };
-const LOCAL = { id: "loc", slug: "local", name: "Local", type: "LOCAL", label: "Sign in", isDefault: false, hasEmailDomains: false };
+const AAD = { id: "aad", slug: "astra-aad", name: "Astra AD", type: "ENTRA_ID", label: "Astra", isDefault: true, hasEmailDomains: true, unknownDomainFallback: false, passwordResetUrl: null };
+const B2C = { id: "b2c", slug: "astra-b2c", name: "Affco", type: "AZURE_AD_B2C", label: "Affco", isDefault: false, hasEmailDomains: true, unknownDomainFallback: false, passwordResetUrl: null };
+const LOCAL = { id: "loc", slug: "local", name: "Local", type: "LOCAL", label: "Sign in", isDefault: false, hasEmailDomains: false, unknownDomainFallback: false, passwordResetUrl: null };
+const B2C_FALLBACK = { ...B2C, unknownDomainFallback: true, passwordResetUrl: "https://b2c.test/reset" };
 
 const ok = (over: Partial<Extract<HomeRealmResult, { result: "ok" }>> = {}): HomeRealmResult => ({
   result: "ok",
@@ -57,6 +58,71 @@ describe("decideHomeRealm (port of Duende Login.OnPost)", () => {
     expect(decideHomeRealm(ok(), [AAD], "forgot", "budi@ai.astra.co.id")).toEqual({ kind: "reset", url: "https://passwordreset.microsoftonline.com/", providerId: "aad" });
     expect(decideHomeRealm(ok({ passwordResetUrl: null }), [AAD], "forgot", "budi@ai.astra.co.id")).toMatchObject({ kind: "error", message: MESSAGES.noReset });
     expect(decideHomeRealm(ok({ lookup: "not_found" }), [AAD], "forgot", "budi@ai.astra.co.id")).toMatchObject({ kind: "error", message: MESSAGES.notFound });
+  });
+});
+
+describe("decideHomeRealm with an unknown-domain provider", () => {
+  it("unregistered domain goes to the unknown-domain provider with login_hint", () => {
+    const expected = { kind: "federate", slug: "astra-b2c", loginHint: "budi@vendorx.com", providerId: "b2c" };
+    expect(decideHomeRealm({ result: "unknown_domain" }, [AAD, B2C_FALLBACK], "login", " Budi@VendorX.com ")).toEqual(expected);
+    expect(decideHomeRealm({ result: "unknown_domain" }, [AAD, B2C_FALLBACK, LOCAL], "login", "budi@vendorx.com")).toEqual(expected);
+  });
+
+  it("forgot password for an unregistered domain goes to the unknown-domain provider's reset page", () => {
+    const d = decideHomeRealm({ result: "unknown_domain" }, [AAD, B2C_FALLBACK, LOCAL], "forgot", "Budi@VendorX.com");
+    expect(d).toMatchObject({ kind: "reset", providerId: "b2c" });
+    expect(d.kind === "reset" && d.url).toContain("login_hint=budi%40vendorx.com");
+    const none = { ...B2C_FALLBACK, passwordResetUrl: null };
+    expect(decideHomeRealm({ result: "unknown_domain" }, [AAD, none, LOCAL], "forgot", "budi@vendorx.com")).toMatchObject({ kind: "error", message: MESSAGES.noReset, reason: "password_reset_not_configured" });
+  });
+
+  it("without an unknown-domain provider an unregistered domain behaves as before", () => {
+    expect(decideHomeRealm({ result: "unknown_domain" }, [AAD, B2C, LOCAL], "login", "budi@vendorx.com")).toEqual({ kind: "local", email: "budi@vendorx.com" });
+    expect(decideHomeRealm({ result: "unknown_domain" }, [AAD, B2C], "login", "budi@vendorx.com")).toMatchObject({ kind: "error", message: MESSAGES.invalidDomain });
+  });
+
+  it("an inactive domain is refused even with an unknown-domain provider", () => {
+    expect(decideHomeRealm({ result: "inactive_domain" }, [AAD, B2C_FALLBACK, LOCAL], "login", "x@old.astra.co.id")).toMatchObject({ kind: "error", message: MESSAGES.invalidDomain });
+  });
+});
+
+describe("sessionDomainAllowed (SSO session and federation callback)", () => {
+  const OTHER = { ...LOCAL, id: "oidc", slug: "other", type: "GENERIC_OIDC" };
+  const vendor = { result: "unknown_domain" } as const;
+
+  it("allows a provider that is not assigned (the provider check is done elsewhere)", () => {
+    expect(sessionDomainAllowed(vendor, [AAD, LOCAL], "b2c")).toBe(true);
+  });
+
+  it("allows a provider without e-mail domains: it is chosen by button and never limited by domain", () => {
+    expect(sessionDomainAllowed(vendor, [AAD, OTHER], "oidc")).toBe(true);
+  });
+
+  it("allows an identity without e-mail and an unusable e-mail", () => {
+    expect(sessionDomainAllowed(null, [AAD, B2C], "b2c")).toBe(true);
+    expect(sessionDomainAllowed({ result: "invalid_email" }, [AAD, B2C], "b2c")).toBe(true);
+  });
+
+  it("allows a domain registered to the identity's own provider", () => {
+    const hr = ok({ email: "u@affco.co.id", provider: { id: "b2c", slug: "astra-b2c", type: "AZURE_AD_B2C", name: "Affco" } });
+    expect(sessionDomainAllowed(hr, [AAD, B2C], "b2c")).toBe(true);
+  });
+
+  it("allows an unregistered domain at the application's unknown-domain provider", () => {
+    expect(sessionDomainAllowed(vendor, [AAD, B2C_FALLBACK], "b2c")).toBe(true);
+  });
+
+  it("refuses an unregistered domain at a provider that is not the unknown-domain provider", () => {
+    expect(sessionDomainAllowed(vendor, [AAD, B2C], "b2c")).toBe(false);
+    expect(sessionDomainAllowed(vendor, [AAD, B2C_FALLBACK], "aad")).toBe(false);
+  });
+
+  it("refuses a domain registered to another provider", () => {
+    expect(sessionDomainAllowed(ok(), [AAD, B2C_FALLBACK], "b2c")).toBe(false);
+  });
+
+  it("refuses an inactive domain", () => {
+    expect(sessionDomainAllowed({ result: "inactive_domain" }, [AAD, B2C_FALLBACK], "b2c")).toBe(false);
   });
 });
 

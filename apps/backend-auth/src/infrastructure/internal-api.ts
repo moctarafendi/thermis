@@ -31,8 +31,8 @@ export class InternalApi implements ManagementApi {
   loginContext(clientId: string) {
     return this.call<LoginContext>(`/v1/login-context?client_id=${encodeURIComponent(clientId)}`);
   }
-  homeRealm(email: string) {
-    return this.call<HomeRealmResult>(`/v1/home-realm`, { method: "POST", body: JSON.stringify({ email }) });
+  homeRealm(email: string, options: { lookup?: boolean } = {}) {
+    return this.call<HomeRealmResult>(`/v1/home-realm`, { method: "POST", body: JSON.stringify({ email, ...options }) });
   }
   provider(slug: string) {
     return this.call<ProviderRuntime>(`/v1/providers/by-slug/${encodeURIComponent(slug)}`);

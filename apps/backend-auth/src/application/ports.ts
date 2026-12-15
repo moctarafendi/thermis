@@ -6,7 +6,19 @@ import type { OAuth2Api } from "@ory/hydra-client-fetch";
 export interface LoginContext {
   registered: boolean;
   application?: { id: string; name: string; status: string; type: string; requirePkce: boolean; logoUrl: string | null };
-  providers?: { id: string; slug: string; name: string; type: string; label: string; isDefault: boolean; hasEmailDomains: boolean }[];
+  providers?: {
+    id: string;
+    slug: string;
+    name: string;
+    type: string;
+    label: string;
+    isDefault: boolean;
+    hasEmailDomains: boolean;
+    /** E-mail addresses whose domain is not registered go to this provider (at most one). */
+    unknownDomainFallback: boolean;
+    /** Where "Forgot password?" sends users of this provider (used for the unknown-domain provider). */
+    passwordResetUrl: string | null;
+  }[];
 }
 
 export type HomeRealmResult =
@@ -69,7 +81,8 @@ export type AuthEventType = "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "LOGIN_REJECTED"
 
 export interface ManagementApi {
   loginContext(clientId: string): Promise<LoginContext>;
-  homeRealm(email: string): Promise<HomeRealmResult>;
+  /** `lookup: false`: only the domain's provider, no upstream directory (Graph) lookup. */
+  homeRealm(email: string, options?: { lookup?: boolean }): Promise<HomeRealmResult>;
   provider(slug: string): Promise<ProviderRuntime>;
   resolveIdentity(body: { providerId: string; upstreamSubject: string; email: string | null; displayName: string | null; profile?: Record<string, unknown> }): Promise<{ subject: string }>;
   verifyLocal(email: string, password: string): Promise<{ ok: boolean; reason?: string; account?: { id: string; email: string; displayName: string }; providerId?: string | null }>;

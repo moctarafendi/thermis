@@ -1,11 +1,13 @@
 // Login, federation, consent and logout flows of the login app with a fake Hydra admin API and a
 // fake management API. Characterization tests: written against the code before the layered
 // refactor, so the refactor must keep every status, redirect, Hydra call, event and message.
+import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { pino } from "pino";
 import { ResponseError } from "@ory/hydra-client-fetch";
+import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { createAuthApp } from "../src/app.js";
 import { loadEnv } from "../src/env.js";
 
@@ -69,7 +71,11 @@ const api = {
   event: (type: string, data: unknown) => void events.push([type, data]),
   verifyLocal: async (e: string, p: string) => (calls.push(["verifyLocal", [e, p]]), state.verifyLocal),
   resolveIdentity: async (i: unknown) => (calls.push(["resolveIdentity", i]), { subject: "subject-1" }),
-  homeRealm: async (e: string) => (calls.push(["homeRealm", e]), state.homeRealm),
+  homeRealm: async (e: string, o?: unknown) => {
+    calls.push(["homeRealm", e]);
+    if (o !== undefined) calls.push(["homeRealmOptions", o]);
+    return typeof state.homeRealm === "function" ? (state.homeRealm as (e: string) => unknown)(e) : state.homeRealm;
+  },
   provider: async (s: string) => (calls.push(["provider", s]), state.provider),
   consentContext: async (c: string) => (calls.push(["consentContext", c]), state.consentContext),
   consumeFederationTransaction: async (id: string, expiresAt: Date) => {
@@ -186,6 +192,73 @@ describe("GET /login", () => {
     expect(html).not.toContain("provider=corp");
   });
 
+  describe("unknown-domain provider", () => {
+    const withFallback = (local = true) => ({
+      registered: true,
+      application: app,
+      providers: [
+        P("ENTRA_ID", "corp", { hasEmailDomains: true }),
+        P("AZURE_AD_B2C", "b2c", { hasEmailDomains: true, unknownDomainFallback: true, passwordResetUrl: "https://b2c.test/reset" }),
+        ...(local ? [P("LOCAL", "local")] : []),
+      ],
+    });
+
+    it("shows the local-account link when the app has an unknown-domain provider and local accounts", async () => {
+      state.loginContext = withFallback();
+      const html = await (await get(`/login?login_challenge=${CH}`)).text();
+      expect(html).toContain('action="/login/identify"');
+      expect(html).toContain("Sign in with a local account");
+      expect(html).toContain(`href="/login?login_challenge=${CH}&amp;local=1"`);
+    });
+
+    it("no local-account link without an unknown-domain provider", async () => {
+      state.loginContext = { registered: true, application: app, providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("LOCAL", "local")] };
+      const html = await (await get(`/login?login_challenge=${CH}`)).text();
+      expect(html).not.toContain("Sign in with a local account");
+      state.loginContext = withFallback(false);
+      expect(await (await get(`/login?login_challenge=${CH}`)).text()).not.toContain("Sign in with a local account");
+    });
+
+    it("local=1 renders the e-mail and password form", async () => {
+      state.loginContext = withFallback();
+      const res = await get(`/login?login_challenge=${CH}&local=1`);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('action="/login/local"');
+      expect(html).toContain('name="email"');
+      expect(html).toContain('name="password"');
+      expect(html).not.toContain('action="/login/identify"');
+      expect(html).toContain(`href="/login?login_challenge=${CH}"`);
+    });
+
+    it("a wrong password in the local-account form shows that form again", async () => {
+      state.loginContext = withFallback();
+      const { cookie, token, html } = await csrfFrom(`/login?login_challenge=${CH}&local=1`);
+      expect(html).toContain('name="local" value="1"');
+      const res = await post("/login/local", { _csrf: token, login_challenge: CH, email: "admin@thermis.local", password: "nope", local: "1" }, cookie);
+      expect(res.status).toBe(401);
+      const again = await res.text();
+      expect(again).toContain("Incorrect e-mail or password.");
+      expect(again).toContain('name="password"');
+      expect(again).not.toContain('action="/login/identify"');
+    });
+
+    it("local=1 without a local provider shows the normal page", async () => {
+      state.loginContext = withFallback(false);
+      const html = await (await get(`/login?login_challenge=${CH}&local=1`)).text();
+      expect(html).toContain('action="/login/identify"');
+      expect(html).not.toContain('name="password"');
+    });
+
+    it("identify with an unregistered domain redirects to the unknown-domain provider", async () => {
+      state.loginContext = withFallback();
+      const { cookie, token } = await csrfFrom(`/login?login_challenge=${CH}`);
+      const res = await post("/login/identify", { _csrf: token, login_challenge: CH, email: "Budi@VendorX.com", action: "login" }, cookie);
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toBe(`/login/federate?login_challenge=${CH}&provider=b2c&login_hint=budi%40vendorx.com`);
+    });
+  });
+
   it("reuses the SSO session when its provider is allowed", async () => {
     state.loginRequest = { ...(state.loginRequest as object), skip: true, subject: "sub-1" };
     state.identity = { providerId: "id-corp", providerType: "ENTRA_ID", profile: { email: "a@corp" } };
@@ -194,6 +267,73 @@ describe("GET /login", () => {
     expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
     expect(named("acceptLogin")).toEqual([{ loginChallenge: CH, acceptOAuth2LoginRequest: { subject: "sub-1", context: { providerId: "id-corp", providerType: "ENTRA_ID", profile: { email: "a@corp" } } } }]);
     expect(events).toEqual([["LOGIN_SUCCESS", { clientId: "client-1", subject: "sub-1", reason: "sso_session" }]]);
+  });
+
+  describe("e-mail domain of an SSO session", () => {
+    const sso = (email: string | undefined, fallback: boolean) => {
+      state.loginRequest = { ...(state.loginRequest as object), skip: true, subject: "sub-1" };
+      state.identity = { providerId: "id-b2c", providerType: "AZURE_AD_B2C", profile: email ? { email } : {} };
+      state.homeRealm = { result: "unknown_domain" };
+      state.loginContext = {
+        registered: true,
+        application: app,
+        providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("AZURE_AD_B2C", "b2c", { hasEmailDomains: true, unknownDomainFallback: fallback }), P("LOCAL", "local")],
+      };
+    };
+
+    it("denies an SSO session from an unregistered domain at an app without an unknown-domain provider", async () => {
+      sso("budi@vendorx.com", false);
+      const res = await get(`/login?login_challenge=${CH}`);
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toContain("prompt=login");
+      expect(events).toEqual([["LOGIN_REJECTED", { clientId: "client-1", providerId: "id-b2c", reason: "session_domain_not_allowed_reauth" }]]);
+      expect(named("acceptLogin")).toEqual([]);
+
+      state.loginRequest = { ...(state.loginRequest as object), request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256&prompt=login" };
+      const denied = await get(`/login?login_challenge=${CH}`);
+      expect(denied.status).toBe(403);
+      expect(await denied.text()).toContain("Invalid e-mail domain. Use your company e-mail address.");
+      expect(events.at(-1)).toEqual(["LOGIN_REJECTED", { clientId: "client-1", reason: "session_domain_not_allowed" }]);
+    });
+
+    it("accepts that SSO session at an app whose unknown-domain provider is the session's provider", async () => {
+      sso("Budi@VendorX.com ", true);
+      const res = await get(`/login?login_challenge=${CH}`);
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
+      expect(named("homeRealm")).toEqual(["Budi@VendorX.com "]);
+      expect(events).toEqual([["LOGIN_SUCCESS", { clientId: "client-1", subject: "sub-1", reason: "sso_session" }]]);
+    });
+
+    it("checks the domain without the directory (Graph) lookup", async () => {
+      sso("budi@vendorx.com", true);
+      await get(`/login?login_challenge=${CH}`);
+      expect(named("homeRealmOptions")).toEqual([{ lookup: false }]);
+    });
+
+    it("accepts an SSO session whose user name is on a domain of its provider", async () => {
+      sso("budi@mail.vendorx.com", false);
+      state.identity = { providerId: "id-b2c", providerType: "AZURE_AD_B2C", profile: { email: "budi@mail.vendorx.com", preferred_username: "budi@affco.co.id" } };
+      state.homeRealm = (e: string) =>
+        e.endsWith("@affco.co.id") ? { result: "ok", email: e, provider: { id: "id-b2c", slug: "b2c", type: "AZURE_AD_B2C", name: "b2c" }, lookup: "skipped", passwordResetUrl: null, groupLabel: null } : { result: "unknown_domain" };
+      const res = await get(`/login?login_challenge=${CH}`);
+      expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
+    });
+
+    it("does not look up the domain for a provider without e-mail domains", async () => {
+      state.loginRequest = { ...(state.loginRequest as object), skip: true, subject: "sub-1" };
+      state.identity = { providerId: "id-corp", providerType: "ENTRA_ID", profile: { email: "a@vendorx.com" } };
+      const res = await get(`/login?login_challenge=${CH}`);
+      expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
+      expect(named("homeRealm")).toEqual([]);
+    });
+
+    it("accepts an SSO session without e-mail (the domain cannot be checked)", async () => {
+      sso(undefined, false);
+      const res = await get(`/login?login_challenge=${CH}`);
+      expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
+      expect(named("homeRealm")).toEqual([]);
+    });
   });
 
   it("asks Hydra to re-authenticate once when the session's provider is not allowed, then denies", async () => {
@@ -340,6 +480,76 @@ describe("federation", () => {
     entra: null,
     allowInsecure: true,
     ...extra,
+  });
+
+  describe("e-mail domain of a federation callback", () => {
+    let upstream: http.Server;
+    let issuer = "";
+    let sign: (claims: Record<string, unknown>) => Promise<string>;
+    let idToken = "";
+    beforeAll(async () => {
+      const { publicKey, privateKey } = await generateKeyPair("RS256");
+      const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "sig" };
+      upstream = http.createServer((req, res) => {
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/jwks") return void res.end(JSON.stringify({ keys: [jwk] }));
+        req.resume();
+        res.end(JSON.stringify({ id_token: idToken, access_token: "at", token_type: "Bearer", expires_in: 300 }));
+      });
+      await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
+      issuer = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+      sign = (claims) =>
+        new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuer(issuer).setAudience("thermis").setSubject("vendor-1").setIssuedAt().setExpirationTime("5m").sign(privateKey);
+    });
+    afterAll(() => void upstream.close());
+
+    const signIn = async (fallback: boolean, opts: { type?: string; hint?: string; claims?: Record<string, unknown> } = {}) => {
+      const type = opts.type ?? "GENERIC_OIDC";
+      state.provider = runtime({
+        type,
+        oidc: { ...runtime().oidc, issuer, authorizationEndpoint: `${issuer}/authorize`, tokenEndpoint: `${issuer}/token`, jwksUri: `${issuer}/jwks` },
+      });
+      state.loginContext = { registered: true, application: app, providers: [P(type, "corp", { hasEmailDomains: true, unknownDomainFallback: fallback }), P("LOCAL", "local")] };
+      if (typeof state.homeRealm !== "function") state.homeRealm = { result: "unknown_domain" };
+      const start = await get(`/login/federate?login_challenge=${CH}&provider=corp${opts.hint ? `&login_hint=${encodeURIComponent(opts.hint)}` : ""}`);
+      const q = new URL(start.headers.get("location")!).searchParams;
+      idToken = await sign({ nonce: q.get("nonce"), ...(opts.claims ?? { email: "budi@vendorx.com" }) });
+      const cookie = setCookies(start).find((c) => c.startsWith("thermis_fed_"))!.split(";")[0]!;
+      return get(`/federation/callback/corp?state=${q.get("state")}&code=abc`, cookie);
+    };
+
+    it("refuses a federation callback whose e-mail domain is not allowed", async () => {
+      const res = await signIn(false);
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain("Invalid e-mail domain. Use your company e-mail address.");
+      expect(named("homeRealm")).toEqual(["budi@vendorx.com"]);
+      expect(events.at(-1)).toEqual(["LOGIN_REJECTED", { clientId: "client-1", reason: "email_domain_not_allowed" }]);
+      expect(named("acceptLogin")).toEqual([]);
+      expect(named("resolveIdentity")).toEqual([]);
+      expect(named("homeRealmOptions")).toEqual([{ lookup: false }]);
+    });
+
+    it("retries an account mismatch before judging the e-mail domain", async () => {
+      const res = await signIn(false, { hint: "budi@affco.co.id", claims: { email: "other@vendorx.com" } });
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toBe(`/login/federate?login_challenge=${CH}&provider=corp&login_hint=budi%40affco.co.id&force=1`);
+      expect(named("homeRealm")).toEqual([]);
+    });
+
+    it("judges the callback by the typed address when the account answers to it", async () => {
+      state.homeRealm = (e: string) =>
+        e.endsWith("@affco.co.id") ? { result: "ok", email: e, provider: { id: "id-corp", slug: "corp", type: "ENTRA_ID", name: "corp" }, lookup: "skipped", passwordResetUrl: null, groupLabel: null } : { result: "unknown_domain" };
+      const res = await signIn(false, { type: "ENTRA_ID", hint: "budi@affco.co.id", claims: { email: "budi@mail.vendorx.com", upn: "budi@affco.co.id" } });
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
+    });
+
+    it("accepts the callback at the application's unknown-domain provider", async () => {
+      const res = await signIn(true);
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
+      expect(named("acceptLogin")).toHaveLength(1);
+    });
   });
 
   it("rejects bad input and providers the application does not accept", async () => {

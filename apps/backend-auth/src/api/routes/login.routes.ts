@@ -4,7 +4,7 @@ import { Router } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import type { LoginSessionContext } from "../../domain/consent-session.js";
 import type { Profile } from "../../domain/federation.js";
-import { decideHomeRealm } from "../../domain/home-realm.js";
+import { MESSAGES, decideHomeRealm } from "../../domain/home-realm.js";
 import { reauthenticationUrl } from "../../domain/reauth.js";
 import { challengeOf, limitStore, type FlowDeps, type FlowKit } from "../flow-kit.js";
 import { html } from "../views.js";
@@ -12,7 +12,7 @@ import { html } from "../views.js";
 export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
   const { env, hydra, api } = deps;
   const r = Router();
-  const { csrf, pub, page, errorPage, deny, loginGate, acceptLogin, federateHref, renderLogin, resetCookie, startPasswordReset } = kit;
+  const { csrf, pub, page, errorPage, deny, loginGate, acceptLogin, federateHref, renderLogin, resetCookie, startPasswordReset, domainAllowed } = kit;
 
   r.get("/login", async (req, res) => {
     const challenge = challengeOf(req.query.login_challenge);
@@ -40,6 +40,17 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
         }
         return deny(res, challenge, clientId, "provider_not_allowed", "Your current session was established with a sign-in method that this application does not accept. Sign out and sign in again.", ctx.application);
       }
+      // The e-mail domain must also lead to this provider in this application (a vendor who came
+      // in through another application's unknown-domain provider is not let in here).
+      const sessionProfile = (known?.profile ?? {}) as Profile;
+      if (known && !(await domainAllowed(ctx.providers, known.providerId, [sessionProfile.email, sessionProfile.preferred_username], { subject: lr.subject }))) {
+        const again = reauthenticationUrl(lr.request_url);
+        if (again) {
+          api.event("LOGIN_REJECTED", { clientId, providerId: known.providerId, reason: "session_domain_not_allowed_reauth" });
+          return res.redirect(303, again);
+        }
+        return deny(res, challenge, clientId, "session_domain_not_allowed", MESSAGES.invalidDomain, ctx.application);
+      }
       // Carry the profile over so this application's id_token gets the same claims as the first one.
       const context: LoginSessionContext | undefined = known ? { providerId: known.providerId, providerType: known.providerType, profile: known.profile as Profile } : undefined;
       const { redirect_to } = await hydra.acceptOAuth2LoginRequest({ loginChallenge: challenge, acceptOAuth2LoginRequest: { subject: lr.subject, ...(context ? { context } : {}) } });
@@ -54,7 +65,7 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
     if (only && only.type !== "LOCAL" && !only.hasEmailDomains) {
       return res.redirect(303, federateHref(challenge, only.slug));
     }
-    return renderLogin(res, req, challenge, ctx);
+    return renderLogin(res, req, challenge, ctx, { local: req.query.local === "1" });
   });
 
   const localLimiter = rateLimit({
@@ -83,7 +94,7 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
     if (!result.ok || !result.account) {
       api.event("LOGIN_FAILURE", { clientId, providerId: local.id, reason: result.reason ?? "invalid_credentials" });
       const message = result.reason === "locked" ? "This account is temporarily locked after repeated failed attempts. Try again later." : "Incorrect e-mail or password.";
-      return renderLogin(res, req, challenge, ctx, { error: message, email, ...(req.body?.step === "password" ? { step: "password" as const } : {}) });
+      return renderLogin(res, req, challenge, ctx, { error: message, email, ...(req.body?.step === "password" ? { step: "password" as const } : {}), local: req.body?.local === "1" });
     }
     const { subject } = await api.resolveIdentity({ providerId: local.id, upstreamSubject: result.account.id, email: result.account.email, displayName: result.account.displayName });
     const profile: Profile = { email: result.account.email, email_verified: true, name: result.account.displayName, preferred_username: result.account.email };

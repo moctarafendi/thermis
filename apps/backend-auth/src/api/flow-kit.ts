@@ -6,7 +6,7 @@ import type { Logger } from "pino";
 import { LoginGate, type AppInfo } from "../application/login-gate.js";
 import type { HydraAdminPort, LoginContext, ManagementApi } from "../application/ports.js";
 import type { LoginSessionContext } from "../domain/consent-session.js";
-import { usesHomeRealmDiscovery } from "../domain/home-realm.js";
+import { domainCheckApplies, sessionDomainAllowed, usesHomeRealmDiscovery, type Providers } from "../domain/home-realm.js";
 import type { AuthEnv } from "../env.js";
 import { Csrf, TransactionStore } from "./cookies.js";
 import { publicPath, publicUrl } from "./public-path.js";
@@ -37,7 +37,7 @@ const TYPE_LABEL: Record<string, string> = {
 
 export type FlowKit = ReturnType<typeof createFlowKit>;
 
-export function createFlowKit({ env, hydra, api }: FlowDeps) {
+export function createFlowKit({ env, hydra, api, logger }: FlowDeps) {
   const csrf = new Csrf(env.secureCookies);
   const txStore = new TransactionStore(env.COOKIE_SECRET, env.secureCookies, env.FEDERATION_TRANSACTION_SECONDS);
   const gate = new LoginGate(hydra, api);
@@ -54,6 +54,25 @@ export function createFlowKit({ env, hydra, api }: FlowDeps) {
 
   const deniedPage = (res: Response, redirectTo: string, userMessage: string, app?: AppInfo) =>
     page(res, 403, "Access denied", html`<h1>Access denied</h1><p class="muted">${userMessage}</p><a class="btn" href="${redirectTo}">Return to the application</a>`, app);
+
+  /**
+   * The e-mail domain rule of SSO sessions and federation callbacks (`sessionDomainAllowed`): the
+   * identity passes when any of its addresses passes (an Entra UPN and mail may differ). Asks the
+   * API for the domain's provider only, never the upstream directory, and only for providers that
+   * own e-mail domains. An identity without an address cannot be judged: it passes and is logged.
+   */
+  async function domainAllowed(providers: Providers, providerId: string, addresses: unknown[], log: Record<string, unknown>) {
+    if (!domainCheckApplies(providers, providerId)) return true;
+    const list = [...new Set(addresses.filter((a): a is string => typeof a === "string" && a.includes("@")))];
+    if (!list.length) {
+      logger.warn({ providerId, ...log }, "identity without e-mail: its domain cannot be checked");
+      return true;
+    }
+    for (const address of list) {
+      if (sessionDomainAllowed(await api.homeRealm(address, { lookup: false }), providers, providerId)) return true;
+    }
+    return false;
+  }
 
   /** Rejects the login request in Hydra and shows the access-denied page with a way back. */
   async function deny(res: Response, challenge: string, clientId: string | null, reason: string, userMessage: string, app?: AppInfo) {
@@ -89,7 +108,7 @@ export function createFlowKit({ env, hydra, api }: FlowDeps) {
    *    `step: "password"` is its second step for local accounts;
    *  - otherwise one button per provider plus the local e-mail/password form.
    */
-  function renderLogin(res: Response, req: Request, challenge: string, ctx: Required<LoginContext>, opts: { error?: string; email?: string; step?: "password" } = {}) {
+  function renderLogin(res: Response, req: Request, challenge: string, ctx: Required<LoginContext>, opts: { error?: string; email?: string; step?: "password"; local?: boolean } = {}) {
     const { error, email = "" } = opts;
     const token = csrf.issue(req, res);
     const local = ctx.providers.find((p) => p.type === "LOCAL");
@@ -103,6 +122,8 @@ export function createFlowKit({ env, hydra, api }: FlowDeps) {
             (p) => html`<a class="btn ${p.isDefault && !hrd ? "btn-primary" : ""}" href="${federateHref(challenge, p.slug)}">${p.label} <span class="provider-type">${TYPE_LABEL[p.type] ?? ""}</span></a>`,
           )}</div>`
         : "";
+
+    const loginHref = pub(`/login?login_challenge=${encodeURIComponent(challenge)}`);
 
     if (hrd && opts.step === "password" && local) {
       const body = html`
@@ -118,7 +139,29 @@ export function createFlowKit({ env, hydra, api }: FlowDeps) {
           <label class="check"><input type="checkbox" name="remember" value="1"> Keep me signed in on this device</label>
           <button class="btn btn-primary" type="submit">${local.label}</button>
         </form>
-        <p class="small"><a href="${pub(`/login?login_challenge=${encodeURIComponent(challenge)}`)}">Use a different e-mail address</a></p>`;
+        <p class="small"><a href="${loginHref}">Use a different e-mail address</a></p>`;
+      return page(res, error ? 401 : 200, "Sign in", body, app);
+    }
+
+    // With an unknown-domain provider, unregistered e-mail domains no longer reach the local
+    // password step: local accounts (administrators, break-glass) sign in through their own form.
+    const localLink = hrd && local && ctx.providers.some((p) => p.unknownDomainFallback);
+
+    if (localLink && opts.local) {
+      const body = html`
+        <h1>Sign in</h1>
+        <p class="muted">Sign in with a local account.</p>
+        ${alert}
+        <form method="post" action="${pub("/login/local")}" autocomplete="on">
+          <input type="hidden" name="_csrf" value="${token}">
+          <input type="hidden" name="login_challenge" value="${challenge}">
+          <input type="hidden" name="local" value="1">
+          <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" required autocomplete="username" value="${email}" ${email ? "" : "autofocus"}></div>
+          <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" required autocomplete="current-password" ${email ? "autofocus" : ""}></div>
+          <label class="check"><input type="checkbox" name="remember" value="1"> Keep me signed in on this device</label>
+          <button class="btn btn-primary" type="submit">${local.label}</button>
+        </form>
+        <p class="small"><a href="${loginHref}">Use your company e-mail address</a></p>`;
       return page(res, error ? 401 : 200, "Sign in", body, app);
     }
 
@@ -139,7 +182,8 @@ export function createFlowKit({ env, hydra, api }: FlowDeps) {
             <button class="btn" type="submit" name="action" value="forgot">Forgot password?</button>
           </div>
         </form>
-        ${others.length ? html`<div class="divider">or</div>${providerButtons(others)}` : ""}`;
+        ${others.length ? html`<div class="divider">or</div>${providerButtons(others)}` : ""}
+        ${localLink ? html`<p class="small"><a href="${pub(`/login?login_challenge=${encodeURIComponent(challenge)}&local=1`)}">Sign in with a local account</a></p>` : ""}`;
       return page(res, error ? 401 : 200, "Sign in", body, app);
     }
 
@@ -169,5 +213,5 @@ export function createFlowKit({ env, hydra, api }: FlowDeps) {
     return res.redirect(303, url);
   }
 
-  return { csrf, txStore, pub, callbackUrl, page, errorPage, deny, loginGate, acceptLogin, federateHref, renderLogin, resetCookie, startPasswordReset };
+  return { csrf, txStore, pub, callbackUrl, page, errorPage, deny, loginGate, acceptLogin, federateHref, renderLogin, resetCookie, startPasswordReset, domainAllowed };
 }
