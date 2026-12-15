@@ -28,7 +28,10 @@ rsync -a --delete \
   --exclude infra/docker/.env --exclude infra/docker/docker-compose.loadtest.yml --exclude .lt-code-secret \
   "$REPO/" "$DIR/"
 cd "$DIR"
+# infra/redis/source is kept byte for byte (.gitattributes -text, never converted) and the Redis
+# release has files with CRLF on purpose (deps/lua/etc/luavs.bat): leave it as it is.
 while IFS= read -r -d '' f; do
+  case "$f" in infra/redis/source/*) continue ;; esac
   grep -Iq $'\r' "$f" 2>/dev/null && sed -i 's/\r$//' "$f"
 done < <(git ls-files -z; git ls-files -z --others --exclude-standard)
 git ls-files -s | while read -r mode _ _ path; do
@@ -129,6 +132,7 @@ services:
     build: { network: host }
   redis:
     cpuset: "0,1"
+    build: { network: host }
 volumes:
   lt-pgdata:
 EOF
@@ -137,7 +141,7 @@ EOF
 C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile redis"
 $C config -q
 echo "== build $(date +%T)"
-$C build api auth portal gateway 2>&1 | grep -E "ERROR|failed|Built" || true
+$C build api auth portal gateway redis 2>&1 | grep -E "ERROR|failed|Built" || true
 $C up -d --force-recreate postgres redis hydra gateway api auth portal 2>&1 | grep -E "Error|error|not met" || true
 for _ in $(seq 1 90); do
   h=$($C ps --format '{{.Service}}={{.Health}}' api auth gateway 2>/dev/null | sort | tr '\n' ' ')

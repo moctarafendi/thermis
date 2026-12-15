@@ -121,8 +121,8 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
   when the token was granted that scope. Keys are an HMAC of the token: neither memory nor the store
   holds a token. Concurrent lookups of one token share one call to Redis or Hydra (single flight).
   - `memory`: per process, `TOKEN_CACHE_SECONDS` (5).
-  - `store`: one cache for all gateway instances through **Redis** (8.2 in docker-compose;
-    any Redis-protocol server works; `EVAL` must be allowed): `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`,
+  - `store`: one cache for all gateway instances through **Redis** (8.2 in docker-compose, built
+    from the official release source in `infra/redis/source`; any Redis-protocol server works; `EVAL` must be allowed): `CACHE_STORE_URL=redis[s]://:<password>@host:6379/0`,
     `CACHE_KEY_SECRET` (the same on every instance and on the api), entries for
     `CACHE_STORE_TTL_SECONDS` (300, at most 3600) behind a 1-second memory layer. Redis runs with
     `maxmemory-policy volatile-ttl` (cache entries are evicted before revocation markers).

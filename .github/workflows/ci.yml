@@ -26,6 +26,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # infra/redis/source must be the official Redis release byte for byte, with its executable bits
+      # (infra/redis/README.md). --upstream also downloads that release and checks the recorded lists
+      # against it. The scripts' tests also run under BusyBox, which the Redis image build uses.
+      - name: Redis source
+        run: |
+          bash scripts/vendor/redis-vendor.test.sh
+          bash scripts/vendor/redis-verify.sh --upstream
+          docker run --rm -v "$PWD/scripts/vendor:/t:ro" alpine:3.22 \
+            sh -c "apk add -q --no-cache bash git tar gzip curl && bash /t/redis-vendor.test.sh"
       # Yarn 4 is committed in .yarn/releases (yarnPath); corepack provides the `yarn` shim.
       - run: corepack enable
       - uses: actions/setup-node@v4

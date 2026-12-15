@@ -297,6 +297,9 @@ case.
 2. Install the certificate (section 4) and Nginx (section 2).
 3. On the Docker host: update `infra/docker/.env` (section 8), deploy this revision of the code
    (it contains the Backend Auth and Management API fixes), then `docker compose up -d --build`.
+   With the shared cache (`GATEWAY_TOKEN_CACHE=store`), also `docker compose --profile redis build redis`
+   and `docker compose --profile redis up -d redis`: Redis is built from `infra/redis/source`
+   (`infra/redis/README.md`); set `REDIS_BASE_IMAGE` to the Harbor mirror of `alpine:3.22`.
 4. Firewall (section 7).
 5. On the Nginx server: render and enable the config (section 3).
 6. Register the Entra redirect URI(s) (section 9).
