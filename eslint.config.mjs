@@ -14,6 +14,7 @@ export default tseslint.config(
       "**/generated/**",
       "scripts/loadtest/**/*.k6.js", // k6 runtime (open(), __ENV), not Node
       "scripts/loadtest/results/**",
+      "**/*.sh", // shell scripts (e.g. scripts/vendor/*.test.sh match **/*.test.* below)
     ],
   },
   js.configs.recommended,
