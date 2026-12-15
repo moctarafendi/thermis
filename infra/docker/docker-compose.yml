@@ -395,18 +395,25 @@ services:
     restart: unless-stopped
 
   # --- Optional shared cache: docker compose --profile redis up -d -----------------------------------
-  # Redis 8.2 for TOKEN_CACHE=store, so every gateway shares one
-  # cache, plus the api's revocation markers and the shared rate-limit counters. Set REDIS_PASSWORD,
+  # Redis 8.2 for TOKEN_CACHE=store, so every gateway shares one cache, plus the api's revocation
+  # markers and the shared rate-limit counters. Built from the official release source kept in
+  # infra/redis/source (infra/redis/README.md), verified against its checksums and compiled without
+  # network access; only the base image (REDIS_BASE_IMAGE) comes from a registry. Set REDIS_PASSWORD,
   # then GATEWAY_TOKEN_CACHE=store, CACHE_STORE_URL=redis://:<password>@redis:6379/0 and
   # CACHE_KEY_SECRET in .env. Cache only: no persistence. When full, volatile-ttl evicts the keys
   # closest to expiry first: cache entries (minutes) go before the API's revocation markers (24 h).
   # Production: REDIS_MAXMEMORY=512mb (about 100 MB at the expected peak with a 5-minute TTL).
-  # The module files bundled in the image (search, JSON, bloom, time series) are not loaded (no config
-  # file; only the built-in vectorset type is present), and the image's root entrypoint is bypassed
-  # (user redis), as the container drops every capability.
+  # Built without modules (only the built-in vectorset type) and without TLS; it runs as user redis
+  # (uid 999) under tini, as the container drops every capability.
   redis:
     <<: *hardening
-    image: redis:8.2.13-alpine
+    build:
+      context: ../..
+      dockerfile: infra/docker/redis.Dockerfile
+      args:
+        <<: *build-proxy
+        BASE_IMAGE: ${REDIS_BASE_IMAGE:-alpine:3.22}
+    image: thermis-redis:local
     user: redis
     profiles: [redis]
     environment:
