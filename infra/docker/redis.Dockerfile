@@ -14,7 +14,7 @@ ARG BASE_IMAGE=alpine:3.22
 FROM ${BASE_IMAGE} AS build
 RUN apk add --no-cache build-base linux-headers bash
 COPY infra/redis /build/redis
-COPY scripts/vendor/redis-verify.sh /build/redis-verify.sh
+COPY scripts/vendor/redis-verify.sh scripts/vendor/vendor-verify.sh /build/
 # Verify first: a source that differs from the release (one byte is enough) stops the build. The
 # executable bits come from the release list, because a build context from Windows may lack them.
 RUN --network=none REDIS_VENDOR_DIR=/build/redis bash /build/redis-verify.sh \
