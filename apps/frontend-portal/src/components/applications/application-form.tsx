@@ -422,6 +422,7 @@ export function ProvidersSection({ form }: { form: AppForm }) {
   const providers = useProviders();
   const selected = useWatch({ control, name: "identityProviders.providerIds" }) ?? [];
   const def = useWatch({ control, name: "identityProviders.defaultProviderId" });
+  const fallback = useWatch({ control, name: "identityProviders.unknownDomainProviderId" });
   if (type === "M2M") {
     return <Hint>Machine-to-machine applications authenticate with their own credentials and never sign users in, so no identity provider is assigned.</Hint>;
   }
@@ -442,6 +443,7 @@ export function ProvidersSection({ form }: { form: AppForm }) {
                   const next = c ? [...selected, p.id] : selected.filter((x) => x !== p.id);
                   form.setValue("identityProviders.providerIds", next, { shouldValidate: formState.isSubmitted });
                   if (!c && def === p.id) form.setValue("identityProviders.defaultProviderId", undefined);
+                  if (!c && fallback === p.id) form.setValue("identityProviders.unknownDomainProviderId", undefined, { shouldDirty: true });
                   if (c && next.length === 1) form.setValue("identityProviders.defaultProviderId", p.id);
                 }}
                 className="mt-0.5"
@@ -461,9 +463,33 @@ export function ProvidersSection({ form }: { form: AppForm }) {
         })}
       </div>
       {available.length === 0 && <p className="text-sm text-muted-foreground">No identity providers configured yet.</p>}
+      <Field
+        label="Unknown e-mail domains go to"
+        hint="E-mail addresses whose domain is not registered are sent to this provider."
+        error={errAt(formState.errors, "identityProviders.unknownDomainProviderId")}
+        className="max-w-md"
+      >
+        <Select
+          value={fallback ?? NO_FALLBACK}
+          onValueChange={(v) => form.setValue("identityProviders.unknownDomainProviderId", v === NO_FALLBACK ? undefined : v, { shouldDirty: true })}
+        >
+          <SelectTrigger aria-label="Unknown e-mail domains go to"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_FALLBACK}>— (local accounts or error)</SelectItem>
+            {available
+              .filter((p) => selected.includes(p.id) && p.type !== "LOCAL")
+              .map((p) => (
+                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+              ))}
+          </SelectContent>
+        </Select>
+      </Field>
     </div>
   );
 }
+
+/** Select value of "no unknown-domain provider" (Radix Select items cannot have an empty value). */
+const NO_FALLBACK = "none";
 
 // ─────────────────────────────── Step 4 ───────────────────────────────
 

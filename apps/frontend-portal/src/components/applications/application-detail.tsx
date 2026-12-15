@@ -72,7 +72,11 @@ export function toInput(d: ApplicationDetail): ApplicationInput {
       requireConsent: d.oauth.requireConsent,
       requirePkce: d.oauth.requirePkce,
     },
-    identityProviders: { providerIds: d.identityProviders.providerIds, ...(d.identityProviders.defaultProviderId ? { defaultProviderId: d.identityProviders.defaultProviderId } : {}) },
+    identityProviders: {
+      providerIds: d.identityProviders.providerIds,
+      ...(d.identityProviders.defaultProviderId ? { defaultProviderId: d.identityProviders.defaultProviderId } : {}),
+      ...(d.identityProviders.unknownDomainProviderId ? { unknownDomainProviderId: d.identityProviders.unknownDomainProviderId } : {}),
+    },
     token: {
       ...(d.token.tokenPolicyId ? { tokenPolicyId: d.token.tokenPolicyId } : {}),
       ...(d.token.accessTokenTtl !== undefined ? { accessTokenTtl: d.token.accessTokenTtl } : {}),

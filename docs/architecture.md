@@ -220,6 +220,25 @@ sequenceDiagram
   H-->>App: Hydra-issued tokens (upstream tokens are discarded)
 ```
 
+### E-mail first and unknown e-mail domains
+
+When a provider of the application owns an e-mail domain, the login page asks for the e-mail first
+(`domain/home-realm.ts`, `decideHomeRealm`). A registered domain goes to its provider. An unregistered
+domain goes to the application's **unknown-domain provider** when one is set (portal: *Unknown e-mail
+domains go to*; column `ApplicationIdentityProvider.isUnknownDomainFallback`, at most one per
+application, never the local provider). For example, UL360 sends vendors with their own company
+domains to Azure AD B2C. "Continue" federates there with `login_hint`, and "Forgot password?" opens
+that provider's password reset page. Without the setting, unregistered domains go to the local
+password step, or are refused when the application has no local accounts (as before). With the
+setting, local accounts sign in through a separate *Sign in with a local account* link
+(`/login?login_challenge=…&local=1`), so the page never reveals whether an address is a local
+account. The same domain rule (`sessionDomainAllowed`) is applied to SSO sessions and federation
+callbacks of providers that own domains. A session from an unregistered domain obtained through one
+application does not open another application without that setting. Hydra first asks the user to
+sign in again (`session_domain_not_allowed_reauth`), then refuses (`session_domain_not_allowed`).
+A callback is refused with `email_domain_not_allowed`. Identities without an e-mail are let through
+and logged.
+
 ### Administrator sign-in (dogfooding)
 
 The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy (`apps/backend-api/src/scripts/seed.ts`:
