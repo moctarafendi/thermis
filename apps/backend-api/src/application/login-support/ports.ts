@@ -6,7 +6,7 @@ import type { ClientPolicy } from "../../domain/token-hook/token-hook.js";
 export interface LoginContextRow {
   application: { id: string; name: string; status: string; type: string; requirePkce: boolean; logoUrl: string | null };
   /** Ordered by display order. */
-  providers: { id: string; slug: string; name: string; type: string; status: string; loginButtonLabel: string | null; isDefault: boolean; activeEmailDomains: number }[];
+  providers: { id: string; slug: string; name: string; type: string; status: string; loginButtonLabel: string | null; isDefault: boolean; isUnknownDomainFallback: boolean; passwordResetUrl: string | null; activeEmailDomains: number }[];
 }
 
 export interface EmailDomainRoute {

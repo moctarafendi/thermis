@@ -119,7 +119,7 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ registered: true, application: { id: webApp.id, name: `IT Internal Web ${suffix}`, status: "ACTIVE", type: "WEB", requirePkce: true, logoUrl: null } });
     const mine = res.body.providers.find((x: { id: string }) => x.id === provider.id);
-    expect(mine).toEqual({ id: provider.id, slug: provider.slug, name: `IT Internal IdP ${suffix}`, type: "GENERIC_OIDC", label: "Sign in with IT", isDefault: false, hasEmailDomains: true });
+    expect(mine).toEqual({ id: provider.id, slug: provider.slug, name: `IT Internal IdP ${suffix}`, type: "GENERIC_OIDC", label: "Sign in with IT", isDefault: false, hasEmailDomains: true, unknownDomainFallback: false, passwordResetUrl: "https://reset.example.com" });
     expect(res.body.providers.find((x: { id: string }) => x.id === localProviderId)).toMatchObject({ isDefault: true, type: "LOCAL" });
 
     expect((await call("get", `/v1/login-context?client_id=it-unknown-${suffix}`)).body).toEqual({ registered: false });
@@ -133,6 +133,25 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     const fresh = await call("get", `/v1/login-context?client_id=${webApp.clientId}`);
     expect(fresh.body.providers.some((x: { id: string }) => x.id === provider.id)).toBe(false);
     await h.ctx.db.identityProvider.update({ where: { id: provider.id }, data: { status: "ACTIVE" } });
+  });
+
+  it("login context marks the unknown-domain provider", async () => {
+    const res = await admin.post("/api/applications", {
+      general: { name: `IT Internal Fallback ${suffix}`, type: "WEB", owner: "QA", businessDomain: "Ops", environment: "DEVELOPMENT" },
+      oauth: {
+        tokenEndpointAuthMethod: "client_secret_basic",
+        grantTypes: ["authorization_code"],
+        redirectUris: ["https://it-int.example.com/cb"],
+        scopes: ["openid", "email"],
+        requirePkce: true,
+      },
+      identityProviders: { providerIds: [localProviderId, provider.id], unknownDomainProviderId: provider.id },
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    apps.push(res.body.application.id);
+    const ctx = await call("get", `/v1/login-context?client_id=${res.body.clientId}`);
+    expect(ctx.body.providers.find((x: { id: string }) => x.id === provider.id)).toMatchObject({ unknownDomainFallback: true, passwordResetUrl: "https://reset.example.com" });
+    expect(ctx.body.providers.find((x: { id: string }) => x.id === localProviderId)).toMatchObject({ unknownDomainFallback: false });
   });
 
   it("routes an e-mail to the provider that owns its domain", async () => {

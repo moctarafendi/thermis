@@ -99,6 +99,7 @@ export function toApplicationDetail(app: Application, live: OAuth2Client | null,
     clientCredentialsTtl: lifespan("client_credentials_grant_access_token_lifespan", p?.clientCredentialsTtl ?? 3600),
   };
   const defaultProvider = app.identityProviders.find((x) => x.isDefault)?.providerId;
+  const unknownDomainProvider = app.identityProviders.find((x) => x.isUnknownDomainFallback)?.providerId;
   const sortedAudiences = app.audiences.map((a) => a.apiResource);
   return {
     id: app.id,
@@ -135,6 +136,7 @@ export function toApplicationDetail(app: Application, live: OAuth2Client | null,
     identityProviders: {
       providerIds: app.identityProviders.map((x) => x.providerId),
       ...(defaultProvider ? { defaultProviderId: defaultProvider } : {}),
+      ...(unknownDomainProvider ? { unknownDomainProviderId: unknownDomainProvider } : {}),
       providers: app.identityProviders.map((x) => ({ id: x.provider.id, name: x.provider.name, type: x.provider.type })),
     },
     token: {

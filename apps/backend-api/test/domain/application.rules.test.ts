@@ -141,6 +141,34 @@ describe("resolveReferences", () => {
   });
 });
 
+describe("unknown-domain provider", () => {
+  const prov = (id: string, type: CatalogReferences["providers"][number]["type"], status: CatalogReferences["providers"][number]["status"]) => ({ id, name: id.toUpperCase(), type, status });
+  const data = (ids: string[], fallback: string) => ({ ...input(), identityProviders: { providerIds: ids, unknownDomainProviderId: fallback } }) as ApplicationData;
+  const pathsOf = (fn: () => unknown) => {
+    try {
+      fn();
+      return [];
+    } catch (err) {
+      return (err as { details: { path: string; message: string }[] }).details.filter((d) => d.path === "identityProviders.unknownDomainProviderId").map((d) => d.message);
+    }
+  };
+
+  it("refuses the local provider as unknown-domain provider", () => {
+    const c = catalog({ providers: [prov("local", "LOCAL", "ACTIVE"), prov("b2c", "AZURE_AD_B2C", "ACTIVE")] });
+    expect(pathsOf(() => resolveReferences(data(["local", "b2c"], "local"), c))).toEqual(["'LOCAL' is the local account provider; unknown e-mail domains cannot go to it"]);
+  });
+
+  it("refuses a disabled unknown-domain provider", () => {
+    const c = catalog({ providers: [prov("b2c", "AZURE_AD_B2C", "DISABLED")] });
+    expect(pathsOf(() => resolveReferences(data(["b2c"], "b2c"), c))).toEqual(["'B2C' is disabled"]);
+  });
+
+  it("accepts a DRAFT unknown-domain provider", () => {
+    const c = catalog({ providers: [prov("b2c", "AZURE_AD_B2C", "DRAFT")] });
+    expect(() => resolveReferences(data(["b2c"], "b2c"), c)).not.toThrow();
+  });
+});
+
 describe("application lifecycle rules", () => {
   it("rejects stale versions and type changes", () => {
     expect(() => assertCanUpdate(app(), input(), 2)).toThrow(expect.objectContaining({ code: "VERSION_CONFLICT" }));

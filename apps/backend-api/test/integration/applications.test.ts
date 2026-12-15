@@ -143,6 +143,49 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     await admin.post(`/api/applications/${id}/enable`).expect(200);
   }, 30_000);
 
+  describe("unknown-domain provider", () => {
+    const extra: string[] = [];
+    afterAll(async () => {
+      for (const id of extra) await h.ctx.db.identityProvider.delete({ where: { id } }).catch(() => undefined);
+    });
+    const draftProvider = async (name: string) => {
+      const p = await h.ctx.db.identityProvider.create({ data: { name, slug: `it-udp-${name.toLowerCase()}-${Date.now().toString(36)}`, type: "AZURE_AD_B2C", status: "DRAFT" } });
+      extra.push(p.id);
+      return p.id;
+    };
+    const withProviders = (name: string, providerIds: string[], unknownDomainProviderId: string) => ({
+      ...webApp(name),
+      identityProviders: { providerIds, defaultProviderId: localProviderId, unknownDomainProviderId },
+    });
+    let appId: string;
+    let a: string;
+    let b: string;
+
+    it("stores and returns the unknown-domain provider", async () => {
+      a = await draftProvider("A");
+      b = await draftProvider("B");
+      const res = await admin.post("/api/applications", withProviders("IT Unknown Domain", [localProviderId, a, b], b));
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      appId = res.body.application.id;
+      created.push(appId);
+      const detail = await admin.get(`/api/applications/${appId}`);
+      expect(detail.body.identityProviders.unknownDomainProviderId).toBe(b);
+      const history = await admin.get(`/api/applications/${appId}/history`);
+      expect(history.body[0].snapshot.application.identityProviders.unknownDomainProviderId).toBe(b);
+    });
+
+    it("keeps at most one unknown-domain provider", async () => {
+      const detail = await admin.get(`/api/applications/${appId}`);
+      const upd = await admin.put(`/api/applications/${appId}`, { ...withProviders("IT Unknown Domain", [localProviderId, a, b], a), version: detail.body.version });
+      expect(upd.status, JSON.stringify(upd.body)).toBe(200);
+      const rows = await h.ctx.db.applicationIdentityProvider.findMany({ where: { applicationId: appId, isUnknownDomainFallback: true } });
+      expect(rows.map((r) => r.providerId)).toEqual([a]);
+      expect((await admin.get(`/api/applications/${appId}`)).body.identityProviders.unknownDomainProviderId).toBe(a);
+      const history = await admin.get(`/api/applications/${appId}/history`);
+      expect(history.body[0].changeSummary).toContain("unknownDomainProvider");
+    });
+  });
+
   it("enforces RBAC: auditors can read but not write", async () => {
     expect((await auditor.get("/api/applications")).status).toBe(200);
     const res = await auditor.post("/api/applications", webApp("Nope"));

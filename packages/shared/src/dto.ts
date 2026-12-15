@@ -118,7 +118,7 @@ export interface ApplicationDetail {
     requireConsent: boolean;
     requirePkce: boolean;
   };
-  identityProviders: { providerIds: string[]; defaultProviderId?: string; providers: ProviderRef[] };
+  identityProviders: { providerIds: string[]; defaultProviderId?: string; unknownDomainProviderId?: string; providers: ProviderRef[] };
   token: {
     tokenPolicyId?: string;
     tokenPolicyName?: string;

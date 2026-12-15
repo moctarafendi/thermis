@@ -463,12 +463,15 @@ model ProviderHealthCheck {
 }
 
 model ApplicationIdentityProvider {
-  applicationId String           @db.Uuid
-  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  providerId    String           @db.Uuid
-  provider      IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  isDefault     Boolean          @default(false)
-  createdAt     DateTime         @default(now())
+  applicationId           String           @db.Uuid
+  application             Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  providerId              String           @db.Uuid
+  provider                IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  isDefault               Boolean          @default(false)
+  // E-mail addresses whose domain is not registered go to this provider (at most one per
+  // application; e.g. UL360 -> Azure AD B2C). Without it they go to local accounts or are refused.
+  isUnknownDomainFallback Boolean          @default(false)
+  createdAt               DateTime         @default(now())
 
   @@id([applicationId, providerId])
 }

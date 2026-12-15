@@ -51,6 +51,10 @@ export class LoginPageService {
           // Home-realm discovery: the login page asks for the e-mail first when any
           // provider of the application owns an e-mail domain.
           hasEmailDomains: p.activeEmailDomains > 0,
+          // E-mail addresses of unregistered domains go to this provider ("Continue" and
+          // "Forgot password?" both use it); without one they go to local accounts or are refused.
+          unknownDomainFallback: p.isUnknownDomainFallback,
+          passwordResetUrl: p.passwordResetUrl,
         })),
     };
   }
@@ -59,8 +63,10 @@ export class LoginPageService {
    * Home-realm discovery (port of the Duende login `OnPost`): validates the e-mail, finds the
    * provider that owns its domain and optionally confirms the account exists upstream.
    * The login app decides what to do with the answer (it knows the application's providers).
+   * `lookup: false` skips the upstream directory: the login app only needs the domain's provider
+   * when it checks the e-mail of an SSO session or a federation callback.
    */
-  async homeRealm(rawEmail: string) {
+  async homeRealm(rawEmail: string, options: { lookup?: boolean } = {}) {
     const email = normaliseEmail(rawEmail);
     if (!email) return { result: "invalid_email" };
     const row = await this.repository.findEmailDomainRoute(emailDomainOf(email));
@@ -70,9 +76,9 @@ export class LoginPageService {
     const p = row.provider;
 
     let lookup: "found" | "not_found" | "unavailable" | "skipped" = "skipped";
-    const target = p.userLookupEnabled ? directoryTargetOf(p, (envelope) => this.vault.decrypt(envelope, secretContext(p.id))) : null;
+    const target = p.userLookupEnabled && options.lookup !== false ? directoryTargetOf(p, (envelope) => this.vault.decrypt(envelope, secretContext(p.id))) : null;
     if (target) lookup = await this.directory.userExists(target, email);
-    else if (p.userLookupEnabled) this.log.warn({ providerId: p.id }, "user lookup is enabled but the provider has no usable client credentials / tenant");
+    else if (p.userLookupEnabled && options.lookup !== false) this.log.warn({ providerId: p.id }, "user lookup is enabled but the provider has no usable client credentials / tenant");
 
     return {
       result: "ok",

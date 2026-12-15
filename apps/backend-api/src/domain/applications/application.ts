@@ -65,6 +65,8 @@ export interface ApplicationClaim {
 export interface ProviderAssignment {
   providerId: string;
   isDefault: boolean;
+  /** E-mail addresses of unregistered domains go to this provider (at most one per application). */
+  isUnknownDomainFallback: boolean;
   provider: { id: string; name: string; type: IdentityProviderType };
 }
 
@@ -133,7 +135,7 @@ export interface ApplicationListItem {
 export interface CatalogReferences {
   scopes: { id: string; name: string; apiResource: { name: string; enabled: boolean } | null }[];
   apiResources: { id: string; name: string; audience: string; enabled: boolean }[];
-  providers: { id: string; name: string; status: ProviderStatus }[];
+  providers: { id: string; name: string; type: IdentityProviderType; status: ProviderStatus }[];
   /** The requested token policy, or the default (system) policy when none was requested. */
   tokenPolicy: TokenPolicy | null;
 }

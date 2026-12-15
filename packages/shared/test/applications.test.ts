@@ -71,6 +71,23 @@ describe("application profile rules", () => {
   });
 });
 
+describe("unknown-domain provider", () => {
+  const A = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+  const B = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+
+  it("rejects an unknown-domain provider that is not assigned", () => {
+    expect(errors({ ...base, identityProviders: { providerIds: [A], unknownDomainProviderId: B } })).toEqual([
+      "identityProviders.unknownDomainProviderId: Unknown-domain provider must be one of the assigned providers",
+    ]);
+  });
+
+  it("accepts an unknown-domain provider among the assigned ones", () => {
+    const r = applicationInputSchema.safeParse({ ...base, identityProviders: { providerIds: [A, B], unknownDomainProviderId: B } });
+    expect(r.success).toBe(true);
+    expect(r.success && r.data.identityProviders.unknownDomainProviderId).toBe(B);
+  });
+});
+
 describe("redirect URI validation", () => {
   it.each([
     ["https://app.example.com/cb", "WEB", "PRODUCTION", true],

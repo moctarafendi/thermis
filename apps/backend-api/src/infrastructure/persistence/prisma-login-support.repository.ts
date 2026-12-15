@@ -43,6 +43,8 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
         status: p.provider.status,
         loginButtonLabel: p.provider.loginButtonLabel,
         isDefault: p.isDefault,
+        isUnknownDomainFallback: p.isUnknownDomainFallback,
+        passwordResetUrl: p.provider.passwordResetUrl,
         activeEmailDomains: p.provider._count.emailDomains,
       })),
     };

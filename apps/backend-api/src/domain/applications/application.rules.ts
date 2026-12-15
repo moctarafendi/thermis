@@ -92,6 +92,14 @@ export function resolveReferences(data: ApplicationData, catalog: CatalogReferen
     if (!prov) issues.push({ path: `identityProviders.providerIds.${i}`, message: "Unknown identity provider" });
     else if (prov.status === "DISABLED") issues.push({ path: `identityProviders.providerIds.${i}`, message: `'${prov.name}' is disabled` });
   });
+  // Unknown e-mail domains may go to any assigned provider (DRAFT included, like the assignment
+  // itself) except local accounts and disabled providers. Shared validation checks it is assigned.
+  const fallback = providers.find((x) => x.id === data.identityProviders.unknownDomainProviderId);
+  if (fallback?.type === "LOCAL") {
+    issues.push({ path: "identityProviders.unknownDomainProviderId", message: `'${fallback.name}' is the local account provider; unknown e-mail domains cannot go to it` });
+  } else if (fallback?.status === "DISABLED") {
+    issues.push({ path: "identityProviders.unknownDomainProviderId", message: `'${fallback.name}' is disabled` });
+  }
   if (!policy) issues.push({ path: "token.tokenPolicyId", message: data.token.tokenPolicyId ? "Unknown token policy" : "No default token policy exists; run the seed" });
   if (issues.length) throw AppError.validation(issues);
 

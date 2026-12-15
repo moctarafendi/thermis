@@ -11,6 +11,7 @@ export interface BusinessSnapshot {
   environment: string;
   identityProviders: string[];
   defaultProvider: string | null;
+  unknownDomainProvider: string | null;
   claims: string[];
   tokenPolicyId: string | null;
   requirePkce: boolean;
@@ -32,6 +33,7 @@ export function businessSnapshot(app: Application): BusinessSnapshot {
     environment: app.environment,
     identityProviders: app.identityProviders.map((p) => p.providerId).sort(),
     defaultProvider: app.identityProviders.find((p) => p.isDefault)?.providerId ?? null,
+    unknownDomainProvider: app.identityProviders.find((p) => p.isUnknownDomainFallback)?.providerId ?? null,
     claims: app.claims.map((c) => `${c.claimName}=${c.source}:${c.value}@${c.target}`).sort(),
     tokenPolicyId: app.tokenPolicyId,
     requirePkce: app.requirePkce,
@@ -61,6 +63,7 @@ export function businessSnapshotFromData(data: ApplicationData, refs: ResolvedRe
     environment: data.general.environment,
     identityProviders: [...refs.providerIds].sort(),
     defaultProvider: data.identityProviders.defaultProviderId ?? null,
+    unknownDomainProvider: data.identityProviders.unknownDomainProviderId ?? null,
     claims: data.token.claims.map((c) => `${c.claimName}=${c.source}:${c.value}@${c.target}`).sort(),
     tokenPolicyId: refs.tokenPolicyId,
     requirePkce: data.oauth.requirePkce,

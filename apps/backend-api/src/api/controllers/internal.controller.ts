@@ -46,6 +46,8 @@ export interface InternalAuth {
 
 const clientIdQuery = z.string().min(1).max(200);
 const emailBody = z.object({ email: z.string().max(400) });
+/** `lookup: false`: the domain route only, without asking Microsoft Graph (SSO / callback checks). */
+const homeRealmBody = emailBody.extend({ lookup: z.boolean().optional() });
 
 const resolveBody = z.object({
   providerId: z.string().uuid(),
@@ -89,7 +91,10 @@ export function internalController(services: InternalServices, auth: InternalAut
   // ───────────────────────── login / consent support ─────────────────────────
 
   r.get("/v1/login-context", svc, async (req, res) => res.json(await loginPage.loginContext(parse(clientIdQuery, req.query.client_id))));
-  r.post("/v1/home-realm", svc, async (req, res) => res.json(await loginPage.homeRealm(parse(emailBody, req.body).email)));
+  r.post("/v1/home-realm", svc, async (req, res) => {
+    const body = parse(homeRealmBody, req.body);
+    res.json(await loginPage.homeRealm(body.email, { lookup: body.lookup ?? true }));
+  });
   r.get("/v1/consent-context", svc, async (req, res) => res.json(await loginPage.consentContext(parse(clientIdQuery, req.query.client_id))));
   r.get("/v1/providers/by-slug/:slug", svc, async (req, res) => {
     const body = await loginPage.providerBySlug(parse(z.string().regex(/^[a-z0-9-]{1,50}$/), req.params.slug));

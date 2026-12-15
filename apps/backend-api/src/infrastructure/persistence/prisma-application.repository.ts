@@ -161,7 +161,12 @@ class PrismaApplicationUnitOfWork implements ApplicationUnitOfWork {
     if (refs.audienceIds.length) await tx.applicationAudience.createMany({ data: refs.audienceIds.map((apiResourceId) => ({ applicationId, apiResourceId })) });
     if (refs.providerIds.length) {
       await tx.applicationIdentityProvider.createMany({
-        data: refs.providerIds.map((providerId) => ({ applicationId, providerId, isDefault: providerId === data.identityProviders.defaultProviderId })),
+        data: refs.providerIds.map((providerId) => ({
+          applicationId,
+          providerId,
+          isDefault: providerId === data.identityProviders.defaultProviderId,
+          isUnknownDomainFallback: providerId === data.identityProviders.unknownDomainProviderId,
+        })),
       });
     }
     if (data.token.claims.length) {

@@ -152,6 +152,8 @@ export const oauthSchema = z.object({
 export const identityProvidersSchema = z.object({
   providerIds: z.array(z.string().uuid()).max(20).default([]),
   defaultProviderId: z.string().uuid().optional(),
+  /** E-mail addresses whose domain is not registered go to this provider (instead of local accounts). */
+  unknownDomainProviderId: z.string().uuid().optional(),
 });
 
 export const claimSchema = z.object({
@@ -309,6 +311,9 @@ export function validateApplicationProfile(input: ApplicationBase, ctx: z.Refine
 
   if (identityProviders.defaultProviderId && !identityProviders.providerIds.includes(identityProviders.defaultProviderId)) {
     issue(["identityProviders", "defaultProviderId"], "Default provider must be one of the assigned providers");
+  }
+  if (identityProviders.unknownDomainProviderId && !identityProviders.providerIds.includes(identityProviders.unknownDomainProviderId)) {
+    issue(["identityProviders", "unknownDomainProviderId"], "Unknown-domain provider must be one of the assigned providers");
   }
   if (userFacing && identityProviders.providerIds.length === 0) {
     issue(["identityProviders", "providerIds"], "Assign at least one identity provider");
