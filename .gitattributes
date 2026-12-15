@@ -2,3 +2,7 @@
 # WSL straight from /mnt/c and on the Linux servers, where a CRLF line ending breaks them.
 *.sh text eol=lf
 scripts/loadtest/wsl/*.py text eol=lf
+# Redis source (infra/redis/README.md) is kept byte for byte: no line-ending conversion on any OS.
+infra/redis/source/** -text
+# Its checksum list and lock file are read by scripts/vendor/redis-verify.sh: always LF.
+infra/redis/redis.* text eol=lf

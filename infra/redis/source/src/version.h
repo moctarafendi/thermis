@@ -1,0 +1,2 @@
+#define REDIS_VERSION "8.2.13"
+#define REDIS_VERSION_NUM 0x0008020d

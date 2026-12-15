@@ -1,0 +1,4 @@
+version=8.2.13
+url=https://download.redis.io/releases/redis-8.2.13.tar.gz
+sha256=34b9e449ed87a2ff452ad703a52823248a2b5d14c4652d401d99a71e5f42dacf
+date=2026-12-15
