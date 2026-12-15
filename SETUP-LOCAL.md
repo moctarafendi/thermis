@@ -90,6 +90,13 @@ sama (terenkripsi AES-GCM di DB).
   binary-nya ke `.tools/hydra` di root repo ini (cek dengan `checksums.txt`).
 - Windows: jalankan skrip `.sh` dari **Git Bash** atau **WSL**, atau pakai Docker Compose
   (`infra/docker`). Binary Hydra Windows bernama `hydra.exe`; sesuaikan `scripts/hydra-local.sh`.
+- Windows: aktifkan path panjang **sekali per clone**, sebelum checkout. Salinan source Hydra
+  (`infra/hydra/source`) punya 8 file tes yang path lengkapnya melewati batas Windows 260 karakter.
+  Tanpa setelan ini git gagal menulisnya, dan `hydra-verify.sh` serta build image Hydra berhenti.
+  ```bash
+  git clone -c core.longpaths=true <url-repo> thermis     # clone baru
+  git config core.longpaths true                          # clone yang sudah ada, lalu: git checkout -- infra/hydra
+  ```
 
 ## 3. Database
 

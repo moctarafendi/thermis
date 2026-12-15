@@ -35,6 +35,15 @@ jobs:
           bash scripts/vendor/redis-verify.sh --upstream
           docker run --rm -v "$PWD/scripts/vendor:/t:ro" alpine:3.22 \
             sh -c "apk add -q --no-cache bash git tar gzip curl && bash /t/redis-vendor.test.sh"
+      # infra/hydra/source must be Hydra's tag plus `go mod vendor` byte for byte (infra/hydra/README.md).
+      # --upstream imports the tag commit from hydra.lock again (GitHub + Go module proxy, in Docker) and
+      # checks the recorded lists against it; the tests also run under BusyBox.
+      - name: Hydra source
+        run: |
+          bash scripts/vendor/hydra-vendor.test.sh
+          bash scripts/vendor/hydra-verify.sh --upstream
+          docker run --rm -v "$PWD/scripts/vendor:/t:ro" alpine:3.22 \
+            sh -c "apk add -q --no-cache bash git tar gzip curl && bash /t/hydra-vendor.test.sh"
       # Yarn 4 is committed in .yarn/releases (yarnPath); corepack provides the `yarn` shim.
       - run: corepack enable
       - uses: actions/setup-node@v4
@@ -73,6 +82,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: yarn }
       - run: yarn install --immutable
+      # Hydra is built from infra/hydra/source like in docker-compose (no oryd/hydra from Docker Hub).
+      - name: Build Hydra
+        run: docker build -f infra/docker/hydra.Dockerfile -t thermis-hydra:ci .
       - name: Start Hydra
         run: |
           psql postgresql://thermis:thermis@localhost:5432/thermis -c "CREATE DATABASE hydra"
@@ -81,7 +93,7 @@ jobs:
             -e SECRETS_SYSTEM=ci-system-secret-0123456789abcdef \
             -e OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE="$TOKEN_HOOK_KEY" \
             -v "$PWD/infra/hydra/hydra.yml:/etc/hydra.yml:ro" \
-            --entrypoint sh oryd/hydra:v26.2.0 -c "hydra migrate sql up -e --yes && hydra serve all --config /etc/hydra.yml --dev"
+            --entrypoint sh thermis-hydra:ci -c "hydra migrate sql up -e --yes && hydra serve all --config /etc/hydra.yml --dev"
           for _ in $(seq 1 60); do curl -sf http://127.0.0.1:4445/health/ready && break; sleep 2; done
       - name: Migrate, seed and start the API (token hook target)
         working-directory: apps/backend-api

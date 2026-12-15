@@ -43,7 +43,7 @@ echo "== 2. Hydra without --dev"
 docker rm -f hydra-nodev >/dev/null 2>&1
 docker run -d --rm --name hydra-nodev -e DSN=memory -e URLS_SELF_ISSUER=https://thermis.test \
   -e URLS_LOGIN=https://thermis.test/auth/login -e URLS_CONSENT=https://thermis.test/auth/consent \
-  -e SECRETS_SYSTEM="$(openssl rand -hex 16)" -p 127.0.0.1:14444:4444 -p 127.0.0.1:14445:4445 oryd/hydra:v26.2.0 serve all >/dev/null
+  -e SECRETS_SYSTEM="$(openssl rand -hex 16)" -p 127.0.0.1:14444:4444 -p 127.0.0.1:14445:4445 thermis-hydra:local serve all >/dev/null
 for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:14445/health/ready 2>/dev/null && break; sleep 1; done
 iss=$(curl -s http://127.0.0.1:14444/.well-known/openid-configuration | json 'd["issuer"]')
 [ "$iss" = https://thermis.test ] && ok "public port over HTTP, issuer $iss" || bad "discovery: $iss"

@@ -297,6 +297,11 @@ case.
 2. Install the certificate (section 4) and Nginx (section 2).
 3. On the Docker host: update `infra/docker/.env` (section 8), deploy this revision of the code
    (it contains the Backend Auth and Management API fixes), then `docker compose up -d --build`.
+   Hydra is built on the server from `infra/hydra/source` (`infra/hydra/README.md`), not pulled from
+   Docker Hub: `docker compose build hydra` before `up -d` (hydra-migrate and hydra-janitor use the
+   same image). The first build takes about 5–6 minutes (compile about 3 minutes on 2 vCPUs) and
+   needs about 2 GB of free RAM at its peak; later builds reuse the cache. Set `HYDRA_GO_IMAGE` and
+   `HYDRA_BASE_IMAGE` to the Harbor mirrors of `golang:1.26.12-alpine3.25` and `alpine:3.22`.
    With the shared cache (`GATEWAY_TOKEN_CACHE=store`), also `docker compose --profile redis build redis`
    and `docker compose --profile redis up -d redis`: Redis is built from `infra/redis/source`
    (`infra/redis/README.md`); set `REDIS_BASE_IMAGE` to the Harbor mirror of `alpine:3.22`.

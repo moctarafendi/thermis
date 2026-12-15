@@ -17,6 +17,11 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 DIR=${THERMIS_LT_DIR:-$HOME/thermis-lt}
 for c in docker rsync python3 openssl git; do command -v "$c" >/dev/null || { echo "missing: $c" >&2; exit 1; }; done
+# A Windows checkout (/mnt/c) without core.longpaths lacks Hydra's long-named test snapshots
+# (infra/hydra/README.md): stop here rather than at the image build.
+# shellcheck source=scripts/vendor/vendor-lib.sh
+. "$REPO/scripts/vendor/vendor-lib.sh"
+case "$REPO" in /mnt/*) VENDOR_OS=MINGW vendor_require_longpaths "$REPO" || exit 1 ;; esac
 [ "$(nproc)" -ge 4 ] || echo "warning: $(nproc) CPUs; the CPU split expects 4 (stack 0-1, k6 2-3)" >&2
 
 # 1. Copy of the working tree. Windows checkouts have CRLF line endings and every file looks executable
@@ -28,10 +33,11 @@ rsync -a --delete \
   --exclude infra/docker/.env --exclude infra/docker/docker-compose.loadtest.yml --exclude .lt-code-secret \
   "$REPO/" "$DIR/"
 cd "$DIR"
-# infra/redis/source is kept byte for byte (.gitattributes -text, never converted) and the Redis
-# release has files with CRLF on purpose (deps/lua/etc/luavs.bat): leave it as it is.
+# infra/redis/source and infra/hydra/source are kept byte for byte (.gitattributes -text, never
+# converted) and have files with CR on purpose (Redis deps/lua/etc/luavs.bat, Hydra CHANGELOG.md):
+# leave them as they are.
 while IFS= read -r -d '' f; do
-  case "$f" in infra/redis/source/*) continue ;; esac
+  case "$f" in infra/redis/source/* | infra/hydra/source/*) continue ;; esac
   grep -Iq $'\r' "$f" 2>/dev/null && sed -i 's/\r$//' "$f"
 done < <(git ls-files -z; git ls-files -z --others --exclude-standard)
 git ls-files -s | while read -r mode _ _ path; do
@@ -116,6 +122,7 @@ services:
   hydra:
     ports: ["127.0.0.1:4445:4445"]
     cpuset: "0,1"
+    build: { network: host }
   gateway:
     cpuset: "0,1"
     build: { network: host }
@@ -141,7 +148,7 @@ EOF
 C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile redis"
 $C config -q
 echo "== build $(date +%T)"
-$C build api auth portal gateway redis 2>&1 | grep -E "ERROR|failed|Built" || true
+$C build api auth portal gateway redis hydra 2>&1 | grep -E "ERROR|failed|Built" || true
 $C up -d --force-recreate postgres redis hydra gateway api auth portal 2>&1 | grep -E "Error|error|not met" || true
 for _ in $(seq 1 90); do
   h=$($C ps --format '{{.Service}}={{.Health}}' api auth gateway 2>/dev/null | sort | tr '\n' ' ')
