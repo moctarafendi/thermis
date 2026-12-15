@@ -1,5 +1,5 @@
 # Loki for the docker-compose stack: one process, data on a local volume. Fine for one server;
-# with several servers point every Alloy at one shared Loki (LOKI_PUSH_URL) instead.
+# with several servers point every Alloy at one shared Loki (LOKI_URL) instead.
 # Started with -config.expand-env=true, so ${LOKI_RETENTION} comes from the environment.
 auth_enabled: false
 

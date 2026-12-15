@@ -477,10 +477,10 @@ exits and is restarted) and `unhandledRejection` handlers. Hydra logs JSON too (
 
 | Where | How |
 |---|---|
-| docker-compose | `docker compose --profile observability up -d` starts Loki, Alloy (`infra/observability/alloy/docker.alloy`, reads the containers through the Docker socket) and Grafana on `GRAFANA_PORT` (default 3002) with the Loki data source and the dashboard *Thermis / Thermis logs* provisioned. Existing Loki: start only `alloy` and set `LOKI_PUSH_URL`. Retention: `LOKI_RETENTION` (default 14 days). |
+| docker-compose | `docker compose --profile observability up -d` starts Loki, Alloy (`infra/observability/alloy/docker.alloy`, reads the containers through the Docker socket) and Grafana on `GRAFANA_PORT` (default 3002) with the Loki data source and the dashboard *Thermis / Thermis logs* provisioned. Company/central Loki: set `LOKI_URL` (base URL, e.g. `http://10.248.131.134:80`), `LOKI_LABEL_KEY` / `LOKI_LABEL_VALUE` (e.g. `app` / `cist_thermis_stg`) and start only `alloy`; `LOKI_ENABLED=false` sends nothing. These match the `Loki` block (`IPConfig`, `Key`, `Value`, `IsEnabled`) of the company's other apps. Retention: `LOKI_RETENTION` (default 14 days). |
 
-Labels are kept few so queries stay fast: `stack="thermis"`, `app` (compose service name) and `level` (Hydra's `warning` becomes `warn`). Everything else stays in the line, e.g.
-`{stack="thermis", app="api", level="error"} | json | reqId="..."`. Turning a service's logging off
+Labels are kept few so queries stay fast: `stack="thermis"`, `service_name` (compose service name), `level` (Hydra's `warning` becomes `warn`) and the fixed `LOKI_LABEL_KEY=LOKI_LABEL_VALUE` label when set. Everything else stays in the line, e.g.
+`{stack="thermis", service_name="api", level="error"} | json | reqId="..."`. Turning a service's logging off
 or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
 
 ## Operations

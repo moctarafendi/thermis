@@ -478,7 +478,8 @@ services:
 
   # --- Optional log shipping: docker compose --profile observability up -d -----------------------
   # Alloy reads the stdout of every container of this project and pushes it to Loki; Grafana shows
-  # it (dashboard "Thermis / Thermis logs"). Already have Loki? Start only alloy and set LOKI_PUSH_URL.
+  # it (dashboard "Thermis / Thermis logs"). Company/central Loki instead: set LOKI_URL and the label
+  # (LOKI_LABEL_KEY / LOKI_LABEL_VALUE) and start only alloy: docker compose --profile observability up -d alloy
   loki:
     image: grafana/loki:3.5.3
     profiles: [observability]
@@ -495,7 +496,11 @@ services:
     profiles: [observability]
     command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
     environment:
-      LOKI_PUSH_URL: ${LOKI_PUSH_URL:-http://loki:3100/loki/api/v1/push}
+      # Read by infra/observability/alloy/docker.alloy (same meaning as IsEnabled, IPConfig, Key, Value).
+      LOKI_ENABLED: ${LOKI_ENABLED:-true}
+      LOKI_URL: ${LOKI_URL:-http://loki:3100}
+      LOKI_LABEL_KEY: ${LOKI_LABEL_KEY:-app}
+      LOKI_LABEL_VALUE: ${LOKI_LABEL_VALUE:-}
     volumes:
       - ../observability/alloy/docker.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro

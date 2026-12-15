@@ -10,11 +10,11 @@
   "templating": {
     "list": [
       {
-        "name": "app",
+        "name": "service",
         "label": "Service",
         "type": "query",
         "datasource": { "type": "loki", "uid": "thermis-loki" },
-        "query": { "type": 1, "label": "app", "stream": "{stack=\"thermis\"}", "refId": "app" },
+        "query": { "type": 1, "label": "service_name", "stream": "{stack=\"thermis\"}", "refId": "service" },
         "multi": true,
         "includeAll": true,
         "allValue": ".+",
@@ -50,7 +50,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (level) (count_over_time({stack=\"thermis\", app=~\"$app\", level=~\"$level\"} [$__auto]))",
+          "expr": "sum by (level) (count_over_time({stack=\"thermis\", service_name=~\"$service\", level=~\"$level\"} [$__auto]))",
           "legendFormat": "{{level}}"
         }
       ],
@@ -73,8 +73,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (app) (count_over_time({stack=\"thermis\", app=~\"$app\", level=~\"error|fatal\"} [$__auto]))",
-          "legendFormat": "{{app}}"
+          "expr": "sum by (service_name) (count_over_time({stack=\"thermis\", service_name=~\"$service\", level=~\"error|fatal\"} [$__auto]))",
+          "legendFormat": "{{service_name}}"
         }
       ],
       "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 80, "stacking": { "mode": "normal" } } }, "overrides": [] }
@@ -86,7 +86,7 @@
       "gridPos": { "x": 0, "y": 8, "w": 24, "h": 18 },
       "datasource": { "type": "loki", "uid": "thermis-loki" },
       "targets": [
-        { "refId": "A", "expr": "{stack=\"thermis\", app=~\"$app\", level=~\"$level\"} |= `$search`" }
+        { "refId": "A", "expr": "{stack=\"thermis\", service_name=~\"$service\", level=~\"$level\"} |= `$search`" }
       ],
       "options": { "showTime": true, "wrapLogMessage": true, "prettifyLogMessage": false, "enableLogDetails": true, "sortOrder": "Descending" }
     }

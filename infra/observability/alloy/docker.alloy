@@ -3,8 +3,13 @@
 //
 // The services write one JSON object per line (packages/server-kit/src/logging.ts; Hydra with
 // LOG_FORMAT=json). Labels kept small on purpose, so queries stay fast:
-//   stack="thermis", app=<compose service>, level=<fatal|error|warn|info|debug|trace>
+//   stack="thermis", service_name=<compose service>, level=<fatal|error|warn|info|debug|trace>,
+//   plus <LOKI_LABEL_KEY>=<LOKI_LABEL_VALUE> (e.g. app="cist_thermis_stg") when the value is set.
 // Everything else (service, msg, err, reqId, clientId, ...) stays in the line: `| json` in LogQL.
+//
+// Settings (docker-compose.yml passes them from infra/docker/.env), named after the "Loki" block of
+// the company's other apps: LOKI_ENABLED (IsEnabled), LOKI_URL (IPConfig, base URL; the push path
+// /loki/api/v1/push is added here), LOKI_LABEL_KEY (Key), LOKI_LABEL_VALUE (Value).
 
 discovery.docker "thermis" {
   host = "unix:///var/run/docker.sock"
@@ -18,9 +23,26 @@ discovery.docker "thermis" {
 discovery.relabel "thermis" {
   targets = []
 
+  // LOKI_ENABLED other than "true": no container is read, nothing is sent (Alloy keeps running).
+  rule {
+    target_label = "__tmp_loki_enabled"
+    replacement  = sys.env("LOKI_ENABLED")
+  }
+  rule {
+    action        = "keep"
+    source_labels = ["__tmp_loki_enabled"]
+    regex         = "true"
+  }
+
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
-    target_label  = "app"
+    target_label  = "service_name"
+  }
+
+  // Fixed label of this deployment, e.g. app="cist_thermis_stg". An empty value adds no label.
+  rule {
+    target_label = sys.env("LOKI_LABEL_KEY")
+    replacement  = sys.env("LOKI_LABEL_VALUE")
   }
 }
 
@@ -59,6 +81,6 @@ loki.process "thermis" {
 
 loki.write "default" {
   endpoint {
-    url = sys.env("LOKI_PUSH_URL")
+    url = string.trim_suffix(sys.env("LOKI_URL"), "/") + "/loki/api/v1/push"
   }
 }

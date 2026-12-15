@@ -55,7 +55,7 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "OIDC gateway skips the Redis token cache (circuit breaker open)"
-          description: "Check Redis and the gateway's CPU: Grafana Logs {app=\"gateway\"} |= \"token cache store\"."
+          description: "Check Redis and the gateway's CPU: Grafana Logs {service_name=\"gateway\"} |= \"token cache store\"."
 
       - alert: GatewayTokenCacheStoreSlow
         expr: |
