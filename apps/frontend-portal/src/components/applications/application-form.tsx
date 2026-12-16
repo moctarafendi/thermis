@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Controller, useFieldArray, useWatch, type UseFormReturn } from "react-hook-form";
 import { Info, Plus, Trash2 } from "lucide-react";
 import {
@@ -195,6 +195,48 @@ export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: b
 
 // ─────────────────────────────── Step 2 ───────────────────────────────
 
+const formatJwks = (v: unknown) => (v ? JSON.stringify(v, null, 2) : "");
+
+/**
+ * JSON editor for the inline JWKS. The text being typed (possibly not valid JSON yet) lives here;
+ * when the form value changes from outside (reset, Discard, reload) the text is rebuilt from it.
+ */
+function JwksInput({ value, onChange, onValid, onInvalid }: { value: unknown; onChange: (v: unknown) => void; onValid: () => void; onInvalid: () => void }) {
+  const [text, setText] = useState(() => formatJwks(value));
+  // The form value the text currently stands for, compared as JSON (the form may hand back a copy).
+  const json = JSON.stringify(value ?? null);
+  const [shown, setShown] = useState(json);
+  if (json !== shown) {
+    setShown(json);
+    setText(formatJwks(value));
+  }
+  return (
+    <Textarea
+      rows={5}
+      className="font-mono text-xs"
+      value={text}
+      placeholder='{"keys":[{"kty":"RSA","kid":"key-1","n":"…","e":"AQAB"}]}'
+      onChange={(ev) => {
+        setText(ev.target.value);
+        const v = ev.target.value.trim();
+        if (!v) {
+          setShown("null");
+          onChange(undefined);
+          return;
+        }
+        try {
+          const parsed: unknown = JSON.parse(v);
+          setShown(JSON.stringify(parsed));
+          onChange(parsed);
+          onValid();
+        } catch {
+          onInvalid();
+        }
+      }}
+    />
+  );
+}
+
 export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: string | null }) {
   const { control, formState, register, setValue } = form;
   const e = (p: string) => errAt(formState.errors, p);
@@ -255,21 +297,11 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
             name="oauth.jwks"
             render={({ field, fieldState }) => (
               <Field label="Inline public JWKS" error={fieldState.error?.message ?? e("oauth.jwks")} hint="Public keys only. Private key parameters are rejected.">
-                <Textarea
-                  rows={5}
-                  className="font-mono text-xs"
-                  defaultValue={field.value ? JSON.stringify(field.value, null, 2) : ""}
-                  placeholder='{"keys":[{"kty":"RSA","kid":"key-1","n":"…","e":"AQAB"}]}'
-                  onChange={(ev) => {
-                    const v = ev.target.value.trim();
-                    if (!v) return field.onChange(undefined);
-                    try {
-                      field.onChange(JSON.parse(v));
-                      form.clearErrors("oauth.jwks");
-                    } catch {
-                      form.setError("oauth.jwks", { type: "manual", message: "Not valid JSON" });
-                    }
-                  }}
+                <JwksInput
+                  value={field.value}
+                  onChange={field.onChange}
+                  onValid={() => form.clearErrors("oauth.jwks")}
+                  onInvalid={() => form.setError("oauth.jwks", { type: "manual", message: "Not valid JSON" })}
                 />
               </Field>
             )}
@@ -519,6 +551,28 @@ function TtlInput({ form, name, label, policyValue, limits }: { form: AppForm; n
   );
 }
 
+/** Value of custom claim `index`: free text for a static value, a profile claim for a user claim. */
+function ClaimValue({ form, index }: { form: AppForm; index: number }) {
+  // useWatch, not getValues: the input must switch as soon as the claim's source changes.
+  const source = useWatch({ control: form.control, name: `token.claims.${index}.source` });
+  return (
+    <Controller
+      control={form.control}
+      name={`token.claims.${index}.value`}
+      render={({ field }) =>
+        source === "USER_CLAIM" ? (
+          <Select value={field.value} onValueChange={field.onChange}>
+            <SelectTrigger aria-label="Source user claim"><SelectValue placeholder="Profile claim" /></SelectTrigger>
+            <SelectContent>{PROFILE_CLAIMS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+          </Select>
+        ) : (
+          <Input value={field.value} onChange={field.onChange} placeholder="value" />
+        )
+      }
+    />
+  );
+}
+
 export function TokenSection({ form }: { form: AppForm }) {
   const { control, formState, register } = form;
   const policies = useTokenPolicies();
@@ -607,7 +661,14 @@ export function TokenSection({ form }: { form: AppForm }) {
                 control={control}
                 name={`token.claims.${i}.source`}
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select
+                    value={field.value}
+                    onValueChange={(v) => {
+                      field.onChange(v);
+                      // A static value is not a profile claim name, and the other way round.
+                      form.setValue(`token.claims.${i}.value`, "");
+                    }}
+                  >
                     <SelectTrigger aria-label="Claim source"><SelectValue /></SelectTrigger>
                     <SelectContent>{CLAIM_SOURCES.filter((s) => !isM2M || s === "STATIC").map((s) => <SelectItem key={s} value={s}>{s === "STATIC" ? "Static value" : "User claim"}</SelectItem>)}</SelectContent>
                   </Select>
@@ -615,20 +676,7 @@ export function TokenSection({ form }: { form: AppForm }) {
               />
             </Field>
             <Field label="Value" error={e(`token.claims.${i}.value`)}>
-              <Controller
-                control={control}
-                name={`token.claims.${i}.value`}
-                render={({ field }) =>
-                  form.getValues(`token.claims.${i}.source`) === "USER_CLAIM" ? (
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger aria-label="Source user claim"><SelectValue placeholder="Profile claim" /></SelectTrigger>
-                      <SelectContent>{PROFILE_CLAIMS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
-                    </Select>
-                  ) : (
-                    <Input value={field.value} onChange={field.onChange} placeholder="value" />
-                  )
-                }
-              />
+              <ClaimValue form={form} index={i} />
             </Field>
             <Field label="Token" error={e(`token.claims.${i}.target`)}>
               <Controller
