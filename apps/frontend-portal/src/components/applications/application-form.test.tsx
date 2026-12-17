@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationInput } from "@thermis/shared";
-import { emptyApplication, OAuthSection, TokenSection, type AppForm } from "./application-form";
+import { emptyApplication, GeneralSection, OAuthSection, TokenSection, type AppForm } from "./application-form";
 
 vi.mock("@/lib/queries", async (original) => ({
   ...(await original<typeof import("@/lib/queries")>()),
@@ -66,5 +66,28 @@ describe("OAuthSection: inline JWKS", () => {
     await act(async () => form.reset());
     expect(form.getValues("oauth.jwks")).toEqual(jwks);
     expect((screen.getByPlaceholderText(/"keys":\[/) as HTMLTextAreaElement).value).toBe(JSON.stringify(jwks, null, 2));
+  });
+});
+
+describe("GeneralSection: application type", () => {
+  it("applies the new type's profile to the form when another type is picked", async () => {
+    const app = emptyApplication("WEB");
+    const { form } = withForm(
+      { ...app, oauth: { ...app.oauth, redirectUris: ["https://app.example.com/cb"] }, identityProviders: { providerIds: ["p1"], defaultProviderId: "p1" } },
+      (f) => <GeneralSection form={f} />,
+    );
+    await act(async () => fireEvent.click(document.getElementById("type-M2M")!));
+    expect(form.getValues("general.type")).toBe("M2M");
+    expect(form.getValues("oauth.grantTypes")).toEqual(["client_credentials"]);
+    expect(form.getValues("oauth.redirectUris")).toEqual([]);
+    expect(form.getValues("identityProviders.providerIds")).toEqual([]);
+    expect(form.getValues("saml")).toBeUndefined();
+  });
+
+  it("starts the SAML settings when SAML is picked", async () => {
+    const { form } = withForm(emptyApplication("WEB"), (f) => <GeneralSection form={f} />);
+    await act(async () => fireEvent.click(document.getElementById("type-SAML")!));
+    expect(form.getValues("saml.nameIdFormat")).toBe("emailAddress");
+    expect(form.getValues("oauth.tokenEndpointAuthSigningAlg")).toBe("RS256");
   });
 });

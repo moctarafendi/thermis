@@ -36,9 +36,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDuration, humanize } from "@/lib/format";
+import { applyTypeChange, toggleProvider, unknownDomainCandidates } from "@/lib/application-rules";
 import { useApiResources, useProviders, useScopes, useTokenPolicies } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { emptySamlSettings } from "./saml-section";
 
 export type AppForm = UseFormReturn<ApplicationInput>;
 
@@ -90,7 +90,7 @@ const Hint = ({ children }: { children: React.ReactNode }) => (
 // ─────────────────────────────── Step 1 ───────────────────────────────
 
 export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: boolean }) {
-  const { register, formState, control, setValue } = form;
+  const { register, formState, control, setValue, getValues } = form;
   const e = (p: string) => errAt(formState.errors, p);
   return (
     <div className="grid gap-5">
@@ -115,30 +115,12 @@ export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: b
               value={field.value}
               disabled={lockType}
               onValueChange={(v) => {
-                const t = v as ApplicationType;
-                field.onChange(t);
-                const d = defaultsForType(t);
-                // Reset protocol settings that depend on the client profile.
-                setValue("oauth.tokenEndpointAuthMethod", d.tokenEndpointAuthMethod);
-                setValue("oauth.grantTypes", d.grantTypes as ApplicationInput["oauth"]["grantTypes"]);
-                setValue("oauth.requirePkce", d.requirePkce);
-                setValue("oauth.scopes", d.scopes);
-                if (t === "M2M") {
-                  setValue("oauth.redirectUris", []);
-                  setValue("oauth.postLogoutRedirectUris", []);
-                  setValue("identityProviders.providerIds", []);
-                }
-                if (!APPLICATION_PROFILES[t].corsAllowed) setValue("oauth.allowedCorsOrigins", []);
-                // SAML applications: the OAuth client is managed by Thermis; SP settings instead.
-                if (t === "SAML") {
-                  setValue("saml", emptySamlSettings());
-                  setValue("oauth.redirectUris", []);
-                  setValue("oauth.postLogoutRedirectUris", []);
-                  setValue("oauth.jwksUri", "");
-                  setValue("oauth.tokenEndpointAuthSigningAlg", "RS256");
-                } else {
-                  setValue("saml", undefined);
-                }
+                // The rules live in applyTypeChange (lib/application-rules.ts).
+                const next = applyTypeChange(getValues(), v as ApplicationType);
+                field.onChange(next.general.type);
+                setValue("oauth", next.oauth);
+                setValue("identityProviders", next.identityProviders);
+                setValue("saml", next.saml);
               }}
             >
               {APPLICATION_TYPES.map((t) => {
@@ -472,11 +454,10 @@ export function ProvidersSection({ form }: { form: AppForm }) {
                 id={`idp-${p.id}`}
                 checked={on}
                 onCheckedChange={(c) => {
-                  const next = c ? [...selected, p.id] : selected.filter((x) => x !== p.id);
-                  form.setValue("identityProviders.providerIds", next, { shouldValidate: formState.isSubmitted });
-                  if (!c && def === p.id) form.setValue("identityProviders.defaultProviderId", undefined);
-                  if (!c && fallback === p.id) form.setValue("identityProviders.unknownDomainProviderId", undefined, { shouldDirty: true });
-                  if (c && next.length === 1) form.setValue("identityProviders.defaultProviderId", p.id);
+                  const next = toggleProvider({ providerIds: selected, defaultProviderId: def, unknownDomainProviderId: fallback }, p.id, !!c);
+                  form.setValue("identityProviders.providerIds", next.providerIds, { shouldValidate: formState.isSubmitted });
+                  if (next.defaultProviderId !== def) form.setValue("identityProviders.defaultProviderId", next.defaultProviderId);
+                  if (next.unknownDomainProviderId !== fallback) form.setValue("identityProviders.unknownDomainProviderId", next.unknownDomainProviderId, { shouldDirty: true });
                 }}
                 className="mt-0.5"
               />
@@ -508,11 +489,9 @@ export function ProvidersSection({ form }: { form: AppForm }) {
           <SelectTrigger aria-label="Unknown e-mail domains go to"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value={NO_FALLBACK}>— (local accounts or error)</SelectItem>
-            {available
-              .filter((p) => selected.includes(p.id) && p.type !== "LOCAL")
-              .map((p) => (
-                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-              ))}
+            {unknownDomainCandidates(available, selected).map((p) => (
+              <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </Field>

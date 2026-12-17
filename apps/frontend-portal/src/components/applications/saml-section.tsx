@@ -4,7 +4,6 @@ import { useRef } from "react";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
 import { Info, Plus, Trash2, Upload } from "lucide-react";
 import {
-  DEFAULT_SAML_ATTRIBUTES,
   SAML_ATTRIBUTE_CLAIMS,
   SAML_NAMEID_FORMATS,
   SAML_NAMEID_FORMAT_LABELS,
@@ -21,14 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { AppForm } from "./application-form";
 
-/** Settings of a new SAML application (the metadata is pasted or uploaded by the administrator). */
-export const emptySamlSettings = () => ({
-  metadataXml: "",
-  nameIdFormat: "emailAddress" as const,
-  attributes: DEFAULT_SAML_ATTRIBUTES.map((a) => ({ ...a })),
-  requireSignedAuthnRequests: true,
-  signResponse: true,
-});
+export { emptySamlSettings } from "@/lib/application-rules";
 
 /** What to give the service provider: our IdP metadata and endpoints. */
 export function SamlIdpInfo({ idp }: { idp: SamlApplicationDetail["idp"] }) {

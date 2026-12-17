@@ -31,6 +31,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, errorMessage } from "@/lib/api";
+import { splitSaveResult } from "@/lib/application-rules";
 import { formatDate, formatDuration, humanize } from "@/lib/format";
 import { qk, useApiResources, useApplication, useApplicationActivity, useApplicationHistory } from "@/lib/queries";
 import { applyServerErrors, GeneralSection, OAuthSection, ProvidersSection, TokenSection, type AppForm } from "./application-form";
@@ -153,12 +154,9 @@ export function ApplicationDetailView() {
     setSaving(true);
     try {
       const res = await api<ApplicationDetail | IssuedCredentials>(`/applications/${id}`, { method: "PUT", body: { ...values, version: q.data.version } });
-      if ("clientId" in res && "application" in res) {
-        setIssued({ clientId: res.clientId, clientSecret: res.clientSecret });
-        form.reset(toInput(res.application));
-      } else {
-        form.reset(toInput(res as ApplicationDetail));
-      }
+      const { application, issued } = splitSaveResult(res);
+      if (issued) setIssued(issued);
+      form.reset(toInput(application));
       await refresh();
       toast.success("Changes saved to Hydra");
     } catch (err) {
