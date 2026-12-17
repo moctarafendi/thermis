@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IdentityProviderInput, IdentityProviderType } from "@thermis/shared";
 import { api } from "@/lib/api";
-import { blankProvider, ProviderForm } from "./provider-form";
+import { blankProvider } from "@/lib/provider-rules";
+import { ProviderForm } from "./provider-form";
 
 vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), api: vi.fn() }));
 const apiMock = vi.mocked(api);

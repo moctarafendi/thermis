@@ -16,7 +16,9 @@ import { errorMessage } from "@/lib/api";
 import { formatDate, relativeTime } from "@/lib/format";
 import { useCreateProvider, useDeleteProvider, useTestProvider, useUpdateProvider } from "@/lib/mutations/identity-providers";
 import { useProvider, useProviderHistory, useProviders } from "@/lib/queries";
-import { blankProvider, CheckList, ProviderForm } from "./provider-form";
+import { blankProvider } from "@/lib/provider-rules";
+import { CheckList } from "./form/check-list";
+import { ProviderForm } from "./provider-form";
 
 export function ProviderList() {
   const router = useRouter();
