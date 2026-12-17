@@ -3,20 +3,19 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Fingerprint, Loader2, Plus, Radar, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { PROVIDER_TYPE_LABELS, type ConfigHistoryDto, type IdentityProviderDetail, type IdentityProviderInput, type ProviderHealthResult } from "@thermis/shared";
+import { PROVIDER_TYPE_LABELS, type IdentityProviderDetail, type IdentityProviderInput, type ProviderHealthResult } from "@thermis/shared";
 import { ConfirmAction } from "@/components/common/confirm";
 import { EmptyState, ErrorState, KeyValue, LoadingRows, PageHeader, Section, StatusBadge } from "@/components/common/page";
 import { Can, useAuth } from "@/components/layout/auth-context";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api, errorMessage } from "@/lib/api";
+import { errorMessage } from "@/lib/api";
 import { formatDate, relativeTime } from "@/lib/format";
-import { qk, useProvider, useProviders } from "@/lib/queries";
-import { useQuery } from "@tanstack/react-query";
+import { useCreateProvider, useDeleteProvider, useTestProvider, useUpdateProvider } from "@/lib/mutations/identity-providers";
+import { useProvider, useProviderHistory, useProviders } from "@/lib/queries";
 import { blankProvider, CheckList, ProviderForm } from "./provider-form";
 
 export function ProviderList() {
@@ -68,7 +67,7 @@ export function ProviderList() {
 
 export function NewProvider() {
   const router = useRouter();
-  const qc = useQueryClient();
+  const create = useCreateProvider();
   return (
     <>
       <PageHeader title="Add identity provider" back={{ href: "/identity-providers", label: "Identity providers" }} description="Discovery metadata is fetched through an SSRF-protected client and validated before anything is stored." />
@@ -77,8 +76,7 @@ export function NewProvider() {
         initial={blankProvider("ENTRA_ID")}
         submitLabel="Create provider"
         onSubmit={async (values) => {
-          const created = await api<IdentityProviderDetail>("/identity-providers", { method: "POST", body: values });
-          await qc.invalidateQueries({ queryKey: qk.providers });
+          const created = await create.mutateAsync(values);
           toast.success(`${created.name} created`);
           router.push(`/identity-providers/${created.id}`);
         }}
@@ -133,10 +131,12 @@ function toProviderInput(p: IdentityProviderDetail): IdentityProviderInput {
 export function ProviderDetailView() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const qc = useQueryClient();
   const { can } = useAuth();
   const q = useProvider(id);
-  const history = useQuery({ queryKey: ["identity-provider", id, "history"], queryFn: () => api<ConfigHistoryDto[]>(`/identity-providers/${id}/history`) });
+  const history = useProviderHistory(id);
+  const update = useUpdateProvider(id);
+  const testConnection = useTestProvider(id);
+  const remove = useDeleteProvider(id);
   const [testing, setTesting] = useState(false);
   const [last, setLast] = useState<ProviderHealthResult | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -145,8 +145,6 @@ export function ProviderDetailView() {
   if (!q.data) return <LoadingRows rows={8} />;
   const p = q.data;
   const authority = p.entraId?.authority ?? p.azureB2c?.authority ?? p.externalId?.authority ?? p.oidc?.issuer ?? null;
-
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: qk.provider(id) }), qc.invalidateQueries({ queryKey: qk.providers }), qc.invalidateQueries({ queryKey: ["identity-provider", id, "history"] })]);
 
   return (
     <>
@@ -159,8 +157,7 @@ export function ProviderDetailView() {
             <Button variant="outline" disabled={testing} onClick={async () => {
               setTesting(true);
               try {
-                setLast(await api<ProviderHealthResult>(`/identity-providers/${id}/test`, { method: "POST" }));
-                await refresh();
+                setLast(await testConnection.mutateAsync());
               } catch (err) {
                 toast.error(errorMessage(err));
               } finally {
@@ -178,8 +175,7 @@ export function ProviderDetailView() {
                 typeToConfirm={p.name}
                 onConfirm={async () => {
                   try {
-                    await api(`/identity-providers/${id}`, { method: "DELETE" });
-                    await qc.invalidateQueries({ queryKey: qk.providers });
+                    await remove.mutateAsync();
                     toast.success("Provider deleted");
                     router.push("/identity-providers");
                   } catch (err) {
@@ -249,8 +245,7 @@ export function ProviderDetailView() {
               callbackUrl={p.oidc ? p.callbackUrl : undefined}
               submitLabel="Save changes"
               onSubmit={async (values) => {
-                await api(`/identity-providers/${id}`, { method: "PUT", body: { version: p.version, provider: values } });
-                await refresh();
+                await update.mutateAsync({ version: p.version, provider: values });
                 setFormKey((k) => k + 1);
                 toast.success("Provider updated");
               }}

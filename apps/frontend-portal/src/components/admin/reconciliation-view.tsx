@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, RefreshCcwDot } from "lucide-react";
 import { toast } from "sonner";
 import type { ReconciliationReportDto } from "@thermis/shared";
@@ -10,18 +9,20 @@ import { ConfirmAction } from "@/components/common/confirm";
 import { EmptyState, PageHeader, Section } from "@/components/common/page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { api, errorMessage } from "@/lib/api";
+import { errorMessage } from "@/lib/api";
+import { useDeleteOrphanClient, useRestoreApplication, useRunReconciliation } from "@/lib/mutations/reconciliation";
 import { formatDate } from "@/lib/format";
 
 export function ReconciliationView() {
-  const qc = useQueryClient();
+  const runReconciliation = useRunReconciliation();
+  const restore = useRestoreApplication();
+  const deleteOrphan = useDeleteOrphanClient();
   const [report, setReport] = useState<ReconciliationReportDto | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
     try {
-      setReport(await api<ReconciliationReportDto>("/reconciliation/run", { method: "POST" }));
-      await qc.invalidateQueries({ queryKey: ["applications"] });
+      setReport(await runReconciliation.mutateAsync());
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -52,7 +53,7 @@ export function ReconciliationView() {
                   <li key={d.applicationId} className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center">
                     <div><Link href={`/applications/${d.applicationId}`} className="font-medium hover:underline">{d.name}</Link><div className="text-xs text-muted-foreground">Fields: <span className="font-mono">{d.fields.join(", ") || "unknown"}</span></div></div>
                     <ConfirmAction destructive={false} trigger={<Button size="sm" variant="outline">Restore Thermis configuration</Button>} title={`Restore ${d.name}?`} description="Re-applies the last configuration recorded in Thermis' history to Hydra, overwriting the out-of-band change." confirmLabel="Restore" onConfirm={async () => {
-                      try { await api(`/reconciliation/applications/${d.applicationId}/restore`, { method: "POST" }); toast.success("Configuration restored"); await run(); } catch (err) { toast.error(errorMessage(err)); }
+                      try { await restore.mutateAsync(d.applicationId); toast.success("Configuration restored"); await run(); } catch (err) { toast.error(errorMessage(err)); }
                     }} />
                   </li>
                 ))}
@@ -71,7 +72,7 @@ export function ReconciliationView() {
                   <li key={o.clientId} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                     <span>{o.clientName || "Unnamed"} <span className="font-mono text-xs text-muted-foreground">{o.clientId}</span></span>
                     <ConfirmAction trigger={<Button size="sm" variant="outline">Delete from Hydra</Button>} title="Delete orphaned client?" description="The client and its tokens are removed from Hydra." confirmLabel="Delete" onConfirm={async () => {
-                      try { await api(`/reconciliation/orphans/${encodeURIComponent(o.clientId)}`, { method: "DELETE" }); toast.success("Orphan deleted"); await run(); } catch (err) { toast.error(errorMessage(err)); }
+                      try { await deleteOrphan.mutateAsync(o.clientId); toast.success("Orphan deleted"); await run(); } catch (err) { toast.error(errorMessage(err)); }
                     }} />
                   </li>
                 ))}

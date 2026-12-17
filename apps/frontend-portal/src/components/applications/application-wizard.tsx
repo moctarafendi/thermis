@@ -11,8 +11,8 @@ import { applicationInputSchema, type ApplicationInput, type IssuedCredentials }
 import { PageHeader, Section } from "@/components/common/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { ApiError, api } from "@/lib/api";
-import { useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api";
+import { useCreateApplication } from "@/lib/mutations/applications";
 import { cn } from "@/lib/utils";
 import { applyServerErrors, emptyApplication, GeneralSection, OAuthSection, ProvidersSection, STEP_FIELDS, TokenSection } from "./application-form";
 import { EndpointList, SecretOnce } from "./credentials-panel";
@@ -33,7 +33,7 @@ const SAML_STEPS = [
 
 export function ApplicationWizard() {
   const router = useRouter();
-  const qc = useQueryClient();
+  const create = useCreateApplication();
   const [step, setStep] = useState(0);
   const [result, setResult] = useState<IssuedCredentials | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -51,9 +51,7 @@ export function ApplicationWizard() {
     async (values) => {
       setServerError(null);
       try {
-        const res = await api<IssuedCredentials>("/applications", { method: "POST", body: values });
-        await qc.invalidateQueries({ queryKey: ["applications"] });
-        await qc.invalidateQueries({ queryKey: ["dashboard"] });
+        const res = await create.mutateAsync(values);
         setResult(res);
         toast.success(`${res.application.general.name} registered in Hydra`);
       } catch (err) {

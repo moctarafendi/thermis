@@ -22,7 +22,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import type { LogoutDto, Permission } from "@thermis/shared";
+import type { Permission } from "@thermis/shared";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,7 +39,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { api } from "@/lib/api";
+import { useLogout } from "@/lib/mutations/auth";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./auth-context";
 
@@ -122,10 +122,11 @@ function Brand() {
 function UserMenu() {
   const { admin } = useAuth();
   const { theme, setTheme } = useTheme();
+  const logout = useLogout();
   const initials = admin.displayName.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   async function signOut() {
     try {
-      const { logoutUrl } = await api<LogoutDto>("/auth/logout", { method: "POST" });
+      const { logoutUrl } = await logout.mutateAsync();
       window.location.assign(logoutUrl);
     } catch {
       window.location.assign("/login");

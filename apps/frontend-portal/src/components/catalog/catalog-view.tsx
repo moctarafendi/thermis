@@ -3,7 +3,6 @@
 import { useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
 import { Lock, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -11,7 +10,6 @@ import {
   apiResourceInputSchema,
   scopeInputSchema,
   tokenPolicyInputSchema,
-  type AffectedApplicationsDto,
   type ApiResourceDto,
   type ApiResourceInput,
   type ScopeDto,
@@ -34,9 +32,22 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { ApiError, api, errorMessage } from "@/lib/api";
+import { ApiError, errorMessage } from "@/lib/api";
 import { formatDuration } from "@/lib/format";
-import { qk, useApiResources, useScopes, useTokenPolicies } from "@/lib/queries";
+import {
+  useAddPermission,
+  useCreateApiResource,
+  useCreateScope,
+  useCreateTokenPolicy,
+  useDeleteApiResource,
+  useDeleteScope,
+  useDeleteTokenPolicy,
+  useRemovePermission,
+  useUpdateApiResource,
+  useUpdateScope,
+  useUpdateTokenPolicy,
+} from "@/lib/mutations/catalog";
+import { useApiResources, useScopes, useTokenPolicies } from "@/lib/queries";
 
 function FormDialog({ trigger, title, description, children, open, onOpenChange }: { trigger: ReactNode; title: string; description?: string; children: ReactNode; open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
@@ -53,12 +64,11 @@ function FormDialog({ trigger, title, description, children, open, onOpenChange 
   );
 }
 
+/** Runs a catalog mutation (lib/mutations/catalog.ts refreshes the lists) and reports the outcome. */
 function useSave() {
-  const qc = useQueryClient();
   return async (fn: () => Promise<unknown>, ok: string, onDone?: () => void) => {
     try {
       await fn();
-      await Promise.all([qc.invalidateQueries({ queryKey: qk.scopes }), qc.invalidateQueries({ queryKey: qk.resources }), qc.invalidateQueries({ queryKey: qk.policies })]);
       toast.success(ok);
       onDone?.();
     } catch (err) {
@@ -123,6 +133,9 @@ function ScopesTab() {
   const q = useScopes();
   const resources = useApiResources();
   const save = useSave();
+  const createScope = useCreateScope();
+  const updateScope = useUpdateScope();
+  const deleteScope = useDeleteScope();
   const { can } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
@@ -134,7 +147,7 @@ function ScopesTab() {
         <p className="text-sm text-muted-foreground">OAuth scopes describe delegated access a client may request. Each application lists the scopes it is allowed to request.</p>
         <Can perm="scopes:write">
           <FormDialog open={open === "new"} onOpenChange={(o) => setOpen(o ? "new" : null)} title="New scope" trigger={<Button><Plus className="size-4" /> New scope</Button>}>
-            <ScopeForm resources={resources.data ?? []} initial={{ name: "", displayName: "", description: "", kind: "RESOURCE", apiResourceId: null, claims: [], showInConsent: true }} onSubmit={(v) => save(() => api("/scopes", { method: "POST", body: v }), "Scope created", () => setOpen(null))} />
+            <ScopeForm resources={resources.data ?? []} initial={{ name: "", displayName: "", description: "", kind: "RESOURCE", apiResourceId: null, claims: [], showInConsent: true }} onSubmit={(v) => save(() => createScope.mutateAsync(v), "Scope created", () => setOpen(null))} />
           </FormDialog>
         </Can>
       </div>
@@ -152,10 +165,10 @@ function ScopesTab() {
                   {can("scopes:write") && (
                     <div className="flex justify-end gap-1">
                       <FormDialog open={open === s.id} onOpenChange={(o) => setOpen(o ? s.id : null)} title={`Edit ${s.name}`} trigger={<Button variant="ghost" size="icon" aria-label={`Edit ${s.name}`}><Pencil className="size-4" /></Button>}>
-                        <ScopeForm resources={resources.data ?? []} initial={toInput(s)} onSubmit={(v) => save(() => api(`/scopes/${s.id}`, { method: "PUT", body: v }), "Scope updated", () => setOpen(null))} />
+                        <ScopeForm resources={resources.data ?? []} initial={toInput(s)} onSubmit={(v) => save(() => updateScope.mutateAsync({ id: s.id, values: v }), "Scope updated", () => setOpen(null))} />
                       </FormDialog>
                       {!s.system && (
-                        <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${s.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${s.name}?`} description="Scopes assigned to applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => api(`/scopes/${s.id}`, { method: "DELETE" }), "Scope deleted").catch(() => undefined)} />
+                        <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${s.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${s.name}?`} description="Scopes assigned to applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => deleteScope.mutateAsync(s.id), "Scope deleted").catch(() => undefined)} />
                       )}
                     </div>
                   )}
@@ -190,9 +203,10 @@ function ResourceForm({ initial, onSubmit }: { initial: ApiResourceInput; onSubm
 
 function PermissionAdder({ resourceId }: { resourceId: string }) {
   const save = useSave();
+  const addPermission = useAddPermission();
   const [name, setName] = useState("");
   return (
-    <form className="flex gap-2" onSubmit={async (ev) => { ev.preventDefault(); if (!name) return; await save(() => api(`/api-resources/${resourceId}/permissions`, { method: "POST", body: { name } }), "Permission added", () => setName("")).catch(() => undefined); }}>
+    <form className="flex gap-2" onSubmit={async (ev) => { ev.preventDefault(); if (!name) return; await save(() => addPermission.mutateAsync({ resourceId, name }), "Permission added", () => setName("")).catch(() => undefined); }}>
       <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="refund:approve" className="h-8 font-mono text-xs" aria-label="New permission name" />
       <Button size="sm" variant="outline" type="submit"><Plus className="size-4" /> Add</Button>
     </form>
@@ -202,6 +216,10 @@ function PermissionAdder({ resourceId }: { resourceId: string }) {
 function ResourcesTab() {
   const q = useApiResources();
   const save = useSave();
+  const createResource = useCreateApiResource();
+  const updateResource = useUpdateApiResource();
+  const deleteResource = useDeleteApiResource();
+  const removePermission = useRemovePermission();
   const { can } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
@@ -212,7 +230,7 @@ function ResourcesTab() {
         <p className="text-sm text-muted-foreground">API resources define audiences. Permissions are application-level entitlements, separate from OAuth scopes.</p>
         <Can perm="scopes:write">
           <FormDialog open={open === "new"} onOpenChange={(o) => setOpen(o ? "new" : null)} title="New API resource" trigger={<Button><Plus className="size-4" /> New resource</Button>}>
-            <ResourceForm initial={{ name: "", audience: "", description: "", enabled: true }} onSubmit={(v) => save(() => api("/api-resources", { method: "POST", body: v }), "API resource created", () => setOpen(null))} />
+            <ResourceForm initial={{ name: "", audience: "", description: "", enabled: true }} onSubmit={(v) => save(() => createResource.mutateAsync(v), "API resource created", () => setOpen(null))} />
           </FormDialog>
         </Can>
       </div>
@@ -228,9 +246,9 @@ function ResourcesTab() {
               {can("scopes:write") && (
                 <div className="flex gap-1">
                   <FormDialog open={open === r.id} onOpenChange={(o) => setOpen(o ? r.id : null)} title={`Edit ${r.name}`} trigger={<Button variant="ghost" size="icon" aria-label={`Edit ${r.name}`}><Pencil className="size-4" /></Button>}>
-                    <ResourceForm initial={{ name: r.name, audience: r.audience, description: r.description, enabled: r.enabled }} onSubmit={(v) => save(() => api(`/api-resources/${r.id}`, { method: "PUT", body: v }), "API resource updated", () => setOpen(null))} />
+                    <ResourceForm initial={{ name: r.name, audience: r.audience, description: r.description, enabled: r.enabled }} onSubmit={(v) => save(() => updateResource.mutateAsync({ id: r.id, values: v }), "API resource updated", () => setOpen(null))} />
                   </FormDialog>
-                  <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${r.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${r.name}?`} description="Resources with scopes or assigned to applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => api(`/api-resources/${r.id}`, { method: "DELETE" }), "API resource deleted").catch(() => undefined)} />
+                  <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${r.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${r.name}?`} description="Resources with scopes or assigned to applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => deleteResource.mutateAsync(r.id), "API resource deleted").catch(() => undefined)} />
                 </div>
               )}
             </div>
@@ -243,7 +261,7 @@ function ResourcesTab() {
                   {r.permissions.map((p) => (
                     <Badge key={p.id} variant="outline" className="gap-1 font-mono font-normal">
                       {p.name}
-                      {can("scopes:write") && <button type="button" aria-label={`Remove ${p.name}`} className="rounded-sm hover:bg-muted" onClick={() => save(() => api(`/api-resources/${r.id}/permissions/${p.id}`, { method: "DELETE" }), "Permission removed").catch(() => undefined)}><X className="size-3" /></button>}
+                      {can("scopes:write") && <button type="button" aria-label={`Remove ${p.name}`} className="rounded-sm hover:bg-muted" onClick={() => save(() => removePermission.mutateAsync({ resourceId: r.id, permissionId: p.id }), "Permission removed").catch(() => undefined)}><X className="size-3" /></button>}
                     </Badge>
                   ))}
                 </div>
@@ -297,6 +315,9 @@ function PolicyForm({ initial, onSubmit }: { initial: TokenPolicyInput; onSubmit
 function PoliciesTab() {
   const q = useTokenPolicies();
   const save = useSave();
+  const createPolicy = useCreateTokenPolicy();
+  const updatePolicy = useUpdateTokenPolicy();
+  const deletePolicy = useDeleteTokenPolicy();
   const { can } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
@@ -308,7 +329,7 @@ function PoliciesTab() {
         <p className="text-sm text-muted-foreground">Templates for per-client token lifespans in Hydra. Policy changes apply to an application the next time it is saved.</p>
         <Can perm="tokens:manage">
           <FormDialog open={open === "new"} onOpenChange={(o) => setOpen(o ? "new" : null)} title="New token policy" trigger={<Button><Plus className="size-4" /> New policy</Button>}>
-            <PolicyForm initial={{ name: "", description: "", accessTokenTtl: 3600, idTokenTtl: 3600, refreshTokenTtl: 2592000, clientCredentialsTtl: 3600, issueRefreshToken: true, accessTokenStrategy: "opaque" }} onSubmit={(v) => save(() => api("/token-policies", { method: "POST", body: v }), "Policy created", () => setOpen(null))} />
+            <PolicyForm initial={{ name: "", description: "", accessTokenTtl: 3600, idTokenTtl: 3600, refreshTokenTtl: 2592000, clientCredentialsTtl: 3600, issueRefreshToken: true, accessTokenStrategy: "opaque" }} onSubmit={(v) => save(() => createPolicy.mutateAsync(v), "Policy created", () => setOpen(null))} />
           </FormDialog>
         </Can>
       </div>
@@ -330,11 +351,11 @@ function PoliciesTab() {
                     <div className="flex justify-end gap-1">
                       <FormDialog open={open === p.id} onOpenChange={(o) => setOpen(o ? p.id : null)} title={`Edit ${p.name}`} description="Applications pick up the change when they are next saved." trigger={<Button variant="ghost" size="icon" aria-label={`Edit ${p.name}`}><Pencil className="size-4" /></Button>}>
                         <PolicyForm initial={toInput(p)} onSubmit={(v) => save(async () => {
-                          const res = await api<AffectedApplicationsDto>(`/token-policies/${p.id}`, { method: "PUT", body: v });
+                          const res = await updatePolicy.mutateAsync({ id: p.id, values: v });
                           if (res.affectedApplications.length) toast.info(`Re-save ${res.affectedApplications.length} application(s) to apply the new lifetimes in Hydra`);
                         }, "Policy updated", () => setOpen(null))} />
                       </FormDialog>
-                      {!p.system && <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${p.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${p.name}?`} description="Policies used by applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => api(`/token-policies/${p.id}`, { method: "DELETE" }), "Policy deleted").catch(() => undefined)} />}
+                      {!p.system && <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${p.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${p.name}?`} description="Policies used by applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => deletePolicy.mutateAsync(p.id), "Policy deleted").catch(() => undefined)} />}
                     </div>
                   )}
                 </TableCell>

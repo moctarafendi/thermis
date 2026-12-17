@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Loader2, RefreshCw, Search, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 import type { IdentityDto, SubjectSessionsDto } from "@thermis/shared";
@@ -17,15 +16,16 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { api, errorMessage } from "@/lib/api";
+import { errorMessage } from "@/lib/api";
+import { fetchSubjectSessions, searchIdentities, useIntrospectToken, useRevokeSessions, useRotateSigningKey } from "@/lib/mutations/security";
 import { formatDate } from "@/lib/format";
-import { qk, useKeys } from "@/lib/queries";
+import { useKeys } from "@/lib/queries";
 
 const SET_LABEL: Record<string, string> = { "hydra.openid.id-token": "ID token signing keys", "hydra.jwt.access-token": "JWT access token signing keys" };
 
 function KeysTab() {
   const q = useKeys();
-  const qc = useQueryClient();
+  const rotate = useRotateSigningKey();
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
   if (!q.data) return <LoadingRows />;
   const published = new Set(q.data.published.map((k) => k.kid));
@@ -50,8 +50,7 @@ function KeysTab() {
                 confirmLabel="Create new key"
                 onConfirm={async () => {
                   try {
-                    await api("/security/keys/rotate", { method: "POST", body: { set: set.set, alg: "RS256" } });
-                    await qc.invalidateQueries({ queryKey: qk.keys });
+                    await rotate.mutateAsync(set.set);
                     toast.success("New signing key created");
                   } catch (err) {
                     toast.error(errorMessage(err));
@@ -87,6 +86,7 @@ function IntrospectTab() {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const introspect = useIntrospectToken();
   const { can } = useAuth();
   if (!can("tokens:manage")) return <p className="text-sm text-muted-foreground">Token introspection requires the tokens:manage permission.</p>;
   return (
@@ -96,7 +96,7 @@ function IntrospectTab() {
         setBusy(true);
         setResult(null);
         try {
-          setResult(await api<Record<string, unknown>>("/security/introspect", { method: "POST", body: { token: token.trim() } }));
+          setResult(await introspect.mutateAsync(token.trim()));
         } catch (err) {
           toast.error(errorMessage(err));
         } finally {
@@ -135,9 +135,10 @@ function SessionsTab() {
   const [identities, setIdentities] = useState<IdentityDto[] | null>(null);
   const [data, setData] = useState<SubjectSessionsDto | null>(null);
   const [alsoLogin, setAlsoLogin] = useState(true);
+  const revoke = useRevokeSessions();
   const load = async (subject: string) => {
     try {
-      setData(await api<SubjectSessionsDto>(`/security/sessions?subject=${encodeURIComponent(subject)}`));
+      setData(await fetchSubjectSessions(subject));
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -148,7 +149,7 @@ function SessionsTab() {
         <form className="flex gap-2" onSubmit={async (e) => {
           e.preventDefault();
           try {
-            setIdentities(await api<IdentityDto[]>(`/security/identities?q=${encodeURIComponent(query)}`));
+            setIdentities(await searchIdentities(query));
           } catch (err) {
             toast.error(errorMessage(err));
           }
@@ -183,7 +184,7 @@ function SessionsTab() {
                 confirmLabel="Revoke"
                 onConfirm={async () => {
                   try {
-                    await api("/security/sessions/revoke", { method: "POST", body: { subject: data.subject, revokeLoginSessions: alsoLogin } });
+                    await revoke.mutateAsync({ subject: data.subject, revokeLoginSessions: alsoLogin });
                     toast.success("Sessions revoked");
                     await load(data.subject);
                   } catch (err) {
@@ -210,7 +211,7 @@ function SessionsTab() {
                       <Can perm="tokens:manage">
                         <Button variant="ghost" size="sm" onClick={async () => {
                           try {
-                            await api("/security/sessions/revoke", { method: "POST", body: { subject: data.subject, clientId: s.clientId, revokeLoginSessions: false } });
+                            await revoke.mutateAsync({ subject: data.subject, clientId: s.clientId, revokeLoginSessions: false });
                             toast.success("Consent revoked");
                             await load(data.subject);
                           } catch (err) {

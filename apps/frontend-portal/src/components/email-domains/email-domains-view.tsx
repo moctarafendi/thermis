@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
 import { AtSign, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PROVIDER_TYPE_LABELS, emailDomainInputSchema, type EmailDomainDto, type EmailDomainInput } from "@thermis/shared";
@@ -19,8 +18,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ApiError, api, errorMessage } from "@/lib/api";
-import { qk, useEmailDomains, useProviders } from "@/lib/queries";
+import { ApiError, errorMessage } from "@/lib/api";
+import { useCreateEmailDomain, useDeleteEmailDomain, useUpdateEmailDomain } from "@/lib/mutations/email-domains";
+import { useEmailDomains, useProviders } from "@/lib/queries";
 
 const blank: EmailDomainInput = { domain: "", providerId: "", groupLabel: "", isActive: true, description: "" };
 
@@ -76,14 +76,15 @@ function DomainForm({ initial, onSubmit }: { initial: EmailDomainInput; onSubmit
 
 export function EmailDomainsView() {
   const q = useEmailDomains();
-  const qc = useQueryClient();
+  const createDomain = useCreateEmailDomain();
+  const updateDomain = useUpdateEmailDomain();
+  const deleteDomain = useDeleteEmailDomain();
   const { can } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
 
   const save = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
-      await qc.invalidateQueries({ queryKey: qk.emailDomains });
       toast.success(ok);
       setOpen(null);
     } catch (err) {
@@ -99,7 +100,7 @@ export function EmailDomainsView() {
         <DialogTrigger asChild><Button><Plus className="size-4" /> Add domain</Button></DialogTrigger>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>Add e-mail domain</DialogTitle><DialogDescription>Route users of this domain to an identity provider.</DialogDescription></DialogHeader>
-          <DomainForm initial={blank} onSubmit={(v) => save(() => api("/email-domains", { method: "POST", body: v }), "Domain added")} />
+          <DomainForm initial={blank} onSubmit={(v) => save(() => createDomain.mutateAsync(v), "Domain added")} />
         </DialogContent>
       </Dialog>
     </Can>
@@ -141,7 +142,7 @@ export function EmailDomainsView() {
                           <DialogTrigger asChild><Button variant="ghost" size="icon" aria-label={`Edit ${d.domain}`}><Pencil className="size-4" /></Button></DialogTrigger>
                           <DialogContent className="sm:max-w-lg">
                             <DialogHeader><DialogTitle>Edit {d.domain}</DialogTitle></DialogHeader>
-                            <DomainForm initial={toInput(d)} onSubmit={(v) => save(() => api(`/email-domains/${d.id}`, { method: "PUT", body: v }), "Domain updated")} />
+                            <DomainForm initial={toInput(d)} onSubmit={(v) => save(() => updateDomain.mutateAsync({ id: d.id, values: v }), "Domain updated")} />
                           </DialogContent>
                         </Dialog>
                         <ConfirmAction
@@ -149,7 +150,7 @@ export function EmailDomainsView() {
                           title={`Delete ${d.domain}?`}
                           description="Users of this domain will no longer be routed by e-mail."
                           confirmLabel="Delete"
-                          onConfirm={() => save(() => api(`/email-domains/${d.id}`, { method: "DELETE" }), "Domain deleted").catch(() => undefined)}
+                          onConfirm={() => save(() => deleteDomain.mutateAsync(d.id), "Domain deleted").catch(() => undefined)}
                         />
                       </div>
                     )}

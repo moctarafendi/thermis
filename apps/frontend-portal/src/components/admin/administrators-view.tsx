@@ -3,11 +3,9 @@
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
 import { KeySquare, Lock, Plus, Trash2, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { administratorInputSchema, localAccountInputSchema, ROLE_DEFINITIONS, type AdministratorDto, type RoleKey } from "@thermis/shared";
-import type { z } from "zod";
 import { ConfirmAction } from "@/components/common/confirm";
 import { Field, errAt } from "@/components/common/form";
 import { ErrorState, LoadingRows, PageHeader, StatusBadge } from "@/components/common/page";
@@ -20,9 +18,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api, errorMessage } from "@/lib/api";
+import { errorMessage } from "@/lib/api";
+import {
+  useCreateLocalAccount,
+  useDeleteAdministrator,
+  useInviteAdministrator,
+  useResetLocalPassword,
+  useSetLocalAccountStatus,
+  useUpdateAdministrator,
+  type AdministratorInvite,
+  type LocalAccountInput,
+} from "@/lib/mutations/administrators";
 import { formatDate, relativeTime } from "@/lib/format";
-import { qk, useAdministrators, useLocalAccounts } from "@/lib/queries";
+import { useAdministrators, useLocalAccounts } from "@/lib/queries";
 
 const ROLE_KEYS = Object.keys(ROLE_DEFINITIONS) as RoleKey[];
 
@@ -39,12 +47,10 @@ function RolePicker({ value, onChange }: { value: RoleKey[]; onChange: (v: RoleK
   );
 }
 
-type AdminInput = z.input<typeof administratorInputSchema>;
-
 function InviteDialog() {
-  const qc = useQueryClient();
+  const invite = useInviteAdministrator();
   const [open, setOpen] = useState(false);
-  const form = useForm<AdminInput>({ resolver: zodResolver(administratorInputSchema) as never, defaultValues: { email: "", displayName: "", roles: ["AUDITOR"] } });
+  const form = useForm<AdministratorInvite>({ resolver: zodResolver(administratorInputSchema) as never, defaultValues: { email: "", displayName: "", roles: ["AUDITOR"] } });
   const e = (p: string) => errAt(form.formState.errors, p);
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) form.reset(); }}>
@@ -56,8 +62,7 @@ function InviteDialog() {
         </DialogHeader>
         <form className="grid gap-4" noValidate onSubmit={form.handleSubmit(async (v) => {
           try {
-            await api("/administrators", { method: "POST", body: v });
-            await qc.invalidateQueries({ queryKey: qk.admins });
+            await invite.mutateAsync(v);
             toast.success("Administrator invited");
             setOpen(false);
             form.reset();
@@ -76,7 +81,7 @@ function InviteDialog() {
 }
 
 function EditRoles({ admin }: { admin: AdministratorDto }) {
-  const qc = useQueryClient();
+  const update = useUpdateAdministrator();
   const [open, setOpen] = useState(false);
   const [roles, setRoles] = useState<RoleKey[]>(admin.roles);
   return (
@@ -88,8 +93,7 @@ function EditRoles({ admin }: { admin: AdministratorDto }) {
         <DialogFooter>
           <Button disabled={roles.length === 0} onClick={async () => {
             try {
-              await api(`/administrators/${admin.id}`, { method: "PUT", body: { roles } });
-              await qc.invalidateQueries({ queryKey: qk.admins });
+              await update.mutateAsync({ id: admin.id, change: { roles } });
               toast.success("Roles updated");
               setOpen(false);
             } catch (err) {
@@ -104,10 +108,11 @@ function EditRoles({ admin }: { admin: AdministratorDto }) {
 
 function AdminsTab() {
   const q = useAdministrators();
-  const qc = useQueryClient();
+  const update = useUpdateAdministrator();
+  const remove = useDeleteAdministrator();
   const { admin: me, can } = useAuth();
   const act = async (fn: () => Promise<unknown>, ok: string) => {
-    try { await fn(); await qc.invalidateQueries({ queryKey: qk.admins }); toast.success(ok); } catch (err) { toast.error(errorMessage(err)); }
+    try { await fn(); toast.success(ok); } catch (err) { toast.error(errorMessage(err)); }
   };
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
   if (!q.data) return <LoadingRows />;
@@ -129,11 +134,11 @@ function AdminsTab() {
                     <div className="flex justify-end gap-1">
                       <EditRoles admin={a} />
                       {a.status === "ACTIVE" ? (
-                        <ConfirmAction trigger={<Button variant="ghost" size="sm">Suspend</Button>} title={`Suspend ${a.email}?`} description="All of their portal sessions end immediately." confirmLabel="Suspend" onConfirm={() => act(() => api(`/administrators/${a.id}`, { method: "PUT", body: { status: "SUSPENDED" } }), "Administrator suspended")} />
+                        <ConfirmAction trigger={<Button variant="ghost" size="sm">Suspend</Button>} title={`Suspend ${a.email}?`} description="All of their portal sessions end immediately." confirmLabel="Suspend" onConfirm={() => act(() => update.mutateAsync({ id: a.id, change: { status: "SUSPENDED" } }), "Administrator suspended")} />
                       ) : a.status === "SUSPENDED" ? (
-                        <Button variant="ghost" size="sm" onClick={() => act(() => api(`/administrators/${a.id}`, { method: "PUT", body: { status: "ACTIVE" } }), "Administrator reactivated")}>Reactivate</Button>
+                        <Button variant="ghost" size="sm" onClick={() => act(() => update.mutateAsync({ id: a.id, change: { status: "ACTIVE" } }), "Administrator reactivated")}>Reactivate</Button>
                       ) : null}
-                      <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Remove ${a.email}`}><Trash2 className="size-4" /></Button>} title={`Remove ${a.email}?`} description="They lose all access to Thermis." confirmLabel="Remove" onConfirm={() => act(() => api(`/administrators/${a.id}`, { method: "DELETE" }), "Administrator removed")} />
+                      <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Remove ${a.email}`}><Trash2 className="size-4" /></Button>} title={`Remove ${a.email}?`} description="They lose all access to Thermis." confirmLabel="Remove" onConfirm={() => act(() => remove.mutateAsync(a.id), "Administrator removed")} />
                     </div>
                   )}
                 </TableCell>
@@ -146,17 +151,17 @@ function AdminsTab() {
   );
 }
 
-type LocalInput = z.input<typeof localAccountInputSchema>;
-
 function LocalAccountsTab() {
   const q = useLocalAccounts();
-  const qc = useQueryClient();
+  const createAccount = useCreateLocalAccount();
+  const resetPassword = useResetLocalPassword();
+  const setStatus = useSetLocalAccountStatus();
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
-  const form = useForm<LocalInput>({ resolver: zodResolver(localAccountInputSchema) as never, defaultValues: { email: "", displayName: "", password: "" } });
+  const form = useForm<LocalAccountInput>({ resolver: zodResolver(localAccountInputSchema) as never, defaultValues: { email: "", displayName: "", password: "" } });
   const e = (p: string) => errAt(form.formState.errors, p);
   const act = async (fn: () => Promise<unknown>, ok: string) => {
-    try { await fn(); await qc.invalidateQueries({ queryKey: qk.localAccounts }); toast.success(ok); } catch (err) { toast.error(errorMessage(err)); }
+    try { await fn(); toast.success(ok); } catch (err) { toast.error(errorMessage(err)); }
   };
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
   if (!q.data) return <LoadingRows />;
@@ -169,7 +174,7 @@ function LocalAccountsTab() {
             <DialogTrigger asChild><Button><Plus className="size-4" /> New account</Button></DialogTrigger>
             <DialogContent>
               <DialogHeader><DialogTitle>New local account</DialogTitle></DialogHeader>
-              <form className="grid gap-4" noValidate onSubmit={form.handleSubmit((v) => act(async () => { await api("/administrators/local-accounts", { method: "POST", body: v }); setOpen(false); form.reset(); }, "Account created"))}>
+              <form className="grid gap-4" noValidate onSubmit={form.handleSubmit((v) => act(async () => { await createAccount.mutateAsync(v); setOpen(false); form.reset(); }, "Account created"))}>
                 <Field label="E-mail" htmlFor="lemail" required error={e("email")}><Input id="lemail" type="email" autoComplete="off" {...form.register("email")} /></Field>
                 <Field label="Display name" htmlFor="lname" required error={e("displayName")}><Input id="lname" {...form.register("displayName")} /></Field>
                 <Field label="Initial password" htmlFor="lpw" required error={e("password")} hint="At least 14 characters with upper- and lower-case letters and digits."><Input id="lpw" type="password" autoComplete="new-password" {...form.register("password")} /></Field>
@@ -200,11 +205,11 @@ function LocalAccountsTab() {
                         onConfirm={async () => {
                           const bytes = crypto.getRandomValues(new Uint8Array(18));
                           const pw = `${btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "")}Aa1`;
-                          await act(() => api(`/administrators/local-accounts/${a.id}/reset-password`, { method: "POST", body: { password: pw } }), "Password reset");
+                          await act(() => resetPassword.mutateAsync({ id: a.id, password: pw }), "Password reset");
                           window.prompt("New password (copy it now, it is not shown again):", pw);
                         }}
                       />
-                      <Button variant="ghost" size="sm" onClick={() => act(() => api(`/administrators/local-accounts/${a.id}/status`, { method: "POST", body: { status: a.status === "ACTIVE" ? "DISABLED" : "ACTIVE" } }), a.status === "ACTIVE" ? "Account disabled" : "Account enabled")}>
+                      <Button variant="ghost" size="sm" onClick={() => act(() => setStatus.mutateAsync({ id: a.id, status: a.status === "ACTIVE" ? "DISABLED" : "ACTIVE" }), a.status === "ACTIVE" ? "Account disabled" : "Account enabled")}>
                         {a.status === "ACTIVE" ? "Disable" : "Enable"}
                       </Button>
                     </div>

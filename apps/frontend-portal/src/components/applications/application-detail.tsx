@@ -5,7 +5,6 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, History, KeyRound, Loader2, MoreHorizontal, Power, PowerOff, RefreshCw, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -14,8 +13,6 @@ import {
   applicationInputSchema,
   type ApplicationDetail,
   type ApplicationInput,
-  type IssuedCredentials,
-  type RotatedSecretDto,
 } from "@thermis/shared";
 import { Can, useAuth } from "@/components/layout/auth-context";
 import { ConfirmAction } from "@/components/common/confirm";
@@ -30,10 +27,18 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { ApiError, api, errorMessage } from "@/lib/api";
+import { ApiError, errorMessage } from "@/lib/api";
 import { splitSaveResult } from "@/lib/application-rules";
+import {
+  useDeleteApplication,
+  useDisableApplication,
+  useEnableApplication,
+  useRotateClientSecret,
+  useUpdateApplication,
+  useUpdateApplicationPermissions,
+} from "@/lib/mutations/applications";
 import { formatDate, formatDuration, humanize } from "@/lib/format";
-import { qk, useApiResources, useApplication, useApplicationActivity, useApplicationHistory } from "@/lib/queries";
+import { useApiResources, useApplication, useApplicationActivity, useApplicationHistory } from "@/lib/queries";
 import { applyServerErrors, GeneralSection, OAuthSection, ProvidersSection, TokenSection, type AppForm } from "./application-form";
 import { EndpointList, SecretOnce } from "./credentials-panel";
 import { SamlIdpInfo, SamlSection, SamlSpSummary } from "./saml-section";
@@ -125,9 +130,13 @@ export function ApplicationDetailView() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const sp = useSearchParams();
-  const qc = useQueryClient();
   const { can } = useAuth();
   const q = useApplication(id);
+  const update = useUpdateApplication(id);
+  const disable = useDisableApplication(id);
+  const enable = useEnableApplication(id);
+  const rotate = useRotateClientSecret(id);
+  const remove = useDeleteApplication(id);
   const [tab, setTab] = useState<string>(sp.get("tab") ?? "overview");
   const [saving, setSaving] = useState(false);
   const [issued, setIssued] = useState<{ clientId: string; clientSecret: string | null } | null>(null);
@@ -139,25 +148,13 @@ export function ApplicationDetailView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.data]);
 
-  const refresh = async () => {
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: qk.application(id) }),
-      qc.invalidateQueries({ queryKey: ["applications"] }),
-      qc.invalidateQueries({ queryKey: qk.appHistory(id) }),
-      qc.invalidateQueries({ queryKey: qk.appActivity(id) }),
-      qc.invalidateQueries({ queryKey: qk.dashboard }),
-    ]);
-  };
-
   const save = form.handleSubmit(async (values) => {
     if (!q.data) return;
     setSaving(true);
     try {
-      const res = await api<ApplicationDetail | IssuedCredentials>(`/applications/${id}`, { method: "PUT", body: { ...values, version: q.data.version } });
-      const { application, issued } = splitSaveResult(res);
+      const { application, issued } = splitSaveResult(await update.mutateAsync({ values, version: q.data.version }));
       if (issued) setIssued(issued);
       form.reset(toInput(application));
-      await refresh();
       toast.success("Changes saved to Hydra");
     } catch (err) {
       if (err instanceof ApiError && err.code === "VERSION_CONFLICT") {
@@ -175,7 +172,6 @@ export function ApplicationDetailView() {
   const action = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
-      await refresh();
       toast.success(ok);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -205,7 +201,7 @@ export function ApplicationDetailView() {
                   title={`Disable ${d.general.name}?`}
                   description={<><p>Sign-ins are refused, Hydra&apos;s token hook denies every grant (including refresh and client credentials), and existing access tokens and consent sessions are revoked.</p><p>JWT access tokens already issued remain valid until they expire.</p></>}
                   confirmLabel="Disable application"
-                  onConfirm={() => action(() => api(`/applications/${id}/disable`, { method: "POST", body: { reason: disableReason } }), "Application disabled")}
+                  onConfirm={() => action(() => disable.mutateAsync(disableReason), "Application disabled")}
                 >
                   <div className="grid gap-2">
                     <Label htmlFor="reason">Reason (recorded in the audit log)</Label>
@@ -214,7 +210,7 @@ export function ApplicationDetailView() {
                 </ConfirmAction>
               )}
               {d.status === "DISABLED" && (
-                <Button variant="outline" onClick={() => action(() => api(`/applications/${id}/enable`, { method: "POST" }), "Application enabled")}>
+                <Button variant="outline" onClick={() => action(() => enable.mutateAsync(), "Application enabled")}>
                   <Power className="size-4" /> Enable
                 </Button>
               )}
@@ -233,8 +229,7 @@ export function ApplicationDetailView() {
                     typeToConfirm={d.general.name}
                     onConfirm={async () => {
                       try {
-                        await api(`/applications/${id}`, { method: "DELETE" });
-                        await qc.invalidateQueries({ queryKey: ["applications"] });
+                        await remove.mutateAsync();
                         toast.success("Application deleted");
                         router.push("/applications");
                       } catch (err) {
@@ -347,7 +342,7 @@ export function ApplicationDetailView() {
               <KeyValue items={[{ label: "Audiences", value: d.oauth.audienceValues.join(", ") || "—", mono: true }]} />
             </div>
           </Section>
-          <PermissionsSection key={d.permissions.map((p) => p.id).sort().join(",")} detail={d} onSaved={refresh} canEdit={canEdit} />
+          <PermissionsSection key={d.permissions.map((p) => p.id).sort().join(",")} detail={d} canEdit={canEdit} />
         </TabsContent>
 
         <TabsContent value="providers" className="mt-6">
@@ -389,9 +384,7 @@ export function ApplicationDetailView() {
                     confirmLabel="Rotate secret"
                     onConfirm={async () => {
                       try {
-                        const res = await api<RotatedSecretDto>(`/applications/${id}/rotate-secret`, { method: "POST" });
-                        setIssued(res);
-                        await refresh();
+                        setIssued(await rotate.mutateAsync());
                       } catch (err) {
                         toast.error(errorMessage(err));
                       }
@@ -458,8 +451,9 @@ function UriBlock({ title, uris }: { title: string; uris: string[] }) {
   );
 }
 
-function PermissionsSection({ detail, onSaved, canEdit }: { detail: ApplicationDetail; onSaved: () => Promise<void>; canEdit: boolean }) {
+function PermissionsSection({ detail, canEdit }: { detail: ApplicationDetail; canEdit: boolean }) {
   const resources = useApiResources();
+  const savePermissions = useUpdateApplicationPermissions(detail.id);
   // Remounted (via `key`) whenever the saved permissions change, so local state starts fresh.
   const initial = useMemo(() => new Set(detail.permissions.map((p) => p.id)), [detail.permissions]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initial));
@@ -474,8 +468,7 @@ function PermissionsSection({ detail, onSaved, canEdit }: { detail: ApplicationD
         <Button size="sm" disabled={!dirty || busy} onClick={async () => {
           setBusy(true);
           try {
-            await api(`/applications/${detail.id}/permissions`, { method: "PUT", body: { permissionIds: [...selected] } });
-            await onSaved();
+            await savePermissions.mutateAsync([...selected]);
             toast.success("Permissions updated");
           } catch (err) {
             toast.error(errorMessage(err));
