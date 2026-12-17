@@ -15,7 +15,7 @@ jobs:
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: Gitleaks
         run: >-
@@ -26,7 +26,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # infra/redis/source must be the official Redis release byte for byte, with its executable bits
       # (infra/redis/README.md). --upstream also downloads that release and checks the recorded lists
       # against it. The scripts' tests also run under BusyBox, which the Redis image build uses.
@@ -47,7 +47,7 @@ jobs:
             sh -c "apk add -q --no-cache bash git tar gzip curl && bash /t/hydra-vendor.test.sh"
       # Yarn 4 is committed in .yarn/releases (yarnPath); corepack provides the `yarn` shim.
       - run: corepack enable
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 24, cache: yarn }
       - run: yarn install --immutable
       - run: yarn workspace @thermis/api prisma generate
@@ -81,10 +81,10 @@ jobs:
       ALLOW_INSECURE_DISCOVERY: "true"
       RUN_INTEGRATION: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Yarn 4 is committed in .yarn/releases (yarnPath); corepack provides the `yarn` shim.
       - run: corepack enable
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 24, cache: yarn }
       - run: yarn install --immutable
       # Hydra is built from infra/hydra/source like in docker-compose (no oryd/hydra from Docker Hub).
