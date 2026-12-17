@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fingerprint, Loader2, Plus, Radar, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { PROVIDER_TYPE_LABELS, type IdentityProviderDetail, type IdentityProviderInput, type ProviderHealthResult } from "@thermis/shared";
+import { PROVIDER_TYPE_LABELS, type ConfigHistoryDto, type IdentityProviderDetail, type IdentityProviderInput, type ProviderHealthResult } from "@thermis/shared";
 import { ConfirmAction } from "@/components/common/confirm";
 import { EmptyState, ErrorState, KeyValue, LoadingRows, PageHeader, Section, StatusBadge } from "@/components/common/page";
 import { Can, useAuth } from "@/components/layout/auth-context";
@@ -136,7 +136,7 @@ export function ProviderDetailView() {
   const qc = useQueryClient();
   const { can } = useAuth();
   const q = useProvider(id);
-  const history = useQuery({ queryKey: ["identity-provider", id, "history"], queryFn: () => api<{ id: string; version: number; changeSummary: string | null; changedByEmail: string | null; createdAt: string }[]>(`/identity-providers/${id}/history`) });
+  const history = useQuery({ queryKey: ["identity-provider", id, "history"], queryFn: () => api<ConfigHistoryDto[]>(`/identity-providers/${id}/history`) });
   const [testing, setTesting] = useState(false);
   const [last, setLast] = useState<ProviderHealthResult | null>(null);
   const [formKey, setFormKey] = useState(0);

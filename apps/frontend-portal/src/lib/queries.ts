@@ -2,7 +2,9 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  AdministratorDto,
   ApiResourceDto,
+  ApplicationActivityDto,
   ApplicationDetail,
   ApplicationSummary,
   AuditLogDto,
@@ -13,11 +15,14 @@ import type {
   IdentityProviderDetail,
   IdentityProviderSummary,
   IssuedCredentials,
+  LocalAccountDto,
   OidcEndpoints,
   Paginated,
   ProviderHealthResult,
+  RoleDto,
   ScopeDto,
   SignInEventsDto,
+  SigningKeysDto,
   TokenPolicyDto,
   TokenUsageDto,
 } from "@thermis/shared";
@@ -69,7 +74,7 @@ export const useApplicationHistory = (id: string) => useQuery({ queryKey: qk.app
 export const useApplicationActivity = (id: string) =>
   useQuery({
     queryKey: qk.appActivity(id),
-    queryFn: () => api<{ audit: AuditLogDto[]; authentication: { id: string; type: string; subject: string | null; reason: string | null; createdAt: string }[] }>(`/applications/${id}/activity`),
+    queryFn: () => api<ApplicationActivityDto>(`/applications/${id}/activity`),
   });
 export const useEndpoints = () => useQuery({ queryKey: qk.endpoints, queryFn: () => api<OidcEndpoints>("/applications/endpoints"), staleTime: 5 * 60_000 });
 
@@ -86,15 +91,11 @@ export const useAuditLogs = (params: Record<string, unknown>) =>
   useQuery({ queryKey: qk.audit(params), queryFn: () => api<Paginated<AuditLogDto>>(`/audit-logs${qs(params)}`), placeholderData: keepPreviousData });
 export const useAuditActions = () => useQuery({ queryKey: qk.auditActions, queryFn: () => api<string[]>("/audit-logs/actions") });
 
-export interface AdminRow { id: string; email: string; displayName: string; status: string; roles: string[]; linked: boolean; lastLoginAt: string | null; createdAt: string }
-export interface LocalAccountRow { id: string; email: string; displayName: string; status: string; locked: boolean; failedAttempts: number; createdAt: string; passwordChangedAt: string }
-export const useAdministrators = () => useQuery({ queryKey: qk.admins, queryFn: () => api<AdminRow[]>("/administrators") });
-export const useRoles = () => useQuery({ queryKey: qk.roles, queryFn: () => api<{ key: string; name: string; description: string; permissions: string[] }[]>("/administrators/roles"), staleTime: Infinity });
-export const useLocalAccounts = () => useQuery({ queryKey: qk.localAccounts, queryFn: () => api<LocalAccountRow[]>("/administrators/local-accounts") });
+export const useAdministrators = () => useQuery({ queryKey: qk.admins, queryFn: () => api<AdministratorDto[]>("/administrators") });
+export const useRoles = () => useQuery({ queryKey: qk.roles, queryFn: () => api<RoleDto[]>("/administrators/roles"), staleTime: Infinity });
+export const useLocalAccounts = () => useQuery({ queryKey: qk.localAccounts, queryFn: () => api<LocalAccountDto[]>("/administrators/local-accounts") });
 
-export interface PublicJwk { kid: string; kty: string; alg: string; use: string; crv?: string; n?: string; e?: string; x?: string; y?: string }
-export const useKeys = () =>
-  useQuery({ queryKey: qk.keys, queryFn: () => api<{ sets: { set: string; keys: PublicJwk[] }[]; published: PublicJwk[]; jwksUri: string }>("/security/keys") });
+export const useKeys = () => useQuery({ queryKey: qk.keys, queryFn: () => api<SigningKeysDto>("/security/keys") });
 
 /** Generic mutation that invalidates the given query keys on success. */
 export function useApiMutation<TBody, TResult = unknown>(

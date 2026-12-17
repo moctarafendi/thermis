@@ -22,7 +22,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import type { Permission } from "@thermis/shared";
+import type { LogoutDto, Permission } from "@thermis/shared";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -125,7 +125,7 @@ function UserMenu() {
   const initials = admin.displayName.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   async function signOut() {
     try {
-      const { logoutUrl } = await api<{ logoutUrl: string }>("/auth/logout", { method: "POST" });
+      const { logoutUrl } = await api<LogoutDto>("/auth/logout", { method: "POST" });
       window.location.assign(logoutUrl);
     } catch {
       window.location.assign("/login");

@@ -15,6 +15,7 @@ import {
   type ApplicationDetail,
   type ApplicationInput,
   type IssuedCredentials,
+  type RotatedSecretDto,
 } from "@thermis/shared";
 import { Can, useAuth } from "@/components/layout/auth-context";
 import { ConfirmAction } from "@/components/common/confirm";
@@ -390,7 +391,7 @@ export function ApplicationDetailView() {
                     confirmLabel="Rotate secret"
                     onConfirm={async () => {
                       try {
-                        const res = await api<{ clientId: string; clientSecret: string }>(`/applications/${id}/rotate-secret`, { method: "POST" });
+                        const res = await api<RotatedSecretDto>(`/applications/${id}/rotate-secret`, { method: "POST" });
                         setIssued(res);
                         await refresh();
                       } catch (err) {

@@ -1,7 +1,7 @@
 // Contracts the application use cases depend on (≈ IApplicationRepository, IUnitOfWork, ... in .NET).
 // Implementations live in src/infrastructure and are wired in src/composition-root.ts.
 // Use cases never import Prisma, fetch or the Hydra SDK directly: only these interfaces.
-import type { APPLICATION_PROFILES, ApplicationData, ApplicationStatus, ApplicationType, OidcEndpoints, applicationListQuerySchema } from "@thermis/shared";
+import type { APPLICATION_PROFILES, ApplicationData, ApplicationStatus, ApplicationType, AuditLogDto, AuthEventDto, OidcEndpoints, applicationListQuerySchema } from "@thermis/shared";
 import type { z } from "zod";
 import type { Actor } from "../../context.js";
 import type {
@@ -14,6 +14,7 @@ import type { CredentialDescriptor } from "../../domain/applications/application
 import type { JsonPatch, OAuth2Client, OAuth2ClientTokenLifespans } from "../../hydra/hydra-admin.js";
 import type { AuditEntry } from "../../domain/audit/audit-entry.js";
 import type { SamlServiceProvider } from "../../domain/applications/application.js";
+import type { ConfigurationHistoryEntry } from "../common/ports.js";
 
 export type ApplicationListQuery = z.output<typeof applicationListQuerySchema>;
 
@@ -53,18 +54,14 @@ export interface ClientUris {
   postLogoutRedirectUris: string[];
 }
 
-export interface ConfigurationHistoryEntry {
-  id: string;
-  version: number;
-  changeSummary: string | null;
-  changedByEmail: string | null;
-  createdAt: Date;
-  snapshot: unknown;
-}
+export type { ConfigurationHistoryEntry };
 
+type WithDate<T extends { createdAt: string }> = Omit<T, "createdAt"> & { createdAt: Date };
+
+/** Audit rows and AuthEvent rows; the repository may return more columns than the DTOs list. */
 export interface ApplicationActivity {
-  audit: ({ createdAt: Date } & Record<string, unknown>)[];
-  authentication: ({ createdAt: Date } & Record<string, unknown>)[];
+  audit: WithDate<AuditLogDto>[];
+  authentication: WithDate<AuthEventDto>[];
 }
 
 /** Reads applications and runs write transactions. */

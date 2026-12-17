@@ -11,6 +11,7 @@ import {
   apiResourceInputSchema,
   scopeInputSchema,
   tokenPolicyInputSchema,
+  type AffectedApplicationsDto,
   type ApiResourceDto,
   type ApiResourceInput,
   type ScopeDto,
@@ -329,7 +330,7 @@ function PoliciesTab() {
                     <div className="flex justify-end gap-1">
                       <FormDialog open={open === p.id} onOpenChange={(o) => setOpen(o ? p.id : null)} title={`Edit ${p.name}`} description="Applications pick up the change when they are next saved." trigger={<Button variant="ghost" size="icon" aria-label={`Edit ${p.name}`}><Pencil className="size-4" /></Button>}>
                         <PolicyForm initial={toInput(p)} onSubmit={(v) => save(async () => {
-                          const res = await api<{ affectedApplications: { id: string; name: string }[] }>(`/token-policies/${p.id}`, { method: "PUT", body: v });
+                          const res = await api<AffectedApplicationsDto>(`/token-policies/${p.id}`, { method: "PUT", body: v });
                           if (res.affectedApplications.length) toast.info(`Re-save ${res.affectedApplications.length} application(s) to apply the new lifetimes in Hydra`);
                         }, "Policy updated", () => setOpen(null))} />
                       </FormDialog>

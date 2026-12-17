@@ -12,10 +12,10 @@ import {
   PROVIDER_TYPE_LABELS,
   PROVIDER_TYPES,
   identityProviderInputSchema,
-  type DiscoveredMetadata,
   type IdentityProviderInput,
   type IdentityProviderType,
   type ProviderCheck,
+  type ProviderDiscoveryDto,
   type ProviderHealthResult,
 } from "@thermis/shared";
 import { Field, StringListInput, errAt } from "@/components/common/form";
@@ -97,7 +97,7 @@ export function ProviderForm({ initial, mode, hasStoredSecret, submitLabel, onSu
   const mode2 = useWatch({ control, name: "mode" as never }) as unknown as "discovery" | "manual" | undefined;
   const tenancy = useWatch({ control, name: "tenancy" as never }) as unknown as string | undefined;
   const mappings = useFieldArray({ control, name: "claimMappings" });
-  const [discovery, setDiscovery] = useState<{ metadata: DiscoveredMetadata | null; checks: ProviderCheck[]; authority: string } | null>(null);
+  const [discovery, setDiscovery] = useState<ProviderDiscoveryDto | null>(null);
   const [test, setTest] = useState<ProviderHealthResult | null>(null);
   const [busy, setBusy] = useState<"discover" | "test" | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -114,7 +114,7 @@ export function ProviderForm({ initial, mode, hasStoredSecret, submitLabel, onSu
         : type === "ENTRA_ID" ? { type, tenantId: v.tenantId, tenancy: v.tenancy, cloudInstance: v.cloudInstance }
         : type === "AZURE_AD_B2C" ? { type, tenantName: v.tenantName, tenantId: v.tenantId, policy: v.policy, customDomain: v.customDomain }
         : { type, tenantSubdomain: v.tenantSubdomain, tenantId: v.tenantId, customDomain: v.customDomain };
-      const res = await api<{ metadata: DiscoveredMetadata | null; checks: ProviderCheck[]; authority: string }>("/identity-providers/discover", { method: "POST", body });
+      const res = await api<ProviderDiscoveryDto>("/identity-providers/discover", { method: "POST", body });
       setDiscovery(res);
       if (res.metadata && type === "GENERIC_OIDC" && !v.issuer) form.setValue("issuer" as never, res.metadata.issuer as never);
     } catch (err) {

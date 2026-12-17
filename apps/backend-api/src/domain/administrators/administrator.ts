@@ -1,9 +1,9 @@
 // Portal administrators and built-in local identity accounts (≈ Thermis.Domain/Administrators).
 // Plain types and pure rules only.
-import type { RoleKey } from "@thermis/shared";
+import type { AdministratorStatus, LocalAccountStatus, RoleKey } from "@thermis/shared";
 import { AppError } from "../../lib/errors.js";
 
-export type AdministratorStatus = "INVITED" | "ACTIVE" | "SUSPENDED";
+export type { AdministratorStatus, LocalAccountStatus };
 
 export interface Administrator {
   id: string;
@@ -42,8 +42,6 @@ export function assertCanDelete(caller: Caller, targetId: string): void {
 export const administratorExistsError = () => AppError.conflict("An administrator with this e-mail already exists");
 
 // ─────────── built-in local identity accounts ───────────
-
-export type LocalAccountStatus = "ACTIVE" | "LOCKED" | "DISABLED";
 
 export interface LocalAccount {
   id: string;

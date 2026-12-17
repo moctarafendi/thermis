@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, RefreshCcwDot } from "lucide-react";
 import { toast } from "sonner";
+import type { ReconciliationReportDto } from "@thermis/shared";
 import { ConfirmAction } from "@/components/common/confirm";
 import { EmptyState, PageHeader, Section } from "@/components/common/page";
 import { Badge } from "@/components/ui/badge";
@@ -12,24 +13,14 @@ import { Button } from "@/components/ui/button";
 import { api, errorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 
-interface Report {
-  checkedAt: string;
-  inSync: number;
-  drifted: { applicationId: string; name: string; clientId: string; fields: string[] }[];
-  missingInHydra: { applicationId: string; name: string; clientId: string }[];
-  orphanedInHydra: { clientId: string; clientName: string; applicationId: string | null }[];
-  unmanagedInHydra: { clientId: string; clientName: string }[];
-  staleProvisioning: { applicationId: string; name: string }[];
-}
-
 export function ReconciliationView() {
   const qc = useQueryClient();
-  const [report, setReport] = useState<Report | null>(null);
+  const [report, setReport] = useState<ReconciliationReportDto | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
     try {
-      setReport(await api<Report>("/reconciliation/run", { method: "POST" }));
+      setReport(await api<ReconciliationReportDto>("/reconciliation/run", { method: "POST" }));
       await qc.invalidateQueries({ queryKey: ["applications"] });
     } catch (err) {
       toast.error(errorMessage(err));

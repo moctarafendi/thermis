@@ -1,16 +1,10 @@
 // Reconciliation between PostgreSQL and Hydra (≈ Thermis.Domain/Reconciliation).
 // Plain types and pure rules: no database, Hydra SDK or logging.
+import type { ReconciliationReportDto } from "@thermis/shared";
 import { AppError } from "../../lib/errors.js";
 
-export interface ReconciliationReport {
-  checkedAt: string;
-  inSync: number;
-  drifted: { applicationId: string; name: string; clientId: string; fields: string[] }[];
-  missingInHydra: { applicationId: string; name: string; clientId: string }[];
-  orphanedInHydra: { clientId: string; clientName: string; applicationId: string | null }[];
-  unmanagedInHydra: { clientId: string; clientName: string }[];
-  staleProvisioning: { applicationId: string; name: string }[];
-}
+/** The report is returned as-is by POST /api/reconciliation/run. */
+export type ReconciliationReport = ReconciliationReportDto;
 
 export function emptyReport(now: Date): ReconciliationReport {
   return { checkedAt: now.toISOString(), inSync: 0, drifted: [], missingInHydra: [], orphanedInHydra: [], unmanagedInHydra: [], staleProvisioning: [] };

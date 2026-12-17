@@ -1,7 +1,7 @@
 // HTTP endpoints for /api/auth: administrator sign-in (BFF), current administrator, logout.
 // Owns the session cookie; the sign-in logic lives in application/auth.
 import { Router, type Response } from "express";
-import type { CurrentAdmin, Permission } from "@thermis/shared";
+import type { CurrentAdmin, LogoutDto, Permission } from "@thermis/shared";
 import type { AdminSignInService } from "../../application/auth/admin-sign-in.service.js";
 import { AppError } from "../../lib/errors.js";
 
@@ -47,7 +47,7 @@ export function authController(svc: AdminSignInService, cookie: SessionCookieOpt
     const logoutUrl = await svc.logout(session, { ipAddress: req.ip ?? null, requestId: String(req.id) });
     res.clearCookie(cookie.name, cookieOpts);
     // End the Hydra (SSO) session too; Hydra hands off to the login app's logout page.
-    res.json({ logoutUrl });
+    res.json({ logoutUrl } satisfies LogoutDto);
   });
 
   return r;

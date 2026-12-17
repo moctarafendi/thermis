@@ -1,6 +1,6 @@
 // Use cases for the built-in local identity accounts (users of the LOCAL identity provider).
 // Governed by the identity-provider permissions, although served under /api/administrators.
-import type { localAccountInputSchema } from "@thermis/shared";
+import type { LocalAccountDto, localAccountInputSchema } from "@thermis/shared";
 import type { z } from "zod";
 import type { Actor } from "../../context.js";
 import { isLocked, localAccountExistsError, type LocalAccount } from "../../domain/administrators/administrator.js";
@@ -11,8 +11,19 @@ import type { LocalAccountRepository, PasswordHasher } from "./ports.js";
 export type LocalAccountInput = z.output<typeof localAccountInputSchema>;
 
 /** Every column except the password hash, plus whether the account is locked right now. */
-export function toLocalAccountRow({ passwordHash: _hash, ...a }: LocalAccount, now: Date) {
-  return { ...a, locked: isLocked(a, now) };
+export function toLocalAccountRow(a: LocalAccount, now: Date): LocalAccountDto {
+  return {
+    id: a.id,
+    email: a.email,
+    displayName: a.displayName,
+    status: a.status,
+    locked: isLocked(a, now),
+    failedAttempts: a.failedAttempts,
+    lockedUntil: a.lockedUntil?.toISOString() ?? null,
+    passwordChangedAt: a.passwordChangedAt.toISOString(),
+    createdAt: a.createdAt.toISOString(),
+    updatedAt: a.updatedAt.toISOString(),
+  };
 }
 
 export class LocalAccountService {
@@ -21,7 +32,7 @@ export class LocalAccountService {
     private readonly hasher: PasswordHasher,
   ) {}
 
-  async list() {
+  async list(): Promise<LocalAccountDto[]> {
     const now = new Date();
     return (await this.repository.list()).map((a) => toLocalAccountRow(a, now));
   }

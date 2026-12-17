@@ -1,6 +1,6 @@
 // "Discover" and "Test" use cases: reach the upstream provider and report what works.
 import { randomUUID } from "node:crypto";
-import type { DiscoveryRequest, IdentityProviderData, ProviderCheck, ProviderHealthResult } from "@thermis/shared";
+import type { DiscoveryRequest, IdentityProviderData, ProviderCheck, ProviderDiscoveryDto, ProviderHealthResult } from "@thermis/shared";
 import type { Logger } from "pino";
 import type { Actor } from "../../context.js";
 import {
@@ -40,7 +40,7 @@ export class ProviderHealthService {
   ) {}
 
   /** Fetches and validates the discovery document for the "Discover" button. */
-  async discover(req: DiscoveryRequest): Promise<DiscoveryResult & { authority: string; discoveryUrl: string }> {
+  async discover(req: DiscoveryRequest): Promise<ProviderDiscoveryDto> {
     const adapter = this.metadata.forDiscoveryRequest(req);
     const result = await this.probe.discover(adapter);
     return { ...result, authority: adapter.authority, discoveryUrl: adapter.discoveryUrl };

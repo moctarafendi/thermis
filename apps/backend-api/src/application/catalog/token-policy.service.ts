@@ -1,5 +1,5 @@
 // Use cases for token policies (token lifespans and format shared by applications).
-import type { TokenPolicyDto } from "@thermis/shared";
+import type { AffectedApplicationsDto, TokenPolicyDto } from "@thermis/shared";
 import type { Actor } from "../../context.js";
 import type { TokenPolicy } from "../../domain/catalog/catalog.js";
 import { assertCanDeletePolicy, policyNameTakenError, policySnapshot } from "../../domain/catalog/catalog.rules.js";
@@ -10,10 +10,8 @@ import { toTokenPolicyColumns, toTokenPolicyDto } from "./catalog.mapper.js";
 import type { TokenPolicyRepository } from "./ports.js";
 import type { TokenPolicyData } from "./types.js";
 
-export interface TokenPolicyUpdateResult {
+export interface TokenPolicyUpdateResult extends AffectedApplicationsDto {
   policy: TokenPolicy;
-  /** Applications to re-save so Hydra picks up the new lifespans. */
-  affectedApplications: { id: string; name: string }[];
 }
 
 export class TokenPolicyService {

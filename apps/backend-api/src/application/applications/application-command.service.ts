@@ -1,6 +1,6 @@
 // Write use cases for applications (≈ command handlers in .NET).
 // Each public method is one use case; the rules it enforces live in src/domain/applications.
-import type { ApplicationData, ApplicationDetail, IssuedCredentials } from "@thermis/shared";
+import type { ApplicationData, ApplicationDetail, IssuedCredentials, RotatedSecretDto } from "@thermis/shared";
 import type { Actor } from "../../context.js";
 import type { ResolvedReferences } from "../../domain/applications/application.js";
 import {
@@ -184,7 +184,7 @@ export class ApplicationCommandService {
    * replacement: the previous secret stops working as soon as this call returns.
    * The new secret is returned once and never persisted by Thermis.
    */
-  async rotateSecret(id: string, actor: Actor): Promise<{ clientId: string; clientSecret: string }> {
+  async rotateSecret(id: string, actor: Actor): Promise<RotatedSecretDto> {
     const app = await this.queries.load(id);
     const oc = assertCanRotateSecret(app);
     const clientSecret = newClientSecret();

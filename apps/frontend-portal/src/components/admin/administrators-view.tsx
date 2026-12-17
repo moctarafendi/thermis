@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeySquare, Lock, Plus, Trash2, UserCog } from "lucide-react";
 import { toast } from "sonner";
-import { administratorInputSchema, localAccountInputSchema, ROLE_DEFINITIONS, type RoleKey } from "@thermis/shared";
+import { administratorInputSchema, localAccountInputSchema, ROLE_DEFINITIONS, type AdministratorDto, type RoleKey } from "@thermis/shared";
 import type { z } from "zod";
 import { ConfirmAction } from "@/components/common/confirm";
 import { Field, errAt } from "@/components/common/form";
@@ -22,7 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, errorMessage } from "@/lib/api";
 import { formatDate, relativeTime } from "@/lib/format";
-import { qk, useAdministrators, useLocalAccounts, type AdminRow } from "@/lib/queries";
+import { qk, useAdministrators, useLocalAccounts } from "@/lib/queries";
 
 const ROLE_KEYS = Object.keys(ROLE_DEFINITIONS) as RoleKey[];
 
@@ -75,10 +75,10 @@ function InviteDialog() {
   );
 }
 
-function EditRoles({ admin }: { admin: AdminRow }) {
+function EditRoles({ admin }: { admin: AdministratorDto }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [roles, setRoles] = useState<RoleKey[]>(admin.roles as RoleKey[]);
+  const [roles, setRoles] = useState<RoleKey[]>(admin.roles);
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); setRoles(admin.roles as RoleKey[]); }}>
       <DialogTrigger asChild><Button variant="ghost" size="icon" aria-label={`Edit roles of ${admin.email}`}><UserCog className="size-4" /></Button></DialogTrigger>

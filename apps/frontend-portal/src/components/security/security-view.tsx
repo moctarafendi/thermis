@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Loader2, RefreshCw, Search, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
+import type { IdentityDto, SubjectSessionsDto } from "@thermis/shared";
 import { ConfirmAction } from "@/components/common/confirm";
 import { Field } from "@/components/common/form";
 import { ErrorState, KeyValue, LoadingRows, PageHeader, Section, StatusBadge } from "@/components/common/page";
@@ -129,20 +130,14 @@ function IntrospectTab() {
   );
 }
 
-interface SessionsResponse {
-  subject: string;
-  identity: { email: string | null; displayName: string | null; provider: string; lastLoginAt: string | null } | null;
-  sessions: { clientId: string | null; clientName: string | null; grantedScopes: string[]; grantedAudience: string[]; remember: boolean; handledAt: string | null }[];
-}
-
 function SessionsTab() {
   const [query, setQuery] = useState("");
-  const [identities, setIdentities] = useState<{ subject: string; email: string | null; displayName: string | null; provider: string; lastLoginAt: string | null }[] | null>(null);
-  const [data, setData] = useState<SessionsResponse | null>(null);
+  const [identities, setIdentities] = useState<IdentityDto[] | null>(null);
+  const [data, setData] = useState<SubjectSessionsDto | null>(null);
   const [alsoLogin, setAlsoLogin] = useState(true);
   const load = async (subject: string) => {
     try {
-      setData(await api<SessionsResponse>(`/security/sessions?subject=${encodeURIComponent(subject)}`));
+      setData(await api<SubjectSessionsDto>(`/security/sessions?subject=${encodeURIComponent(subject)}`));
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -153,7 +148,7 @@ function SessionsTab() {
         <form className="flex gap-2" onSubmit={async (e) => {
           e.preventDefault();
           try {
-            setIdentities(await api(`/security/identities?q=${encodeURIComponent(query)}`));
+            setIdentities(await api<IdentityDto[]>(`/security/identities?q=${encodeURIComponent(query)}`));
           } catch (err) {
             toast.error(errorMessage(err));
           }

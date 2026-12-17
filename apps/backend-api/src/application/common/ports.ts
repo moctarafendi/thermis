@@ -1,4 +1,5 @@
 // Contracts shared by every module's use cases.
+import type { ConfigHistoryDto } from "@thermis/shared";
 import type { Logger } from "pino";
 import type { Actor } from "../../context.js";
 import type { AuditEntry } from "../../domain/audit/audit-entry.js";
@@ -14,6 +15,21 @@ export interface AuditTrail {
 }
 
 export type ErrorLogger = Pick<Logger, "error">;
+
+/** One ConfigurationHistory row (applications, identity providers). */
+export interface ConfigurationHistoryEntry {
+  id: string;
+  version: number;
+  changeSummary: string | null;
+  changedByEmail: string | null;
+  createdAt: Date;
+  snapshot: unknown;
+}
+
+/** The API shape of a history entry (ConfigHistoryDto). */
+export function toConfigHistoryDto(r: ConfigurationHistoryEntry): ConfigHistoryDto {
+  return { id: r.id, version: r.version, changeSummary: r.changeSummary, changedByEmail: r.changedByEmail, createdAt: r.createdAt.toISOString(), snapshot: r.snapshot };
+}
 
 /**
  * Tells the OIDC gateway's shared token cache that answers cached for a subject's or a client's

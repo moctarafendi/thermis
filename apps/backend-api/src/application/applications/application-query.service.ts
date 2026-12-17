@@ -1,8 +1,9 @@
 // Read-only use cases for applications (≈ query handlers / a read service in .NET).
-import type { ApplicationDetail, ApplicationSummary, OidcEndpoints, Paginated, SamlServiceProviderConfig } from "@thermis/shared";
+import type { ApplicationActivityDto, ApplicationDetail, ApplicationSummary, ConfigHistoryDto, OidcEndpoints, Paginated, SamlServiceProviderConfig } from "@thermis/shared";
 import type { SamlBridgeSettings } from "../../domain/applications/saml.js";
 import type { Application } from "../../domain/applications/application.js";
 import { AppError } from "../../lib/errors.js";
+import { toConfigHistoryDto } from "../common/ports.js";
 import { toApplicationDetail, toApplicationSummary, toSamlServiceProviderConfig } from "./application.mapper.js";
 import type { ApplicationListQuery, ApplicationRepository, OAuthClientRegistry, OidcEndpointsProvider } from "./ports.js";
 
@@ -31,21 +32,13 @@ export class ApplicationQueryService {
     return (await this.repository.listActiveSamlServiceProviders()).map(toSamlServiceProviderConfig);
   }
 
-  async history(id: string) {
+  async history(id: string): Promise<ConfigHistoryDto[]> {
     await this.load(id);
-    const rows = await this.repository.findHistory(id);
-    return rows.map((r) => ({
-      id: r.id,
-      version: r.version,
-      changeSummary: r.changeSummary,
-      changedByEmail: r.changedByEmail,
-      createdAt: r.createdAt.toISOString(),
-      snapshot: r.snapshot,
-    }));
+    return (await this.repository.findHistory(id)).map(toConfigHistoryDto);
   }
 
   /** Audit trail and recent sign-in events of the application. */
-  async activity(id: string) {
+  async activity(id: string): Promise<ApplicationActivityDto> {
     const app = await this.load(id);
     const { audit, authentication } = await this.repository.findActivity(id, app.oauthClient?.hydraClientId ?? null);
     return {

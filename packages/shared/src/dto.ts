@@ -4,6 +4,7 @@ import type {
   ApplicationType,
   AuthMethod,
   DeploymentEnvironment,
+  DiscoveredMetadata,
   GrantType,
   HealthStatus,
   IdentityProviderType,
@@ -378,4 +379,157 @@ export interface SamlServiceProviderConfig {
   attributes: { name: string; claim: SamlAttributeClaim }[];
   requireSignedAuthnRequests: boolean;
   signResponse: boolean;
+}
+
+// ─────────────────────────── Administrators and local accounts ───────────────────────────
+
+export type AdministratorStatus = "INVITED" | "ACTIVE" | "SUSPENDED";
+export type LocalAccountStatus = "ACTIVE" | "LOCKED" | "DISABLED";
+
+/** GET /administrators */
+export interface AdministratorDto {
+  id: string;
+  email: string;
+  displayName: string;
+  status: AdministratorStatus;
+  roles: RoleKey[];
+  /** Signed in at least once (the invitation is bound to a Hydra subject). */
+  linked: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+/** GET /administrators/roles */
+export interface RoleDto {
+  key: RoleKey;
+  name: string;
+  description: string;
+  permissions: Permission[];
+}
+
+/** GET /administrators/local-accounts. Never includes the password hash. */
+export interface LocalAccountDto {
+  id: string;
+  email: string;
+  displayName: string;
+  status: LocalAccountStatus;
+  /** Locked right now (too many failed attempts and lockedUntil still in the future). */
+  locked: boolean;
+  failedAttempts: number;
+  lockedUntil: string | null;
+  passwordChangedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ─────────────────────────── Security: keys, sessions, tokens ───────────────────────────
+
+/** Public part of a Hydra signing key (private members are filtered out by the API). */
+export interface PublicJwkDto {
+  kid?: string;
+  kty?: string;
+  alg?: string;
+  use?: string;
+  crv?: string;
+  n?: string;
+  e?: string;
+  x?: string;
+  y?: string;
+}
+
+export interface SigningKeySetDto {
+  set: string;
+  keys: PublicJwkDto[];
+}
+
+/** GET /security/keys */
+export interface SigningKeysDto {
+  sets: SigningKeySetDto[];
+  /** What Hydra publishes at jwksUri. */
+  published: PublicJwkDto[];
+  jwksUri: string;
+}
+
+/** GET /security/identities: one user known through an identity provider. */
+export interface IdentityDto {
+  /** == the Hydra subject. */
+  subject: string;
+  email: string | null;
+  displayName: string | null;
+  provider: string;
+  providerType: string;
+  lastLoginAt: string | null;
+}
+
+/** One Hydra consent session of a subject. */
+export interface ConsentSessionDto {
+  clientId: string | null;
+  clientName: string | null;
+  grantedScopes: string[];
+  grantedAudience: string[];
+  remember: boolean;
+  rememberFor: number;
+  handledAt: string | null;
+}
+
+/** GET /security/sessions?subject= */
+export interface SubjectSessionsDto {
+  subject: string;
+  /** Null when the subject is not a Thermis identity. */
+  identity: { email: string | null; displayName: string | null; provider: string; lastLoginAt: string | null } | null;
+  sessions: ConsentSessionDto[];
+}
+
+// ─────────────────────────── Applications: activity, credentials ───────────────────────────
+
+/** One sign-in event (AuthEvent) of an application. */
+export interface AuthEventDto {
+  id: string;
+  type: string;
+  subject: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+/** GET /applications/:id/activity */
+export interface ApplicationActivityDto {
+  audit: AuditLogDto[];
+  authentication: AuthEventDto[];
+}
+
+/** POST /applications/:id/rotate-secret */
+export interface RotatedSecretDto {
+  clientId: string;
+  clientSecret: string;
+}
+
+/** PUT /token-policies/:id: applications to re-save so Hydra picks up the new lifespans. */
+export interface AffectedApplicationsDto {
+  affectedApplications: { id: string; name: string }[];
+}
+
+// ─────────────────────────── Identity providers, reconciliation, auth ───────────────────────────
+
+/** POST /identity-providers/discover */
+export interface ProviderDiscoveryDto {
+  metadata: DiscoveredMetadata | null;
+  checks: ProviderCheck[];
+  authority: string;
+  discoveryUrl: string;
+}
+
+/** POST /reconciliation/run */
+export interface ReconciliationReportDto {
+  checkedAt: string;
+  inSync: number;
+  drifted: { applicationId: string; name: string; clientId: string; fields: string[] }[];
+  missingInHydra: { applicationId: string; name: string; clientId: string }[];
+  orphanedInHydra: { clientId: string; clientName: string; applicationId: string | null }[];
+  unmanagedInHydra: { clientId: string; clientName: string }[];
+  staleProvisioning: { applicationId: string; name: string }[];
+}
+
+/** POST /auth/logout */
+export interface LogoutDto {
+  logoutUrl: string;
 }

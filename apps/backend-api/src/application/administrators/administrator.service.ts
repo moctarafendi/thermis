@@ -1,6 +1,6 @@
 // Use cases for portal administrators: invite, change roles/status, remove.
 // An invited administrator is linked on the first sign-in with a verified e-mail (see auth).
-import { ROLE_DEFINITIONS, type administratorInputSchema, type administratorUpdateSchema } from "@thermis/shared";
+import { ROLE_DEFINITIONS, type AdministratorDto, type RoleDto, type RoleKey, type administratorInputSchema, type administratorUpdateSchema } from "@thermis/shared";
 import type { z } from "zod";
 import type { Actor } from "../../context.js";
 import { administratorExistsError, assertCanDelete, assertCanUpdate, type Administrator, type AdministratorWithRoles, type Caller } from "../../domain/administrators/administrator.js";
@@ -11,18 +11,27 @@ import type { AdministratorRepository } from "./ports.js";
 export type AdministratorInvite = z.output<typeof administratorInputSchema>;
 export type AdministratorChange = z.output<typeof administratorUpdateSchema>;
 
-export function toAdministratorRow(a: AdministratorWithRoles) {
-  return { id: a.id, email: a.email, displayName: a.displayName, status: a.status, roles: a.roles, linked: !!a.subject, lastLoginAt: a.lastLoginAt, createdAt: a.createdAt };
+export function toAdministratorRow(a: AdministratorWithRoles): AdministratorDto {
+  return {
+    id: a.id,
+    email: a.email,
+    displayName: a.displayName,
+    status: a.status,
+    roles: a.roles,
+    linked: !!a.subject,
+    lastLoginAt: a.lastLoginAt?.toISOString() ?? null,
+    createdAt: a.createdAt.toISOString(),
+  };
 }
 
 export class AdministratorService {
   constructor(private readonly repository: AdministratorRepository) {}
 
-  roles() {
-    return Object.entries(ROLE_DEFINITIONS).map(([key, d]) => ({ key, ...d }));
+  roles(): RoleDto[] {
+    return Object.entries(ROLE_DEFINITIONS).map(([key, d]) => ({ key: key as RoleKey, ...d }));
   }
 
-  async list() {
+  async list(): Promise<AdministratorDto[]> {
     return (await this.repository.list()).map(toAdministratorRow);
   }
 

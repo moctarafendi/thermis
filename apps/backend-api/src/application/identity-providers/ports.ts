@@ -6,6 +6,7 @@ import type { Actor } from "../../context.js";
 import type { IdentityProvider, IdentityProviderListItem } from "../../domain/identity-providers/identity-provider.js";
 import type { AdapterSettings, ProviderAdapter } from "../../domain/identity-providers/provider-adapters.js";
 import type { AuditEntry } from "../../domain/audit/audit-entry.js";
+import type { ConfigurationHistoryEntry } from "../common/ports.js";
 
 export type { DiscoveryResult, SafeFetchOptions };
 export type { SecretVault } from "../../security/vault.js";
@@ -62,7 +63,7 @@ export interface IdentityProviderRepository {
   list(): Promise<IdentityProviderListItem[]>;
   findById(id: string): Promise<IdentityProvider | null>;
   /** Newest first, at most 100 entries. */
-  findHistory(providerId: string): Promise<({ createdAt: Date } & Record<string, unknown>)[]>;
+  findHistory(providerId: string): Promise<ConfigurationHistoryEntry[]>;
   localProviderExists(): Promise<boolean>;
   slugExists(slug: string): Promise<boolean>;
   /** Up to `limit` e-mail domains mapped to the provider. */
