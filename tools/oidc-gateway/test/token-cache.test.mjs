@@ -611,8 +611,10 @@ describe("gateway with the token cache", () => {
       introspected.push(token);
       res.setHeader("content-type", "application/json");
       if (token === "caller") return res.end(JSON.stringify({ active: true, client_id: "api-resource" }));
+      // exp is in whole seconds: rounding up keeps 1-2 s of lifetime, whatever the time within the current second
+      // (rounding down left 0-1 s, and the cache rightly refused a token about to expire).
       if (token === "short")
-        return res.end(JSON.stringify({ active: true, sub: "user-1", client_id: "app-a", exp: Math.floor(Date.now() / 1000) + 1 }));
+        return res.end(JSON.stringify({ active: true, sub: "user-1", client_id: "app-a", exp: Math.ceil(Date.now() / 1000) + 1 }));
       if (token === "live" && !revoked.includes("live")) {
         const wanted = (form.get("scope") ?? "").split(" ").filter(Boolean);
         if (wanted.some((s) => !["orders.read", "openid"].includes(s))) return res.end(JSON.stringify({ active: false }));
@@ -717,7 +719,7 @@ describe("gateway with the token cache", () => {
     await waitFor(() => introspected.includes("short"));
     assert.equal((await get()).status, 200);
     assert.equal(userinfoCalls.length, 1, "second answer from the cache");
-    await sleep(1_100); // exp (1 s) passed, TTL (5 s) not
+    await sleep(2_100); // exp (1-2 s away) passed, TTL (5 s) not
     assert.equal((await get()).status, 200);
     assert.equal(userinfoCalls.length, 2, "asked Hydra again after exp");
   });
