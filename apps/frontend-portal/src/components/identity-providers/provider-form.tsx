@@ -196,9 +196,7 @@ export function ProviderForm({ initial, mode, hasStoredSecret, submitLabel, onSu
   const submit = form.handleSubmit(async (values) => {
     setSubmitError(null);
     try {
-      const clean = { ...values } as Record<string, unknown>;
-      if (clean.clientSecret === "") delete clean.clientSecret;
-      await onSubmit(clean as IdentityProviderInput);
+      await onSubmit(values);
     } catch (err) {
       if (err instanceof ApiError) err.details.forEach((d) => setError(d.path as never, { message: d.message }));
       setSubmitError(errorMessage(err));
@@ -599,7 +597,9 @@ export function ProviderForm({ initial, mode, hasStoredSecret, submitLabel, onSu
                 id="csecret"
                 type="password"
                 autoComplete="new-password"
-                {...register("clientSecret" as never)}
+                // Blank = keep the stored secret. Without setValueAs the empty input would be sent as ""
+                // (react-hook-form reads it from the DOM) and the schema rejects an empty secret.
+                {...register("clientSecret" as never, { setValueAs: (v: string) => (v === "" ? undefined : v) })}
                 placeholder={mode === "edit" && hasStoredSecret ? "••••••••  (unchanged)" : ""}
               />
             </Field>
