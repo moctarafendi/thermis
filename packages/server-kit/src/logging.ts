@@ -50,6 +50,13 @@ export const REDACTED_PATHS = [
 ];
 
 /**
+ * The package pino loads (by name, in a worker thread) for LOG_FORMAT=pretty. No bundler or type check
+ * sees it, so every service that uses `pinoOptions` must list it in its production `dependencies`: the
+ * Docker images install only those (each service has a test for this).
+ */
+export const PRETTY_LOG_TRANSPORT = "pino-pretty";
+
+/**
  * Options for `pino(...)` (kept free of a pino dependency): the level as text, ISO time, the service
  * name, redaction, and the pretty transport when asked for.
  */
@@ -65,7 +72,7 @@ export function pinoOptions(service: string, settings: LogSettings, redact: stri
       const requestId = currentRequestId();
       return requestId ? { requestId } : {};
     },
-    ...(settings.format === "pretty" ? { transport: { target: "pino-pretty", options: { singleLine: true } } } : {}),
+    ...(settings.format === "pretty" ? { transport: { target: PRETTY_LOG_TRANSPORT, options: { singleLine: true } } } : {}),
   };
 }
 
