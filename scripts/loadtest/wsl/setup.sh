@@ -17,35 +17,13 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 DIR=${THERMIS_LT_DIR:-$HOME/thermis-lt}
 for c in docker rsync python3 openssl git; do command -v "$c" >/dev/null || { echo "missing: $c" >&2; exit 1; }; done
-# A Windows checkout (/mnt/c) without core.longpaths lacks Hydra's long-named test snapshots
-# (infra/hydra/README.md): stop here rather than at the image build.
-# shellcheck source=scripts/vendor/vendor-lib.sh
-. "$REPO/scripts/vendor/vendor-lib.sh"
-case "$REPO" in /mnt/*) VENDOR_OS=MINGW vendor_require_longpaths "$REPO" || exit 1 ;; esac
 [ "$(nproc)" -ge 4 ] || echo "warning: $(nproc) CPUs; the CPU split expects 4 (stack 0-1, k6 2-3)" >&2
 
-# 1. Copy of the working tree. Windows checkouts have CRLF line endings and every file looks executable
-#    under /mnt/c; both change Docker's cache keys, so the repository's endings and modes are restored.
-[ -d "$DIR/.git" ] || git clone -q "$REPO" "$DIR"
-rsync -a --delete \
-  --exclude .git/ --exclude node_modules/ --exclude .tools/ --exclude .next/ --exclude dist/ \
-  --exclude scripts/loadtest/results/ --exclude '*.log' \
-  --exclude infra/docker/.env --exclude infra/docker/docker-compose.loadtest.yml --exclude .lt-code-secret \
-  "$REPO/" "$DIR/"
+# 1. Copy of the working tree (scripts/wsl/sync-tree.sh).
+# shellcheck source=scripts/wsl/sync-tree.sh
+. "$REPO/scripts/wsl/sync-tree.sh"
+sync_tree "$REPO" "$DIR" --exclude scripts/loadtest/results/ --exclude infra/docker/docker-compose.loadtest.yml --exclude .lt-code-secret
 cd "$DIR"
-# infra/redis/source and infra/hydra/source are kept byte for byte (.gitattributes -text, never
-# converted) and have files with CR on purpose (Redis deps/lua/etc/luavs.bat, Hydra CHANGELOG.md):
-# leave them as they are.
-while IFS= read -r -d '' f; do
-  case "$f" in infra/redis/source/* | infra/hydra/source/*) continue ;; esac
-  grep -Iq $'\r' "$f" 2>/dev/null && sed -i 's/\r$//' "$f"
-done < <(git ls-files -z; git ls-files -z --others --exclude-standard)
-git ls-files -s | while read -r mode _ _ path; do
-  [ -f "$path" ] || continue
-  if [ "$mode" = 100755 ]; then chmod 755 "$path"; else chmod 644 "$path"; fi
-done
-git ls-files -z --others --exclude-standard | xargs -0 -r chmod 644
-echo "working tree copied to $DIR"
 
 # 2. Test configuration (generated once; delete the file to start over).
 cd infra/docker

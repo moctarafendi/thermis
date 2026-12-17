@@ -51,4 +51,4 @@ and checks the lists against it. CI runs it on every push.
    bash scripts/vendor/redis-update.sh <version> <sha256>
    ```
 3. Run `redis-verify.sh`. Review the diff (release notes: `source/00-RELEASENOTES`), then rebuild and
-   test the image (`docker compose --profile redis build redis`).
+   test the image (`docker compose build redis`).

@@ -150,7 +150,9 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
     `infra/observability/prometheus/alerts.yml`). Load test behind these choices:
     `scripts/loadtest/README.md`.
   - `TOKEN_CACHE_USERINFO=false` keeps userinfo (personal data) out of the cache.
-  docker-compose: `GATEWAY_TOKEN_CACHE*`, `GATEWAY_CACHE_*`, Redis with `--profile redis`.
+  Unset `TOKEN_CACHE` = `store` when `CACHE_STORE_URL` is set, `memory` otherwise. docker-compose:
+  Redis is part of the stack and `store` is the default (`REDIS_PASSWORD`, `CACHE_KEY_SECRET`;
+  `GATEWAY_TOKEN_CACHE*`, `GATEWAY_CACHE_*`).
 - **Processes.** One Node process saturates one CPU core; in load tests the gateway reached that limit before Hydra. `GATEWAY_WORKERS=N` (or `auto` = one per CPU) starts N worker processes sharing the port (round-robin); caches are per worker. In production prefer more gateway containers with one worker each.
 - **Upstream concurrency.** `UPSTREAM_MAX_INFLIGHT` (default 0 = unlimited) caps the requests each worker has open to Hydra (proxied requests and admin introspection); others wait up to `UPSTREAM_QUEUE_TIMEOUT_MS` (5000) and then get `503 temporarily_unavailable` with `Retry-After: 1`. Hydra holds a database connection per request, sometimes two; when more requests reach it than its pool has connections, every connection ends up *idle in transaction* and all requests time out (load test: 16–20% errors at ~30 logins/s with the default pool). Keep `UPSTREAM_MAX_INFLIGHT × workers × gateway replicas` well below Hydra's pool, leaving room for admin calls that do not pass the gateway (login app, API).
 - **Hydra database pool.** Always set `max_conns`/`max_idle_conns` in Hydra's DSN (`…?sslmode=…&max_conns=40&max_idle_conns=20`; docker-compose: `HYDRA_DB_MAX_CONNS`). Hydra's default is 2 × CPUs, only 4 on a 2-CPU server. Budget: Hydra `max_conns` × replicas + API `DATABASE_POOL_MAX` × replicas + others < Postgres `max_connections` (PgBouncer for many replicas). In shell-sourced env files quote the DSN: an unquoted `&` ends the assignment.

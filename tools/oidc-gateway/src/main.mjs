@@ -41,8 +41,9 @@ export const configFromEnv = (env = process.env) => ({
   upstreamQueueTimeoutMs: numberFromEnv(env.UPSTREAM_QUEUE_TIMEOUT_MS, 5000, 0),
   // A request to Hydra (or the SAML bridge) gives up after this long: 1 s to 2 minutes, default 10 s.
   upstreamTimeoutMs: numberFromEnv(env.UPSTREAM_TIMEOUT_MS, DEFAULT_UPSTREAM_TIMEOUT_MS, 1000, 120_000),
-  // Token cache (src/token-cache.mjs): off | memory (default) | store (Redis).
-  tokenCache: String(env.TOKEN_CACHE ?? "memory").trim().toLowerCase() || "memory",
+  // Token cache (src/token-cache.mjs): off | memory | store (Redis). Unset: store once CACHE_STORE_URL
+  // is set (docker-compose), memory otherwise (a local gateway without Redis).
+  tokenCache: String(env.TOKEN_CACHE ?? "").trim().toLowerCase() || (env.CACHE_STORE_URL ? "store" : "memory"),
   // Memory mode, and the memory fallback of store mode while the store is skipped.
   tokenCacheMs: numberFromEnv(env.TOKEN_CACHE_SECONDS, 5, 0) * 1000,
   tokenCacheUserinfo: env.TOKEN_CACHE_USERINFO !== "false",

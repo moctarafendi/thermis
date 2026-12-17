@@ -235,8 +235,8 @@ headers; fix it by setting `TRUST_PROXY` to that exact IP, never to `true`.
 
 ## 8. Environment configuration
 
-Set the values from `staging.env.example` in `infra/docker/.env` on the Docker host. No secret is created or
-changed.
+Set the values from `staging.env.example` in `infra/docker/.env` on the Docker host. The only secrets to
+create are the two Redis ones at the end of the table (once; keep them on later deployments).
 
 | Variable | Value | Notes |
 |---|---|---|
@@ -250,6 +250,8 @@ changed.
 | `PORTAL_ORIGIN` | `https://stg-thermis.astra.co.id` | origin only |
 | `HYDRA_CORS_ORIGINS` | `https://stg-thermis.astra.co.id` | origin only, no path |
 | `COOKIE_SECURE` | `true` | **new** in `docker-compose.yml` (was hard-coded `"false"`; default stays `false`) |
+| `REDIS_PASSWORD` | `openssl rand -hex 32` | secret; required since Redis is part of the stack (it goes into the Redis URLs: hex only) |
+| `CACHE_KEY_SECRET` | `openssl rand -base64 32` | secret; required, at least 16 characters; shared by the gateway and the api |
 
 Public URLs (browser-facing) versus internal URLs: only the table above changes. Consequences worth knowing:
 
@@ -265,7 +267,7 @@ Apply:
 ```bash
 cd infra/docker
 docker compose config -q                       # validates interpolation
-docker compose up -d --build --force-recreate hydra gateway api auth
+docker compose up -d --build --force-recreate redis hydra gateway api auth
 ```
 
 ## 9. Microsoft Entra ID registration
@@ -302,9 +304,10 @@ case.
    same image). The first build takes about 5–6 minutes (compile about 3 minutes on 2 vCPUs) and
    needs about 2 GB of free RAM at its peak; later builds reuse the cache. Set `HYDRA_GO_IMAGE` and
    `HYDRA_BASE_IMAGE` to the Harbor mirrors of `golang:1.26.12-alpine3.25` and `alpine:3.22`.
-   With the shared cache (`GATEWAY_TOKEN_CACHE=store`), also `docker compose --profile redis build redis`
-   and `docker compose --profile redis up -d redis`: Redis is built from `infra/redis/source`
-   (`infra/redis/README.md`); set `REDIS_BASE_IMAGE` to the Harbor mirror of `alpine:3.22`.
+   Redis (the gateways' shared token cache and the shared rate limits) is part of the stack: set
+   `REDIS_PASSWORD` (hex) and `CACHE_KEY_SECRET` in `.env` first, or `docker compose` refuses to start.
+   It is built from `infra/redis/source` (`infra/redis/README.md`) by `docker compose build redis`;
+   set `REDIS_BASE_IMAGE` to the Harbor mirror of `alpine:3.22`.
 4. Firewall (section 7).
 5. On the Nginx server: render and enable the config (section 3).
 6. Register the Entra redirect URI(s) (section 9).

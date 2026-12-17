@@ -241,6 +241,31 @@ Buka http://localhost:3000 → *Sign in with single sign-on* → `admin@thermis.
 | 5556 | Mock IdP (opsional) |
 | 5174 / 5175 | App A / App B |
 
+### Alternatif: stack penuh di WSL (Docker, Redis sebagai cache)
+
+Menjalankan `infra/docker` apa adanya (image produksi, hardening, Redis) di WSL2 dengan Docker Engine,
+tanpa Node/Postgres/Hydra di Windows. Cocok untuk menguji integrasi dan perilaku seperti produksi;
+untuk mengubah kode sehari-hari `yarn dev:*` di atas tetap lebih cepat (tidak ada hot reload di sini).
+Butuh `git config core.longpaths true` (lihat Prasyarat). Dijalankan **di dalam WSL**:
+
+```bash
+cd /mnt/c/<path>/thermis
+THERMIS_DEV_ADMIN_PASSWORD=<password-admin> bash scripts/dev/wsl/setup.sh   # pertama kali: build ±5–10 menit
+bash scripts/dev/wsl/compose.sh logs -f        # log semua service (biarkan terminal ini terbuka)
+bash scripts/dev/wsl/compose.sh ps             # status
+bash scripts/dev/wsl/compose.sh stop           # berhenti (down -v menghapus juga data Postgres)
+```
+
+- `setup.sh` menyalin working tree (termasuk perubahan yang belum di-commit) ke `~/thermis-dev`,
+  membuat `.env` sekali (secret acak khusus dev; hapus file itu untuk mulai dari awal), lalu build dan
+  start. Jalankan ulang setelah mengubah kode: hanya image yang berubah yang di-build dan dibuat ulang.
+- Portal `http://localhost:3000` (admin `admin@thermis.local`, password di akhir output `setup.sh`),
+  login `:3001`, issuer `:4444`, Hydra admin `127.0.0.1:4445`. Gateway memakai cache token Redis
+  (`store`), api dan auth memakai Redis untuk rate limit.
+- Dari browser Windows, port WSL hanya terjangkau selama ada sesi WSL yang terbuka (pengamatan dengan
+  `networkingMode=mirrored`); terminal `compose.sh logs -f` di atas cukup.
+- Port sama dengan stack load test (`scripts/loadtest/wsl`): hentikan yang satu sebelum menjalankan yang lain.
+
 ---
 
 ## Skenario 1 — tanpa Azure (mock IdP, 5 menit)

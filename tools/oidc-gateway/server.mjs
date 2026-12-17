@@ -59,8 +59,8 @@
 // when a signing key is rotated. After a rotation, the new key appears here at most that many seconds
 // later, so keep the value short (Hydra signs with a new key right away). 0 disables it.
 //
-// Token cache (src/token-cache.mjs, TOKEN_CACHE=off|memory|store): introspection results and userinfo
-// documents. memory: per process for TOKEN_CACHE_SECONDS (5). store: shared through Redis for
+// Token cache (src/token-cache.mjs, TOKEN_CACHE=off|memory|store; unset = store when CACHE_STORE_URL is
+// set, memory otherwise): introspection results and userinfo documents. memory: per process for TOKEN_CACHE_SECONDS (5). store: shared through Redis for
 // CACHE_STORE_TTL_SECONDS (300, at most 3600), CACHE_STORE_URL + CACHE_KEY_SECRET (the same on every
 // gateway and on the management API, which writes revocation markers), CACHE_STORE_TIMEOUT_MS (100).
 // Circuit breaker: CACHE_BREAKER_FAILURE_RATIO (0.5) of the last CACHE_BREAKER_MIN_CALLS (20) calls

@@ -720,6 +720,14 @@ describe("configuration (environment)", () => {
     assert.equal(configFromEnv({ TOKEN_CACHE_SECONDS: "0" }).tokenCacheMs, 0, "0 still turns the cache off");
   });
 
+  it("uses the Redis store by default once CACHE_STORE_URL is set (docker-compose passes unset as empty)", () => {
+    const url = "redis://:pw@redis:6379/0";
+    assert.equal(configFromEnv({ CACHE_STORE_URL: url }).tokenCache, "store");
+    assert.equal(configFromEnv({ TOKEN_CACHE: "", CACHE_STORE_URL: url }).tokenCache, "store");
+    assert.equal(configFromEnv({ TOKEN_CACHE: "memory", CACHE_STORE_URL: url }).tokenCache, "memory", "an explicit mode wins");
+    assert.equal(configFromEnv({ CACHE_STORE_URL: "" }).tokenCache, "memory");
+  });
+
   it("reads off/store and the store settings", () => {
     assert.equal(configFromEnv({ TOKEN_CACHE: "OFF" }).tokenCache, "off");
     const c = configFromEnv({ TOKEN_CACHE: "store", CACHE_STORE_URL: "rediss://h:6380", CACHE_KEY_SECRET: "x", TOKEN_CACHE_SECONDS: "2", TOKEN_CACHE_USERINFO: "false" });

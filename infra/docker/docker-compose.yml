@@ -38,6 +38,15 @@ x-log-env: &log-env
   # scraped by the "observability" profile. Empty = off.
   METRICS_PORT: ${METRICS_PORT:-9464}
 
+# Redis (service "redis" below) is part of the stack: the gateway's shared token cache (database 0),
+# the api's revocation markers for it (same database), and the rate-limit counters of api and auth
+# (database 1). The URLs are built from REDIS_PASSWORD (it goes into the URL: use hex, openssl rand
+# -hex 32); set CACHE_STORE_URL / RATE_LIMIT_STORE_URL in .env only to use another Redis.
+x-cache-store-url: &cache-store-url "${CACHE_STORE_URL:-redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env (openssl rand -hex 32)}@redis:6379/0}"
+x-rate-limit-store-url: &rate-limit-store-url "${RATE_LIMIT_STORE_URL:-redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env (openssl rand -hex 32)}@redis:6379/1}"
+# HMAC key of the cache entries and revocation markers: the same on every gateway and the api.
+x-cache-key-secret: &cache-key-secret "${CACHE_KEY_SECRET:?set CACHE_KEY_SECRET in .env (at least 16 characters, openssl rand -base64 32)}"
+
 x-api-env: &api-env
   <<: [*proxy-env, *log-env]
   # Always production, on every server (dev, staging, production): NODE_ENV says how the code runs,
@@ -99,12 +108,12 @@ x-api-env: &api-env
   # its client keys. Empty = SAML applications cannot be registered.
   SAML_BRIDGE_PUBLIC_URL: ${SAML_BRIDGE_PUBLIC_URL:-}
   SAML_BRIDGE_JWKS_URI: ${SAML_BRIDGE_JWKS_URI:-}
-  # Rate-limit counters shared by all api replicas (Redis, profile "redis"). Empty = per process.
-  RATE_LIMIT_STORE_URL: ${RATE_LIMIT_STORE_URL:-}
+  # Rate-limit counters shared by all api replicas (Redis). If Redis is down, limits are skipped.
+  RATE_LIMIT_STORE_URL: *rate-limit-store-url
   # Revocation markers for the gateway's shared token cache: the same Redis and key secret as the
   # gateway, so revoking sessions or an application's tokens in the portal applies within a second.
-  TOKEN_CACHE_STORE_URL: ${CACHE_STORE_URL:-}
-  TOKEN_CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:-}
+  TOKEN_CACHE_STORE_URL: *cache-store-url
+  TOKEN_CACHE_KEY_SECRET: *cache-key-secret
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@thermis.local}
   BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
 
@@ -220,8 +229,8 @@ services:
       JWKS_CACHE_SECONDS: ${GATEWAY_JWKS_CACHE_SECONDS:-30}
       CORS_CACHE_SECONDS: ${GATEWAY_CORS_CACHE_SECONDS:-30}
       INTROSPECT_CALLER_CACHE_SECONDS: ${GATEWAY_INTROSPECT_CALLER_CACHE_SECONDS:-30}
-      # Introspection/userinfo cache: off | memory (default) | store (Redis, see the redis service).
-      TOKEN_CACHE: ${GATEWAY_TOKEN_CACHE:-memory}
+      # Introspection/userinfo cache: store (default: Redis, shared by every gateway) | memory | off.
+      TOKEN_CACHE: ${GATEWAY_TOKEN_CACHE:-store}
       TOKEN_CACHE_SECONDS: ${GATEWAY_TOKEN_CACHE_SECONDS:-5}
       TOKEN_CACHE_USERINFO: ${GATEWAY_TOKEN_CACHE_USERINFO:-true}
       TOKEN_CACHE_MAX_ENTRIES: ${GATEWAY_TOKEN_CACHE_MAX_ENTRIES:-50000}
@@ -234,8 +243,8 @@ services:
       STATE_PADDING: ${GATEWAY_STATE_PADDING:-true}
       # Claims removed from /connect/userinfo JSON answers (Duende parity: aud,iat,iss,rat). Empty = none.
       USERINFO_OMIT_CLAIMS: ${GATEWAY_USERINFO_OMIT_CLAIMS:-}
-      CACHE_STORE_URL: ${CACHE_STORE_URL:-}
-      CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:-}
+      CACHE_STORE_URL: *cache-store-url
+      CACHE_KEY_SECRET: *cache-key-secret
       # Store mode: entries live this long in Redis (at most 3600); the management API's revocation
       # markers (TOKEN_CACHE_STORE_URL below) make revocations apply within a second anyway.
       CACHE_STORE_TTL_SECONDS: ${GATEWAY_CACHE_STORE_TTL_SECONDS:-300}
@@ -255,6 +264,9 @@ services:
     depends_on:
       hydra:
         condition: service_started
+      # Started after Redis is up; if Redis fails later, the gateway falls back to its memory cache.
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4444/.well-known/openid-configuration"]
       interval: 10s
@@ -335,6 +347,8 @@ services:
         condition: service_completed_successfully
       hydra:
         condition: service_started
+      redis:
+        condition: service_healthy
 
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/health/ready"]
@@ -376,8 +390,8 @@ services:
       PASSWORD_HISTORY_RATE_LIMIT_WINDOW_SECONDS: ${PASSWORD_HISTORY_RATE_LIMIT_WINDOW_SECONDS:-60}
       # Dates in the /api/PasswordHistory response are shown in this time zone (Duende: server local time).
       TZ: ${PASSWORD_HISTORY_TZ:-UTC}
-      # Rate-limit counters shared by all auth replicas (Redis, profile "redis"). Empty = per process.
-      RATE_LIMIT_STORE_URL: ${RATE_LIMIT_STORE_URL:-}
+      # Rate-limit counters shared by all auth replicas (Redis). If Redis is down, limits are skipped.
+      RATE_LIMIT_STORE_URL: *rate-limit-store-url
 
     ports:
       # Published on PUBLISH_HOST only (see .env.example): Docker ports bypass ufw/firewalld.
@@ -410,13 +424,12 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # --- Optional shared cache: docker compose --profile redis up -d -----------------------------------
-  # Redis 8.2 for TOKEN_CACHE=store, so every gateway shares one cache, plus the api's revocation
-  # markers and the shared rate-limit counters. Built from the official release source kept in
+  # --- Shared cache (part of the stack; see x-cache-store-url at the top) ----------------------------
+  # Redis 8.2: the gateways' shared token cache (TOKEN_CACHE=store), the api's revocation markers and
+  # the shared rate-limit counters. Built from the official release source kept in
   # infra/redis/source (infra/redis/README.md), verified against its checksums and compiled without
-  # network access; only the base image (REDIS_BASE_IMAGE) comes from a registry. Set REDIS_PASSWORD,
-  # then GATEWAY_TOKEN_CACHE=store, CACHE_STORE_URL=redis://:<password>@redis:6379/0 and
-  # CACHE_KEY_SECRET in .env. Cache only: no persistence. When full, volatile-ttl evicts the keys
+  # network access; only the base image (REDIS_BASE_IMAGE) comes from a registry. Needs REDIS_PASSWORD
+  # and CACHE_KEY_SECRET in .env. Cache only: no persistence. When full, volatile-ttl evicts the keys
   # closest to expiry first: cache entries (minutes) go before the API's revocation markers (24 h).
   # Production: REDIS_MAXMEMORY=512mb (about 100 MB at the expected peak with a 5-minute TTL).
   # Built without modules (only the built-in vectorset type) and without TLS; it runs as user redis
@@ -431,9 +444,8 @@ services:
         BASE_IMAGE: ${REDIS_BASE_IMAGE:-alpine:3.22}
     image: thermis-redis:local
     user: redis
-    profiles: [redis]
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env (openssl rand -hex 32)}
       REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-256mb}
     command:
       - sh
@@ -444,6 +456,9 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
+      # Checked every second while starting, so the services waiting for it do not wait 10 s.
+      start_period: 20s
+      start_interval: 1s
     restart: unless-stopped
 
   # --- Optional SAML IdP for SAML-only applications: docker compose --profile saml up -d -------------
