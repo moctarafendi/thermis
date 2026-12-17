@@ -7,8 +7,6 @@
     "build": "next build",
     "start": "next start --port 3000",
     "lint": "eslint",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -42,7 +40,6 @@
     "eslint": "9.39.1",
     "eslint-config-next": "16.4.5",
     "jsdom": "31.0.1",
-    "prettier": "3.8.1",
     "tailwindcss": "4.3.4",
     "typescript": "6.0.3",
     "vite": "8.3.5",
