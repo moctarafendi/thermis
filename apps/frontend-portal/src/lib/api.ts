@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from "@thermis/shared";
+import { redirectToLogin } from "./navigation";
 
 export class ApiError extends Error {
   constructor(
@@ -40,7 +41,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (!res.ok) {
     const err = (data as ApiErrorBody | undefined)?.error;
     if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
-      window.location.assign(`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      redirectToLogin();
     }
     throw new ApiError(
       res.status,

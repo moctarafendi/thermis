@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useLogout } from "@/lib/mutations/auth";
+import { leaveApp } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./auth-context";
 
@@ -134,9 +135,9 @@ function UserMenu() {
   async function signOut() {
     try {
       const { logoutUrl } = await logout.mutateAsync();
-      window.location.assign(logoutUrl);
+      leaveApp(logoutUrl);
     } catch {
-      window.location.assign("/login");
+      leaveApp("/login");
     }
   }
   return (

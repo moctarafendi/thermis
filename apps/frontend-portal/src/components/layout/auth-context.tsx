@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import type { CurrentAdmin, Permission } from "@thermis/shared";
 import { setCsrfToken } from "@/lib/api";
+import { redirectToLogin } from "@/lib/navigation";
 import { useMe } from "@/lib/queries";
 
 interface AuthValue {
@@ -28,9 +29,7 @@ export function AuthGate({ children, loading }: { children: ReactNode; loading: 
   const me = useMe();
   useEffect(() => {
     if (me.data) setCsrfToken(me.data.csrfToken);
-    if (me.isError) {
-      window.location.assign(`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
-    }
+    if (me.isError) redirectToLogin();
   }, [me.data, me.isError]);
   if (!me.data) return <>{loading}</>;
   const perms = new Set(me.data.permissions);
