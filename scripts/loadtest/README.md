@@ -455,8 +455,9 @@ Catatan WSL:
 > Diuji pertama kali sebelum docker-compose beralih ke Redis 8.2, dengan server store versi sebelumnya
 > (protokol dan perintah yang dipakai gateway sama). Diulang dengan Redis 8.2 pada 17 Desember 2026
 > (`memory-w1` dan `store-w1` saja): `memory` 875 it/s, `store` ≥1.275 it/s (semua step lolos, p95
-> 8,1 ms, 12 dropped, CPU Hydra 1–4%), 0 error. Angkanya sama dengan tabel di bawah. `store-w4` dan uji
-> gangguan belum diulang.
+> 8,1 ms, 12 dropped, CPU Hydra 1–4%), 0 error. `store-w4` juga diulang: ≥1.275 it/s (semua step lolos,
+> p95 7,3 ms, 0 dropped). Angkanya sama dengan tabel di bawah. Uji gangguan diulang 7 kali (lihat di
+> bawah); hasilnya mengoreksi angka latensi dari run pertama.
 
 Dasar keputusan desain token cache di `tools/oidc-gateway` (lihat `docs/architecture.md`, bagian OIDC
 gateway). Diuji di laptop dengan WSL2 dan Docker Engine:
@@ -474,14 +475,39 @@ gateway). Diuji di laptop dengan WSL2 dan Docker Engine:
 Kapasitas = step terakhir dengan p95 < 100 ms dan aktual ≥95% dari target. Tidak ada error HTTP di
 semua run.
 
-**Uji gangguan** (`store`, ±300 it/s; Redis di-`docker pause` 30 detik, lalu di-`docker stop` 30 detik):
-- 0 error dari ±201 ribu request.
-- Breaker terbuka 0,6 detik setelah pause, dan langsung saat stop.
-- p95 per 10 detik tetap ≤ 10,4 ms (maksimum satu request 291 ms).
-- Breaker pulih dengan satu PING setelah Redis kembali.
+**Uji gangguan** (`chaos.sh`: `store`, ±300 it/s = 600 req/s; Redis di-`docker pause` 30 detik mulai
+t=90 s, lalu di-`docker stop` 30 detik mulai t=180 s). Diulang 7 kali pada 17 Desember 2026: 4 kali dengan
+Redis 8.2.13 dan, sebagai pembanding, 3 kali dengan Valkey 8.1.13 (store sebelum Redis; kode, beban dan
+pin CPU sama). Yang konsisten di ketujuh run:
+- **0 error** dari ±1,4 juta request (±201 ribu per run).
+- Breaker terbuka 0,4–0,6 detik setelah pause, dan 0,4–0,6 detik setelah stop.
+- Di luar 2–5 detik pertama gangguan, p95 per detik kembali ≤ ±10 ms walaupun store masih mati.
 
-Sebelum perbaikan, p95 di 10 detik pertama gangguan mencapai 1,2–1,7 detik, dan breaker baru terbuka
-setelah 7–9 detik.
+Yang **tidak** konsisten: lonjakan latensi sesaat, 2–5 detik, bersamaan dengan CPU Hydra naik ke ±50%
+(request yang tidak menemukan entri di cache diteruskan ke Hydra sekaligus).
+
+| Store | Run | Request >100 ms saat pause | Request >100 ms saat stop | p95 terburuk per 10 dtk | Request terlama |
+|---|---|---|---|---|---|
+| Redis 8.2 | 1 | 518 | 0 | 288 ms | 1,2 dtk |
+| Redis 8.2 | 2 | 697 | 1.334 | 613 ms | 2,75 dtk |
+| Redis 8.2 | 3 | 55 | 0 | 12 ms | 290 ms |
+| Redis 8.2 | 4 | 29 | 415 | 172 ms | 773 ms |
+| Valkey 8.1 | 1 | 891 | 11 | 884 ms | 2,28 dtk |
+| Valkey 8.1 | 2 | 54 | 0 | 14 ms | 298 ms |
+| Valkey 8.1 | 3 | 43 | 4 | 18 ms | 270 ms |
+
+Semua kolom dihitung atas 30 detik gangguan (t=90–120 dan t=180–210), ±18.000 request per jendela.
+Kesimpulan:
+- Lonjakan saat **pause** terjadi dengan kedua store (2 dari 4 run Redis, 1 dari 3 run Valkey): ini
+  perilaku gateway atau lingkungan uji 2 vCPU, bukan efek Redis 8.2.
+- Lonjakan besar saat **stop** hanya terlihat dengan Redis (2 dari 4 run, sekali baru 6 detik setelah
+  breaker terbuka); Valkey paling banyak 11 request >100 ms. Sampelnya terlalu kecil untuk menyimpulkan
+  perbedaan store.
+- Run pertama (11 Desember, sebelum Redis 8.2) mencatat p95 per 10 detik ≤ 10,4 ms; itu satu run yang
+  kebetulan tanpa lonjakan, bukan batas atas.
+
+Sebelum perbaikan, p95 di 10 detik pertama gangguan mencapai 1,2–1,7 detik **di seluruh jendela**, dan
+breaker baru terbuka setelah 7–9 detik. Penyebab lonjakan yang tersisa sedang diselidiki.
 
 **Pencabutan:** pencabutan sesi lewat portal membuat gateway menjawab `active: false` dalam 1,2 detik,
 walaupun entri cache di Redis masih punya TTL ±299 detik. Token yang dicabut langsung di Hydra admin
@@ -495,6 +521,7 @@ Yang mengubah hasil:
 - **TTL Redis 300 detik dengan penanda pencabutan.**
 
 Catatan:
-- Setiap konfigurasi dijalankan sekali. memory-w1 pernah turun ke 587 it/s di satu run lalu kembali ke
-  873 di rerun, jadi variasi antar-run bisa besar di sekitar titik jenuh.
-- Data mentah ada di `results/cache-20261211-*` (folder ini di-gitignore).
+- Uji kapasitas: setiap konfigurasi dijalankan sekali per tanggal. memory-w1 pernah turun ke 587 it/s di
+  satu run lalu kembali ke 873 di rerun, jadi variasi antar-run bisa besar di sekitar titik jenuh.
+  Uji gangguan juga bervariasi antar-run (tabel di atas): ulangi beberapa kali sebelum menyimpulkan.
+- Data mentah ada di `results/cache-20261211-*` dan `results/cache-20261217-*` (folder ini di-gitignore).
