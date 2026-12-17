@@ -33,7 +33,7 @@ export function createRateLimitStores({
   url?: string;
   service: string;
   onError?: (err: Error) => void;
-  createClient?: (url: string) => Pick<Redis, "call" | "on" | "disconnect">;
+  createClient?: (url: string) => Pick<Redis, "call" | "on" | "once" | "status" | "disconnect">;
 }): RateLimitStores {
   if (!url) return { mode: "memory", options: () => ({}), close: async () => {} };
   const client = createClient(url);
@@ -45,10 +45,23 @@ export function createRateLimitStores({
   };
   client.on("error", report);
 
-  // init() loads the Lua scripts; when the store is down at start-up it is retried on first use.
+  // The limiters are created (and call init()) while the client is still connecting, and with
+  // enableOfflineQueue off a command sent then fails at once: loading the Lua scripts right away reported
+  // a false "store unavailable" on every start (and used up the 30 s of log throttling). So init() waits
+  // for the connection. Shared by every limiter: one "ready" listener, however many limiters there are.
+  // While Redis is down the wait goes on (its connection errors are reported through "error"), and a
+  // request before the scripts are loaded loads them itself (rate-limit-redis retries on NOSCRIPT).
+  let connected: Promise<void> | undefined;
+  const whenConnected = () =>
+    (connected ??= client.status === "ready" ? Promise.resolve() : new Promise<void>((resolve) => client.once("ready", () => resolve())));
+
   class ResilientStore extends RedisStore {
     override async init(options: Options): Promise<void> {
+      // Set before the wait: a request meanwhile builds its command with it (else a TypeError, not the
+      // connection error, is what the limiter logs when it lets the request through).
+      this.windowMs = options.windowMs;
       try {
+        await whenConnected();
         await super.init(options);
       } catch (err) {
         report(err);
