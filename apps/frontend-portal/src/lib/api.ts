@@ -47,4 +47,11 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   return data as T;
 }
 
-export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
+/**
+ * Text for toasts and error panels. An API error carries the request ID the API also logged, so an
+ * administrator can quote it and the matching log line is found directly.
+ */
+export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError && e.requestId) return `${e.message} (request ID: ${e.requestId})`;
+  return e instanceof Error ? e.message : "Something went wrong";
+}
