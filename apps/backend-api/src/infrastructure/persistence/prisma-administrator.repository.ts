@@ -39,7 +39,9 @@ class PrismaAdministratorUnitOfWork implements AdministratorUnitOfWork {
 
   async invite(email: string, displayName: string, roles: RoleKey[]): Promise<Administrator> {
     const ids = await this.roleIds(roles);
-    return this.tx.administrator.create({ data: { email, displayName, status: "INVITED", roles: { create: ids.map((r) => ({ roleId: r.id })) } } });
+    return this.tx.administrator.create({
+      data: { email, displayName, status: "INVITED", roles: { create: ids.map((r) => ({ roleId: r.id })) } },
+    });
   }
 
   async update(id: string, change: { displayName?: string; status?: AdministratorStatus }): Promise<void> {

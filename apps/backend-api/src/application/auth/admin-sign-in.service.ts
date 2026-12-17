@@ -40,7 +40,13 @@ export class AdminSignInService {
   async startLogin(returnTo: unknown): Promise<string> {
     const { url, state, codeVerifier, nonce } = await this.oidc.beginLogin();
     await this.transactions.purgeExpired(new Date());
-    await this.transactions.save({ id: state, codeVerifier, nonce, returnTo: safeReturnTo(returnTo), expiresAt: new Date(Date.now() + this.transactionTtlMs) });
+    await this.transactions.save({
+      id: state,
+      codeVerifier,
+      nonce,
+      returnTo: safeReturnTo(returnTo),
+      expiresAt: new Date(Date.now() + this.transactionTtlMs),
+    });
     return url;
   }
 
@@ -97,7 +103,10 @@ export class AdminSignInService {
   }
 
   /** Ends the Thermis session (when there is one) and returns Hydra's end-session URL for the SSO session. */
-  async logout(session: { sessionId: string; adminId: string; email: string } | null, request: Omit<RequestInfo, "userAgent">): Promise<string> {
+  async logout(
+    session: { sessionId: string; adminId: string; email: string } | null,
+    request: Omit<RequestInfo, "userAgent">,
+  ): Promise<string> {
     if (session) {
       await this.admins.revokeSession(session.sessionId, new Date());
       await this.admins.audit(

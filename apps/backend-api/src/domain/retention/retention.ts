@@ -6,7 +6,14 @@
 // ConfigurationHistory always keeps the newest version of every entity, because reconciliation
 // compares Hydra against it and restore re-applies it.
 
-export const RETAINED_TABLES = ["AuthEvent", "AuditLog", "ConfigurationHistory", "TokenIssuanceStat", "ProviderHealthCheck", "AdminSession"] as const;
+export const RETAINED_TABLES = [
+  "AuthEvent",
+  "AuditLog",
+  "ConfigurationHistory",
+  "TokenIssuanceStat",
+  "ProviderHealthCheck",
+  "AdminSession",
+] as const;
 export type RetainedTable = (typeof RETAINED_TABLES)[number];
 
 export type RetentionClass = "short" | "long";
@@ -31,5 +38,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Rows older than the cutoff of their table may be deleted. */
 export function retentionCutoffs(policy: RetentionPolicy, now: Date): Record<RetainedTable, Date> {
   const days = { short: policy.shortDays, long: policy.longDays };
-  return Object.fromEntries(RETAINED_TABLES.map((t) => [t, new Date(now.getTime() - days[RETENTION_CLASS[t]] * DAY_MS)])) as Record<RetainedTable, Date>;
+  return Object.fromEntries(RETAINED_TABLES.map((t) => [t, new Date(now.getTime() - days[RETENTION_CLASS[t]] * DAY_MS)])) as Record<
+    RetainedTable,
+    Date
+  >;
 }

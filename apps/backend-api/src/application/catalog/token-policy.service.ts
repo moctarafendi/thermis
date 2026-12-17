@@ -27,7 +27,13 @@ export class TokenPolicyService {
       .inTransaction(async (uow) => {
         const p = await uow.create(toTokenPolicyColumns(input));
         await uow.recordHistory(actor, p.id, input, "Token policy created");
-        await uow.audit(actor, { action: "token_policy.created", targetType: "token_policy", targetId: p.id, targetName: p.name, details: input });
+        await uow.audit(actor, {
+          action: "token_policy.created",
+          targetType: "token_policy",
+          targetId: p.id,
+          targetName: p.name,
+          details: input,
+        });
         return p;
       })
       .catch(onUniqueViolation(() => policyNameTakenError(input.name)));
@@ -45,7 +51,13 @@ export class TokenPolicyService {
         const p = await uow.update(id, toTokenPolicyColumns(input));
         await uow.recordHistory(actor, id, input, "Token policy updated");
         const changes = diff(policySnapshot(existing), input);
-        await uow.audit(actor, { action: "authentication_configuration.changed", targetType: "token_policy", targetId: id, targetName: p.name, details: { changes } });
+        await uow.audit(actor, {
+          action: "authentication_configuration.changed",
+          targetType: "token_policy",
+          targetId: id,
+          targetName: p.name,
+          details: { changes },
+        });
         return p;
       })
       .catch(onUniqueViolation(() => policyNameTakenError(input.name)));

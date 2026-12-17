@@ -10,8 +10,12 @@ import { actorOf, parse, requirePermission, uuidParam } from "../../http/middlew
 export function scopesController(svc: ScopeService): Router {
   const r = Router();
   r.get("/", requirePermission("scopes:read"), async (_req, res) => res.json(await svc.list()));
-  r.post("/", requirePermission("scopes:write"), async (req, res) => res.status(201).json(await svc.create(parse(scopeInputSchema, req.body), actorOf(req))));
-  r.put("/:id", requirePermission("scopes:write"), async (req, res) => res.json(await svc.update(uuidParam(req), parse(scopeInputSchema, req.body), actorOf(req))));
+  r.post("/", requirePermission("scopes:write"), async (req, res) =>
+    res.status(201).json(await svc.create(parse(scopeInputSchema, req.body), actorOf(req))),
+  );
+  r.put("/:id", requirePermission("scopes:write"), async (req, res) =>
+    res.json(await svc.update(uuidParam(req), parse(scopeInputSchema, req.body), actorOf(req))),
+  );
   r.delete("/:id", requirePermission("scopes:write"), async (req, res) => {
     await svc.delete(uuidParam(req), actorOf(req));
     res.status(204).end();
@@ -23,8 +27,12 @@ export function scopesController(svc: ScopeService): Router {
 export function apiResourcesController(svc: ApiResourceService): Router {
   const r = Router();
   r.get("/", requirePermission("scopes:read"), async (_req, res) => res.json(await svc.list()));
-  r.post("/", requirePermission("scopes:write"), async (req, res) => res.status(201).json(await svc.create(parse(apiResourceInputSchema, req.body), actorOf(req))));
-  r.put("/:id", requirePermission("scopes:write"), async (req, res) => res.json(await svc.update(uuidParam(req), parse(apiResourceInputSchema, req.body), actorOf(req))));
+  r.post("/", requirePermission("scopes:write"), async (req, res) =>
+    res.status(201).json(await svc.create(parse(apiResourceInputSchema, req.body), actorOf(req))),
+  );
+  r.put("/:id", requirePermission("scopes:write"), async (req, res) =>
+    res.json(await svc.update(uuidParam(req), parse(apiResourceInputSchema, req.body), actorOf(req))),
+  );
   r.delete("/:id", requirePermission("scopes:write"), async (req, res) => {
     await svc.delete(uuidParam(req), actorOf(req));
     res.status(204).end();
@@ -42,8 +50,12 @@ export function apiResourcesController(svc: ApiResourceService): Router {
 export function tokenPoliciesController(svc: TokenPolicyService): Router {
   const r = Router();
   r.get("/", requirePermission("tokens:read"), async (_req, res) => res.json(await svc.list()));
-  r.post("/", requirePermission("tokens:manage"), async (req, res) => res.status(201).json(await svc.create(parse(tokenPolicyInputSchema, req.body), actorOf(req))));
-  r.put("/:id", requirePermission("tokens:manage"), async (req, res) => res.json(await svc.update(uuidParam(req), parse(tokenPolicyInputSchema, req.body), actorOf(req))));
+  r.post("/", requirePermission("tokens:manage"), async (req, res) =>
+    res.status(201).json(await svc.create(parse(tokenPolicyInputSchema, req.body), actorOf(req))),
+  );
+  r.put("/:id", requirePermission("tokens:manage"), async (req, res) =>
+    res.json(await svc.update(uuidParam(req), parse(tokenPolicyInputSchema, req.body), actorOf(req))),
+  );
   r.delete("/:id", requirePermission("tokens:manage"), async (req, res) => {
     await svc.delete(uuidParam(req), actorOf(req));
     res.status(204).end();

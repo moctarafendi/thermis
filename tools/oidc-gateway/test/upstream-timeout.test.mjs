@@ -23,7 +23,12 @@ describe("UPSTREAM_TIMEOUT_MS", () => {
     before(async () => {
       hydra = http.createServer((req, res) => hanging.push(res));
       const hydraPort = await listen(hydra);
-      gateway = createGateway({ upstreamUrl: `http://127.0.0.1:${hydraPort}`, adminUrl: `http://127.0.0.1:${hydraPort}`, upstreamTimeoutMs: 300, log: () => {} });
+      gateway = createGateway({
+        upstreamUrl: `http://127.0.0.1:${hydraPort}`,
+        adminUrl: `http://127.0.0.1:${hydraPort}`,
+        upstreamTimeoutMs: 300,
+        log: () => {},
+      });
       base = `http://127.0.0.1:${await listen(gateway)}`;
     });
 

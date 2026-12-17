@@ -191,7 +191,13 @@ export interface IdentityProviderDetail extends IdentityProviderSummary {
     usePkce: boolean;
     metadataFetchedAt: string | null;
   } | null;
-  entraId: { tenantId: string; tenancy: "SINGLE_TENANT" | "MULTI_TENANT"; allowedTenantIds: string[]; cloudInstance: string; authority: string } | null;
+  entraId: {
+    tenantId: string;
+    tenancy: "SINGLE_TENANT" | "MULTI_TENANT";
+    allowedTenantIds: string[];
+    cloudInstance: string;
+    authority: string;
+  } | null;
   azureB2c: { tenantName: string; tenantId: string; policy: string; customDomain: string; authority: string } | null;
   externalId: { tenantSubdomain: string; tenantId: string; customDomain: string; authority: string } | null;
   claimMappings: { sourceClaim: string; targetClaim: string }[];
@@ -283,7 +289,10 @@ export interface ConfigHistoryDto {
 export interface DashboardDto {
   applications: { total: number; active: number; disabled: number; failed: number; byType: Record<string, number> };
   identityProviders: { total: number; active: number; byHealth: Record<string, number> };
-  authentication: { last24h: { success: number; failure: number; rejected: number }; series: { bucket: string; success: number; failure: number }[] };
+  authentication: {
+    last24h: { success: number; failure: number; rejected: number };
+    series: { bucket: string; success: number; failure: number }[];
+  };
   tokens: { last24h: number; denied24h: number; byGrantType: Record<string, number>; series: { bucket: string; count: number }[] };
   providerHealth: { id: string; name: string; type: IdentityProviderType; status: HealthStatus; lastHealthCheckAt: string | null }[];
   recentActivity: AuditLogDto[];

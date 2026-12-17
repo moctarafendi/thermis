@@ -21,10 +21,21 @@ describe("azureProvidersFromEnv (Duende appsettings Authentication:AAD / ADB2C)"
   });
 
   it("maps AAD and ADB2C to valid Entra ID and B2C providers", () => {
-    const out = azureProvidersFromEnv({ ...AAD, ...B2C, AZURE_AD_PASSWORD_RESET_URL: "https://passwordreset.microsoftonline.com/", AZURE_AD_USER_LOOKUP: "true" });
+    const out = azureProvidersFromEnv({
+      ...AAD,
+      ...B2C,
+      AZURE_AD_PASSWORD_RESET_URL: "https://passwordreset.microsoftonline.com/",
+      AZURE_AD_USER_LOOKUP: "true",
+    });
     expect(out.map((p) => p.slug)).toEqual(["astra-ad", "astra-b2c"]);
     for (const p of out) expect(identityProviderInputSchema.safeParse(p.input).success).toBe(true);
-    expect(out[0]!.input).toMatchObject({ type: "ENTRA_ID", tenantId: AAD.AZURE_AD_TENANT_ID, clientId: AAD.AZURE_AD_CLIENT_ID, clientSecret: AAD.AZURE_AD_CLIENT_SECRET, userLookupEnabled: true });
+    expect(out[0]!.input).toMatchObject({
+      type: "ENTRA_ID",
+      tenantId: AAD.AZURE_AD_TENANT_ID,
+      clientId: AAD.AZURE_AD_CLIENT_ID,
+      clientSecret: AAD.AZURE_AD_CLIENT_SECRET,
+      userLookupEnabled: true,
+    });
     expect(out[1]!.input).toMatchObject({ type: "AZURE_AD_B2C", tenantName: "astraaffco", policy: "B2C_1_signin" });
   });
 
@@ -34,7 +45,13 @@ describe("azureProvidersFromEnv (Duende appsettings Authentication:AAD / ADB2C)"
   });
 
   it("routes the configured e-mail domains (Duende RegisteredDomains) and defaults to every application", () => {
-    const [ad, b2c] = azureProvidersFromEnv({ ...AAD, ...B2C, AZURE_AD_EMAIL_DOMAINS: "ai.astra.co.id, @Astra.co.id", AZURE_B2C_EMAIL_DOMAINS: "affco.co.id", AZURE_B2C_APPLICATIONS: "app-a,App B" });
+    const [ad, b2c] = azureProvidersFromEnv({
+      ...AAD,
+      ...B2C,
+      AZURE_AD_EMAIL_DOMAINS: "ai.astra.co.id, @Astra.co.id",
+      AZURE_B2C_EMAIL_DOMAINS: "affco.co.id",
+      AZURE_B2C_APPLICATIONS: "app-a,App B",
+    });
     expect(ad!.emailDomains).toEqual([
       { domain: "ai.astra.co.id", groupLabel: "AIHO-SO" },
       { domain: "astra.co.id", groupLabel: "AIHO-SO" },

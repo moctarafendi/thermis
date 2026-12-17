@@ -7,10 +7,12 @@ import { audit, recordHistory, type AuditEntry } from "./prisma-audit-log.js";
 
 /** Runs `work` in one transaction. P2002 (unique constraint) becomes a UniqueConstraintError. */
 export function runInTransaction<U, T>(db: Db, unitOfWork: (tx: Tx) => U, work: (uow: U) => Promise<T>): Promise<T> {
-  return db.$transaction((tx) => work(unitOfWork(tx))).catch((err: unknown) => {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw new UniqueConstraintError(err);
-    throw err;
-  });
+  return db
+    .$transaction((tx) => work(unitOfWork(tx)))
+    .catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw new UniqueConstraintError(err);
+      throw err;
+    });
 }
 
 type ConfigEntityType = Parameters<typeof recordHistory>[2];

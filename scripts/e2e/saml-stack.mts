@@ -68,7 +68,13 @@ function browser() {
   };
 }
 const loc = (res: Response, base: string) => new URL(res.headers.get("location") ?? "", base).href;
-const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const unescape = (s: string) =>
+  s
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
 const hidden = (html: string, name: string) => {
   const m = new RegExp(`name="${name}" value="([^"]*)"`).exec(html);
   return m ? unescape(m[1]!) : undefined;
@@ -81,13 +87,26 @@ try {
   const role = await db.role.findUniqueOrThrow({ where: { key: "SUPER_ADMIN" } });
   const admin = await db.administrator.upsert({
     where: { email: "e2e-saml-admin@thermis.test" },
-    create: { email: "e2e-saml-admin@thermis.test", displayName: "E2E SAML", status: "ACTIVE", subject: "e2e-saml-admin", roles: { create: { roleId: role.id } } },
+    create: {
+      email: "e2e-saml-admin@thermis.test",
+      displayName: "E2E SAML",
+      status: "ACTIVE",
+      subject: "e2e-saml-admin",
+      roles: { create: { roleId: role.id } },
+    },
     update: { status: "ACTIVE" },
   });
   const token = newSessionToken();
-  await db.adminSession.create({ data: { tokenHash: sha256(token), administratorId: admin.id, expiresAt: new Date(Date.now() + 3600_000) } });
+  await db.adminSession.create({
+    data: { tokenHash: sha256(token), administratorId: admin.id, expiresAt: new Date(Date.now() + 3600_000) },
+  });
   cleanup.push(() => db.adminSession.deleteMany({ where: { tokenHash: sha256(token) } }));
-  const adminHeaders = { cookie: `${env.SESSION_COOKIE_NAME}=${token}`, "x-csrf-token": csrfTokenFor(token), origin: env.PORTAL_ORIGIN, "content-type": "application/json" };
+  const adminHeaders = {
+    cookie: `${env.SESSION_COOKIE_NAME}=${token}`,
+    "x-csrf-token": csrfTokenFor(token),
+    origin: env.PORTAL_ORIGIN,
+    "content-type": "application/json",
+  };
 
   const sp = await startMockSp(keyPair("e2e-stack-sp"));
   cleanup.push(async () => sp.close());
@@ -99,11 +118,25 @@ try {
       general: { name: `E2E SAML ${suffix}`, type: "SAML", owner: "E2E", businessDomain: "E2E", environment: "DEVELOPMENT" },
       oauth: { tokenEndpointAuthMethod: "private_key_jwt", grantTypes: ["authorization_code"], scopes: ["openid"] },
       identityProviders: { providerIds: [local.id], defaultProviderId: local.id },
-      saml: { metadataXml: sp.metadata(), nameIdFormat: "emailAddress", attributes: [{ name: "email", claim: "email" }, { name: "displayName", claim: "name" }] },
+      saml: {
+        metadataXml: sp.metadata(),
+        nameIdFormat: "emailAddress",
+        attributes: [
+          { name: "email", claim: "email" },
+          { name: "displayName", claim: "name" },
+        ],
+      },
     }),
   });
   const createdBody = (await created.json()) as { application?: { id: string; saml?: { idp: unknown } }; error?: unknown };
-  if (!step("register SAML application through the API", created.status === 201, created.status === 201 ? "" : JSON.stringify(createdBody).slice(0, 300))) throw new Error("setup failed");
+  if (
+    !step(
+      "register SAML application through the API",
+      created.status === 201,
+      created.status === 201 ? "" : JSON.stringify(createdBody).slice(0, 300),
+    )
+  )
+    throw new Error("setup failed");
   const appId = createdBody.application!.id;
   cleanup.push(() => fetch(`${API}/api/applications/${appId}`, { method: "DELETE", headers: adminHeaders }));
 
@@ -122,8 +155,14 @@ try {
       assertionLifetimeMs: 300_000,
       transactionLifetimeMs: 600_000,
     },
-    createSpRegistry({ fetchList: internalApiSource({ baseUrl: INTERNAL_API, serviceToken: env.INTERNAL_SERVICE_TOKEN }), missRefreshMs: 0 }),
-    { log: (e: Record<string, unknown>) => (e.level !== "info" || /error/.test(String(e.msg))) && console.log("  bridge:", JSON.stringify(e)) },
+    createSpRegistry({
+      fetchList: internalApiSource({ baseUrl: INTERNAL_API, serviceToken: env.INTERNAL_SERVICE_TOKEN }),
+      missRefreshMs: 0,
+    }),
+    {
+      log: (e: Record<string, unknown>) =>
+        (e.level !== "info" || /error/.test(String(e.msg))) && console.log("  bridge:", JSON.stringify(e)),
+    },
   );
   bridge.server.prependListener("request", (req) => void (req.url?.startsWith("/saml/jwks") && jwksHits++));
   await new Promise<void>((r) => bridge.server.listen(BRIDGE_PORT, "127.0.0.1", () => r()));
@@ -145,7 +184,16 @@ try {
   // Identify step (home-realm discovery) when the deployment uses it, then the password form.
   for (let i = 0; i < 3 && !/name="password"/.test(html); i++) {
     const action = new URL(unescape(/<form method="post" action="([^"]+)"/.exec(html)?.[1] ?? ""), at).href;
-    res = await go(action, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: hidden(html, "_csrf") ?? "", login_challenge: hidden(html, "login_challenge") ?? "", email, action: "login" }) });
+    res = await go(action, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        _csrf: hidden(html, "_csrf") ?? "",
+        login_challenge: hidden(html, "login_challenge") ?? "",
+        email,
+        action: "login",
+      }),
+    });
     if (res.status >= 300 && res.status < 400) {
       at = loc(res, at);
       res = await go(at);
@@ -156,7 +204,12 @@ try {
   res = await go(formAction, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ _csrf: hidden(html, "_csrf") ?? "", login_challenge: hidden(html, "login_challenge") ?? "", email, password }),
+    body: new URLSearchParams({
+      _csrf: hidden(html, "_csrf") ?? "",
+      login_challenge: hidden(html, "login_challenge") ?? "",
+      email,
+      password,
+    }),
   });
   step("login app accepts the local account", res.status === 302 || res.status === 303, `status ${res.status}`);
   // Follow Hydra -> login app consent (auto for first-party clients) -> Hydra -> bridge callback.
@@ -169,20 +222,34 @@ try {
     next = await go(target);
   }
   const callback = loc(next, base);
-  step("Hydra returns to the bridge callback (consent skipped by the login app)", callback.startsWith(`${GATEWAY}/saml/oidc-callback?code=`), callback.slice(0, 90));
+  step(
+    "Hydra returns to the bridge callback (consent skipped by the login app)",
+    callback.startsWith(`${GATEWAY}/saml/oidc-callback?code=`),
+    callback.slice(0, 90),
+  );
   const page = await go(callback);
   html = await page.text();
   const samlResponse = hidden(html, "SAMLResponse");
   step("bridge issues a SAML response", page.status === 200 && !!samlResponse, `status ${page.status}`);
-  const acs = await fetch(`${sp.base}/acs`, { method: "POST", body: new URLSearchParams({ SAMLResponse: samlResponse ?? "", RelayState: hidden(html, "RelayState") ?? "" }) });
+  const acs = await fetch(`${sp.base}/acs`, {
+    method: "POST",
+    body: new URLSearchParams({ SAMLResponse: samlResponse ?? "", RelayState: hidden(html, "RelayState") ?? "" }),
+  });
   const result = (await acs.json()) as { nameID?: string; attributes?: Record<string, string>; relayState?: string; error?: string };
-  step("SP accepts it: NameID = the local account's email", acs.status === 200 && result.nameID === email, JSON.stringify(result).slice(0, 200));
+  step(
+    "SP accepts it: NameID = the local account's email",
+    acs.status === 200 && result.nameID === email,
+    JSON.stringify(result).slice(0, 200),
+  );
   step("attributes and RelayState", result.attributes?.displayName === "E2E SAML User" && result.relayState === "/home");
   console.log(`  Hydra fetched /saml/jwks ${jwksHits} time(s) for 1 token request`);
 
   if (SERVE_SECONDS > 0 && !failed) {
     mkdirSync("../../scripts/loadtest/results", { recursive: true });
-    writeFileSync("../../scripts/loadtest/results/saml-stack.json", JSON.stringify({ mockSp: sp.base, gateway: GATEWAY, localProviderId: local.id }));
+    writeFileSync(
+      "../../scripts/loadtest/results/saml-stack.json",
+      JSON.stringify({ mockSp: sp.base, gateway: GATEWAY, localProviderId: local.id }),
+    );
     console.log(`serving for ${SERVE_SECONDS}s (k6: scripts/loadtest/saml.k6.js) …`);
     const start = jwksHits;
     await new Promise((r) => setTimeout(r, SERVE_SECONDS * 1000));

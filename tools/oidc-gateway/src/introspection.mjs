@@ -14,7 +14,9 @@ const CALLER_CACHE_MAX = 10_000;
  */
 /** True when `scope` (space separated, may be empty) is part of the token's granted scope. */
 const scopeCovered = (result, scope) => {
-  const wanted = String(scope ?? "").split(" ").filter(Boolean);
+  const wanted = String(scope ?? "")
+    .split(" ")
+    .filter(Boolean);
   if (!wanted.length) return true;
   const granted = new Set(String(result.scope ?? "").split(" "));
   return wanted.every((s) => granted.has(s));
@@ -26,7 +28,17 @@ const scopeCovered = (result, scope) => {
  * only when the token was granted that scope. The returned handler also offers
  * `lookupToken(token)`: the same cached introspection, for the userinfo cache (its exp and subject).
  */
-export function createIntrospectionHandler({ adminUrl, requiredScope, callerCacheMs, limiter, noteRejected, log, tokenCache, onCoalesced = () => {}, timeoutMs }) {
+export function createIntrospectionHandler({
+  adminUrl,
+  requiredScope,
+  callerCacheMs,
+  limiter,
+  noteRejected,
+  log,
+  tokenCache,
+  onCoalesced = () => {},
+  timeoutMs,
+}) {
   /** Asks Hydra's admin API whether `token` is active. Returns the RFC 7662 response body. */
   const adminIntrospect = async (token, scope) => {
     const release = await limiter.acquire();
@@ -37,11 +49,15 @@ export function createIntrospectionHandler({ adminUrl, requiredScope, callerCach
     try {
       const form = new URLSearchParams({ token });
       if (scope) form.set("scope", scope);
-      const adminRes = await fetchBuffered(`${adminUrl}/admin/oauth2/introspect`, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-        body: form,
-      }, timeoutMs);
+      const adminRes = await fetchBuffered(
+        `${adminUrl}/admin/oauth2/introspect`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+          body: form,
+        },
+        timeoutMs,
+      );
       if (adminRes.status !== 200) throw new Error(`admin introspect returned ${adminRes.status}`);
       return JSON.parse(adminRes.body.toString("utf8"));
     } finally {
@@ -105,7 +121,10 @@ export function createIntrospectionHandler({ adminUrl, requiredScope, callerCach
 
     let form;
     try {
-      const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+      const contentType = String(req.headers["content-type"] ?? "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
       if (contentType !== "application/x-www-form-urlencoded") {
         return json(res, 415, { error: "invalid_request", error_description: "Use application/x-www-form-urlencoded" });
       }

@@ -13,7 +13,10 @@ describe("logger (LOG_ENABLED / LOG_LEVEL)", () => {
     log({ level: "info", msg: "dropped" });
     log({ level: "warn", msg: "kept", n: 1 });
     log({ level: "error", msg: "kept too" });
-    assert.deepEqual(lines.map((l) => l.msg), ["kept", "kept too"]);
+    assert.deepEqual(
+      lines.map((l) => l.msg),
+      ["kept", "kept too"],
+    );
     assert.equal(lines[0].service, "oidc-gateway");
     assert.equal(lines[0].n, 1);
     assert.ok(!Number.isNaN(Date.parse(lines[0].time)));

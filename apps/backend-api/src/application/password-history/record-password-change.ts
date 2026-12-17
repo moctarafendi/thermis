@@ -45,8 +45,10 @@ export async function recordPasswordChange(
   if (!config.apiSecret || !(await aspNetVerifyHashedPassword(input.apiKey, config.apiSecret))) return { outcome: "unauthorized" };
 
   const { username, password } = input;
-  if (typeof username !== "string" || typeof password !== "string") return { outcome: "invalid", userMessage: "username and password are required" };
-  if (username.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) return { outcome: "invalid", userMessage: "username or password is too long" };
+  if (typeof username !== "string" || typeof password !== "string")
+    return { outcome: "invalid", userMessage: "username and password are required" };
+  if (username.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH)
+    return { outcome: "invalid", userMessage: "username or password is too long" };
 
   // 2. The password must not contain a part of the username.
   if (passwordContainsUsername(username, password)) {
@@ -59,7 +61,11 @@ export async function recordPasswordChange(
     const history = await tx.listNewestFirst(username);
     for (const row of history.slice(0, limit)) {
       if (await aspNetVerifyHashedPassword(row.password, password + config.pepper)) {
-        return { outcome: "rejected", code: "PASSWORD_SAME_AS_HISTORY", userMessage: `password can't be same from ${limit} previous one` } as const;
+        return {
+          outcome: "rejected",
+          code: "PASSWORD_SAME_AS_HISTORY",
+          userMessage: `password can't be same from ${limit} previous one`,
+        } as const;
       }
     }
 

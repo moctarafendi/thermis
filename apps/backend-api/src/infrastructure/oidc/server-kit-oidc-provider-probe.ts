@@ -33,7 +33,14 @@ export class ServerKitOidcProviderProbe implements OidcProviderProbe {
     return checkJwks(jwksUri, fetchOptions);
   }
 
-  checkClientCredentials(tokenEndpoint: string, clientId: string, clientSecret: string | null, authMethod: string, callbackUrl: string, fetchOptions: SafeFetchOptions) {
+  checkClientCredentials(
+    tokenEndpoint: string,
+    clientId: string,
+    clientSecret: string | null,
+    authMethod: string,
+    callbackUrl: string,
+    fetchOptions: SafeFetchOptions,
+  ) {
     return checkClientCredentials(tokenEndpoint, clientId, clientSecret, authMethod, callbackUrl, fetchOptions);
   }
 
@@ -42,7 +49,11 @@ export class ServerKitOidcProviderProbe implements OidcProviderProbe {
   }
 
   describeOutbound(url: string, fetchOptions: SafeFetchOptions): Record<string, unknown> {
-    const env = { OUTBOUND_PROXY_URL: !!process.env.OUTBOUND_PROXY_URL, HTTPS_PROXY: !!process.env.HTTPS_PROXY, NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS ?? null };
+    const env = {
+      OUTBOUND_PROXY_URL: !!process.env.OUTBOUND_PROXY_URL,
+      HTTPS_PROXY: !!process.env.HTTPS_PROXY,
+      NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS ?? null,
+    };
     try {
       const settings = proxySettings();
       if (!settings) return { proxy: null, env };

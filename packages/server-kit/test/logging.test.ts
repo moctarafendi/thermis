@@ -5,7 +5,11 @@ describe("logging convention", () => {
   it("reads LOG_ENABLED, LOG_LEVEL and LOG_FORMAT", () => {
     expect(logSettings({})).toEqual({ enabled: true, level: "info", format: "json" });
     expect(logSettings({}, true)).toEqual({ enabled: true, level: "info", format: "pretty" });
-    expect(logSettings({ LOG_ENABLED: "false", LOG_LEVEL: "ERROR", LOG_FORMAT: "json" }, true)).toEqual({ enabled: false, level: "error", format: "json" });
+    expect(logSettings({ LOG_ENABLED: "false", LOG_LEVEL: "ERROR", LOG_FORMAT: "json" }, true)).toEqual({
+      enabled: false,
+      level: "error",
+      format: "json",
+    });
     expect(logSettings({ LOG_LEVEL: "silent" }).enabled).toBe(false);
     expect(logSettings({ LOG_LEVEL: "verbose" }).level).toBe("info");
   });

@@ -30,8 +30,7 @@ export const TTL_LIMITS = {
   clientCredentialsTtl: { min: 5 * MIN, max: DAY },
 } as const;
 
-const ttl = (k: keyof typeof TTL_LIMITS) =>
-  z.number().int().min(TTL_LIMITS[k].min).max(TTL_LIMITS[k].max);
+const ttl = (k: keyof typeof TTL_LIMITS) => z.number().int().min(TTL_LIMITS[k].min).max(TTL_LIMITS[k].max);
 
 // ─── Profiles: which grant types / auth methods each application type may use ───
 
@@ -101,7 +100,8 @@ export const defaultsForType = (type: ApplicationType) => {
   const p = APPLICATION_PROFILES[type];
   return {
     tokenEndpointAuthMethod: p.authMethods[0]!,
-    grantTypes: type === "M2M" ? ["client_credentials"] : type === "SAML" ? ["authorization_code"] : ["authorization_code", "refresh_token"],
+    grantTypes:
+      type === "M2M" ? ["client_credentials"] : type === "SAML" ? ["authorization_code"] : ["authorization_code", "refresh_token"],
     requirePkce: p.pkce !== "n/a",
     scopes: type === "M2M" ? [] : type === "SAML" ? ["openid", "profile", "email"] : ["openid", "profile", "email", "offline_access"],
   };
@@ -128,10 +128,7 @@ export const generalSchema = z.object({
 const jwkPublic = z
   .object({ kty: z.enum(["RSA", "EC"]), kid: z.string().min(1) })
   .passthrough()
-  .refine(
-    (k) => !["d", "p", "q", "dp", "dq", "qi", "k"].some((f) => f in k),
-    "JWKS must contain public keys only",
-  );
+  .refine((k) => !["d", "p", "q", "dp", "dq", "qi", "k"].some((f) => f in k), "JWKS must contain public keys only");
 
 export const oauthSchema = z.object({
   tokenEndpointAuthMethod: z.enum(AUTH_METHODS),
@@ -192,7 +189,9 @@ export const samlSchema = z.object({
   metadataXml: z.string().trim().min(1, "Paste or upload the service provider's metadata").max(200_000),
   nameIdFormat: z.enum(SAML_NAMEID_FORMATS).default("emailAddress"),
   attributes: z
-    .array(z.object({ name: z.string().trim().regex(SAML_ATTRIBUTE_NAME_RE, "Invalid attribute name"), claim: z.enum(SAML_ATTRIBUTE_CLAIMS) }))
+    .array(
+      z.object({ name: z.string().trim().regex(SAML_ATTRIBUTE_NAME_RE, "Invalid attribute name"), claim: z.enum(SAML_ATTRIBUTE_CLAIMS) }),
+    )
     .max(30)
     .default([...DEFAULT_SAML_ATTRIBUTES]),
   /** Reject AuthnRequests that are not signed with a certificate from the SP metadata. */
@@ -220,8 +219,7 @@ type ApplicationBase = z.infer<typeof applicationBase>;
 export function validateApplicationProfile(input: ApplicationBase, ctx: z.RefinementCtx): void {
   const { general, oauth, identityProviders, token } = input;
   const profile = APPLICATION_PROFILES[general.type];
-  const issue = (path: (string | number)[], message: string) =>
-    ctx.addIssue({ code: "custom", path, message });
+  const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
 
   const userFacing = general.type !== "M2M";
   if (general.type === "SAML") {
@@ -259,7 +257,8 @@ export function validateApplicationProfile(input: ApplicationBase, ctx: z.Refine
       const hasUri = oauth.jwksUri !== "";
       if (hasUri === Boolean(oauth.jwks)) issue(["oauth", "jwksUri"], "Provide exactly one of a JWKS URI or an inline public JWKS");
       if (hasUri && !checkHttpsUrl(oauth.jwksUri).ok) issue(["oauth", "jwksUri"], "JWKS URI must use https");
-      if (!oauth.tokenEndpointAuthSigningAlg) issue(["oauth", "tokenEndpointAuthSigningAlg"], "Signing algorithm is required for private_key_jwt");
+      if (!oauth.tokenEndpointAuthSigningAlg)
+        issue(["oauth", "tokenEndpointAuthSigningAlg"], "Signing algorithm is required for private_key_jwt");
     } else if (oauth.jwksUri || oauth.jwks) {
       issue(["oauth", "jwksUri"], "JWKS is only used with private_key_jwt");
     }
@@ -269,8 +268,10 @@ export function validateApplicationProfile(input: ApplicationBase, ctx: z.Refine
     }
     if (profile.redirectUris === "forbidden") {
       if (oauth.redirectUris.length) issue(["oauth", "redirectUris"], "Machine-to-machine applications have no redirect URIs");
-      if (oauth.postLogoutRedirectUris.length) issue(["oauth", "postLogoutRedirectUris"], "Machine-to-machine applications have no logout URIs");
-      if (identityProviders.providerIds.length) issue(["identityProviders", "providerIds"], "Machine-to-machine applications do not sign users in");
+      if (oauth.postLogoutRedirectUris.length)
+        issue(["oauth", "postLogoutRedirectUris"], "Machine-to-machine applications have no logout URIs");
+      if (identityProviders.providerIds.length)
+        issue(["identityProviders", "providerIds"], "Machine-to-machine applications do not sign users in");
     }
     const checkList = (key: "redirectUris" | "postLogoutRedirectUris") => {
       const seen = new Set<string>();

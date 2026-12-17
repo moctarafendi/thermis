@@ -72,7 +72,10 @@ export class ApplicationCommandService {
 
     if (!app.oauthClient) {
       await this.repository.inTransaction(async (uow) => {
-        const updated = await uow.updateApplicationIfVersion(id, expectedVersion, { ...toApplicationColumns(data, refs), status: "PROVISIONING" });
+        const updated = await uow.updateApplicationIfVersion(id, expectedVersion, {
+          ...toApplicationColumns(data, refs),
+          status: "PROVISIONING",
+        });
         if (!updated) throw AppError.versionConflict();
         await uow.replaceAssignments(id, data, refs);
       });
@@ -114,7 +117,13 @@ export class ApplicationCommandService {
           await uow.addCredential(oc.id, credentialFor(data), actor.id);
         }
         await uow.recordHistory(actor, id, toHistorySnapshot(data, after), summarizeChanges(changes));
-        await uow.audit(actor, { action: "application.updated", targetType: "application", targetId: id, targetName: data.general.name, details: { changes } });
+        await uow.audit(actor, {
+          action: "application.updated",
+          targetType: "application",
+          targetId: id,
+          targetName: data.general.name,
+          details: { changes },
+        });
         if (changesAuthenticationConfig(changes)) {
           await uow.audit(actor, {
             action: "authentication_configuration.changed",
@@ -143,7 +152,13 @@ export class ApplicationCommandService {
     await this.repository.inTransaction(async (uow) => {
       await uow.recordHistory(actor, id, { deleted: true, name: app.name, clientId }, "Application deleted");
       await uow.deleteApplication(id);
-      await uow.audit(actor, { action: "application.deleted", targetType: "application", targetId: id, targetName: app.name, details: { clientId } });
+      await uow.audit(actor, {
+        action: "application.deleted",
+        targetType: "application",
+        targetId: id,
+        targetName: app.name,
+        details: { clientId },
+      });
     });
   }
 
@@ -158,14 +173,23 @@ export class ApplicationCommandService {
     assertCanDisable(app);
     await this.repository.inTransaction(async (uow) => {
       await uow.setStatus(id, { status: "DISABLED", statusReason: reason || null, disabledAt: new Date() }, { incrementVersion: true });
-      await uow.audit(actor, { action: "application.disabled", targetType: "application", targetId: id, targetName: app.name, details: { reason } });
+      await uow.audit(actor, {
+        action: "application.disabled",
+        targetType: "application",
+        targetId: id,
+        targetName: app.name,
+        details: { reason },
+      });
     });
     const warnings: string[] = [];
     if (app.oauthClient) {
       const clientId = app.oauthClient.hydraClientId;
       await this.clients.deleteClientTokens(clientId).catch((e: Error) => warnings.push(`Access tokens were not revoked: ${e.message}`));
-      await this.clients.revokeConsentSessions({ client: clientId, all: true }).catch((e: Error) => warnings.push(`Consent sessions were not revoked: ${e.message}`));
-      if (!(await this.tokenCache.revokeClient(clientId))) warnings.push("The gateway's token cache was not told: cached token answers may stay valid until its cache TTL");
+      await this.clients
+        .revokeConsentSessions({ client: clientId, all: true })
+        .catch((e: Error) => warnings.push(`Consent sessions were not revoked: ${e.message}`));
+      if (!(await this.tokenCache.revokeClient(clientId)))
+        warnings.push("The gateway's token cache was not told: cached token answers may stay valid until its cache TTL");
     }
     return { warnings };
   }
@@ -191,13 +215,23 @@ export class ApplicationCommandService {
     try {
       await this.clients.patchClient(oc.hydraClientId, [{ op: "replace", path: "/client_secret", value: clientSecret }]);
     } catch (err) {
-      await this.auditTrail.recordFailure(actor, { action: "client_secret.rotated", targetType: "application", targetId: id, targetName: app.name }, err);
+      await this.auditTrail.recordFailure(
+        actor,
+        { action: "client_secret.rotated", targetType: "application", targetId: id, targetName: app.name },
+        err,
+      );
       throw err;
     }
     await this.repository.inTransaction(async (uow) => {
       await uow.supersedeActiveCredentials(oc.id);
       await uow.addCredential(oc.id, { kind: "CLIENT_SECRET" }, actor.id);
-      await uow.audit(actor, { action: "client_secret.rotated", targetType: "application", targetId: id, targetName: app.name, details: { clientId: oc.hydraClientId } });
+      await uow.audit(actor, {
+        action: "client_secret.rotated",
+        targetType: "application",
+        targetId: id,
+        targetName: app.name,
+        details: { clientId: oc.hydraClientId },
+      });
     });
     return { clientId: oc.hydraClientId, clientSecret };
   }
@@ -208,7 +242,10 @@ export class ApplicationCommandService {
     const found = await this.repository.findPermissions(permissionIds);
     if (found.length !== new Set(permissionIds).size) throw AppError.validation([{ path: "permissionIds", message: "Unknown permission" }]);
     await this.repository.inTransaction(async (uow) => {
-      await uow.replacePermissions(id, found.map((p) => p.id));
+      await uow.replacePermissions(
+        id,
+        found.map((p) => p.id),
+      );
       await uow.audit(actor, {
         action: "application.permissions_updated",
         targetType: "application",
@@ -239,7 +276,9 @@ export class ApplicationCommandService {
     const metadata = assertValidSamlSettings(input);
     const owner = await this.repository.findSamlEntityOwner(metadata.entityId);
     if (owner && owner.applicationId !== applicationId) {
-      throw AppError.validation([{ path: "saml.metadataXml", message: `entityID ${metadata.entityId} is already registered by '${owner.name}'` }]);
+      throw AppError.validation([
+        { path: "saml.metadataXml", message: `entityID ${metadata.entityId} is already registered by '${owner.name}'` },
+      ]);
     }
     const data = withManagedSamlClient(input, this.samlBridge);
     const refs = await this.resolve(data);

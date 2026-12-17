@@ -31,7 +31,10 @@ export const stripHintlessLogout = (params) => {
 export function createEndSessionHandler({ proxy, log }) {
   return async (req, res, url, origin, bufferedBody) => {
     const query = new URLSearchParams(url.search);
-    const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    const contentType = String(req.headers["content-type"] ?? "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
     let body = bufferedBody;
     let form = null;
     if (req.method === "POST" && contentType === "application/x-www-form-urlencoded") {

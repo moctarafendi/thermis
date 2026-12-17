@@ -55,7 +55,11 @@ export class HydraAdmin {
   private readonly fetch: typeof fetch;
 
   /** `timeoutMs`: every call gives up after this long (HYDRA_TIMEOUT_MS); the request id is sent along. */
-  constructor(adminUrl: string, private readonly publicUrl: string, timeoutMs = 10_000) {
+  constructor(
+    adminUrl: string,
+    private readonly publicUrl: string,
+    timeoutMs = 10_000,
+  ) {
     this.fetch = serviceFetch({ timeoutMs });
     const admin = new Configuration({ basePath: adminUrl.replace(/\/$/, ""), fetchApi: this.fetch });
     this.oauth2 = new OAuth2Api(admin);
@@ -89,9 +93,7 @@ export class HydraAdmin {
   }
 
   setLifespans(id: string, lifespans: OAuth2ClientTokenLifespans): Promise<OAuth2Client> {
-    return call("set client token lifespans", () =>
-      this.oauth2.setOAuth2ClientLifespans({ id, oAuth2ClientTokenLifespans: lifespans }),
-    );
+    return call("set client token lifespans", () => this.oauth2.setOAuth2ClientLifespans({ id, oAuth2ClientTokenLifespans: lifespans }));
   }
 
   /** Idempotent: a missing client is not an error. */
@@ -156,7 +158,10 @@ export class HydraAdmin {
 
   /** Creates a new key in the set. Hydra signs with the most recently created key. */
   async createKey(set: string, alg: string): Promise<PublicJwk[]> {
-    const kid = `thermis-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}`;
+    const kid = `thermis-${new Date()
+      .toISOString()
+      .replace(/[-:.TZ]/g, "")
+      .slice(0, 14)}`;
     const jwks = await call("create JSON web key", () =>
       this.jwk.createJsonWebKeySet({ set, createJsonWebKeySet: { alg, kid, use: "sig" } }),
     );

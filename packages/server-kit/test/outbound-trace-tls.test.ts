@@ -1,11 +1,27 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { checkTls, closeOutboundAgents, connectViaProxy, safeFetch, setOutboundTrace, SafeFetchError, type OutboundTrace, type SafeFetchOptions } from "../src";
+import {
+  checkTls,
+  closeOutboundAgents,
+  connectViaProxy,
+  safeFetch,
+  setOutboundTrace,
+  SafeFetchError,
+  type OutboundTrace,
+  type SafeFetchOptions,
+} from "../src";
 import { CERT, startHarness, type Harness } from "./helpers/proxy-harness";
 
 let h: Harness;
-beforeAll(async () => { h = await startHarness(); });
+beforeAll(async () => {
+  h = await startHarness();
+});
 afterAll(() => h.close());
-afterEach(async () => { vi.unstubAllEnvs(); h.reset(); setOutboundTrace(null); await closeOutboundAgents(); });
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  h.reset();
+  setOutboundTrace(null);
+  await closeOutboundAgents();
+});
 
 const MS: SafeFetchOptions = { allowedHostSuffixes: ["login.microsoftonline.com"] };
 const useProxy = (uri = `http://127.0.0.1:${h.proxyPort}`) => {
@@ -20,10 +36,21 @@ describe("outbound trace", () => {
   it("reports a proxied request: host, path without query, proxy, status and timing", async () => {
     const events: OutboundTrace[] = [];
     setOutboundTrace((e) => events.push(e));
-    useProxy(); vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
-    await safeFetch("https://login.microsoftonline.com/tenant/v2.0/.well-known/openid-configuration?p=B2C_1_signin&secret=x", { method: "get" }, MS);
+    useProxy();
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    await safeFetch(
+      "https://login.microsoftonline.com/tenant/v2.0/.well-known/openid-configuration?p=B2C_1_signin&secret=x",
+      { method: "get" },
+      MS,
+    );
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ method: "GET", host: "login.microsoftonline.com", path: "/tenant/v2.0/.well-known/openid-configuration", via: proxyHost(), status: 200 });
+    expect(events[0]).toMatchObject({
+      method: "GET",
+      host: "login.microsoftonline.com",
+      path: "/tenant/v2.0/.well-known/openid-configuration",
+      via: proxyHost(),
+      status: 200,
+    });
     expect(events[0]?.ms).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(events[0])).not.toMatch(/secret|B2C_1_signin/);
   });
@@ -41,8 +68,11 @@ describe("outbound trace", () => {
   });
 
   it("a throwing tracer never breaks the request", async () => {
-    setOutboundTrace(() => { throw new Error("logger down"); });
-    useProxy(); vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    setOutboundTrace(() => {
+      throw new Error("logger down");
+    });
+    useProxy();
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
     expect((await safeFetch("https://login.microsoftonline.com/x", {}, MS)).status).toBe(200);
   });
 });
@@ -56,14 +86,23 @@ describe("connectViaProxy", () => {
   it("sends credentials from the proxy URL and names the proxy when refused", async () => {
     h.requireAuth = "Basic " + Buffer.from("svc:s3cr3t").toString("base64");
     (await connectViaProxy(`http://svc:s3cr3t@127.0.0.1:${h.proxyPort}`, "login.microsoftonline.com", 443)).destroy();
-    await expect(connectViaProxy(`http://127.0.0.1:${h.proxyPort}`, "login.microsoftonline.com", 443)).rejects.toThrow(new RegExp(`Proxy ${proxyHost()} refused CONNECT to login.microsoftonline.com:443: HTTP/1.1 407`));
+    await expect(connectViaProxy(`http://127.0.0.1:${h.proxyPort}`, "login.microsoftonline.com", 443)).rejects.toThrow(
+      new RegExp(`Proxy ${proxyHost()} refused CONNECT to login.microsoftonline.com:443: HTTP/1.1 407`),
+    );
   });
   it("reports a blocked host (403), an unreachable proxy and a proxy that never answers", async () => {
     h.denyWith = 403;
-    await expect(connectViaProxy(`http://127.0.0.1:${h.proxyPort}`, "blocked.example.com", 443)).rejects.toThrow(/refused CONNECT to blocked.example.com:443: HTTP\/1.1 403/);
-    h.reset(); h.silent = true;
-    await expect(connectViaProxy(`http://127.0.0.1:${h.proxyPort}`, "login.microsoftonline.com", 443, 300)).rejects.toThrow(/did not answer the CONNECT .* within 300 ms/);
-    await expect(connectViaProxy("http://127.0.0.1:1", "login.microsoftonline.com", 443, 300)).rejects.toThrow(/Cannot reach proxy 127\.0\.0\.1:1/);
+    await expect(connectViaProxy(`http://127.0.0.1:${h.proxyPort}`, "blocked.example.com", 443)).rejects.toThrow(
+      /refused CONNECT to blocked.example.com:443: HTTP\/1.1 403/,
+    );
+    h.reset();
+    h.silent = true;
+    await expect(connectViaProxy(`http://127.0.0.1:${h.proxyPort}`, "login.microsoftonline.com", 443, 300)).rejects.toThrow(
+      /did not answer the CONNECT .* within 300 ms/,
+    );
+    await expect(connectViaProxy("http://127.0.0.1:1", "login.microsoftonline.com", 443, 300)).rejects.toThrow(
+      /Cannot reach proxy 127\.0\.0\.1:1/,
+    );
   });
 });
 
@@ -87,7 +126,8 @@ describe("checkTls through the proxy", () => {
     expect(h.tunnels).toHaveLength(1);
   });
   it("explains a proxy that refuses the tunnel", async () => {
-    useProxy(); h.denyWith = 403;
+    useProxy();
+    h.denyWith = 403;
     const c = await checkTls(url, MS, { ca: CERT });
     expect(c.status).toBe("fail");
     expect(c.detail).toMatch(new RegExp(`Proxy ${proxyHost()} refused CONNECT to login.microsoftonline.com:443`));

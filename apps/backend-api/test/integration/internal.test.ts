@@ -76,7 +76,12 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     const customerApi = await h.ctx.db.apiResource.findFirstOrThrow({ where: { name: "Customer API" } });
     const job = await admin.post("/api/applications", {
       general: { name: `IT Internal Job ${suffix}`, type: "M2M", owner: "QA", businessDomain: "Ops", environment: "DEVELOPMENT" },
-      oauth: { tokenEndpointAuthMethod: "client_secret_post", grantTypes: ["client_credentials"], scopes: ["customer.read"], audiences: [customerApi.id] },
+      oauth: {
+        tokenEndpointAuthMethod: "client_secret_post",
+        grantTypes: ["client_credentials"],
+        scopes: ["customer.read"],
+        audiences: [customerApi.id],
+      },
       token: {
         claims: [
           { claimName: "system", source: "STATIC", value: "batch", target: "ACCESS_TOKEN" },
@@ -90,7 +95,11 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     apps.push(m2m.id);
     await admin.put(`/api/applications/${m2m.id}/permissions`, { permissionIds: [perm.id] }).expect(200);
 
-    const acc = await admin.post("/api/administrators/local-accounts", { email: `it-int-local-${suffix}@thermis.test`, displayName: "IT Local", password: PASSWORD });
+    const acc = await admin.post("/api/administrators/local-accounts", {
+      email: `it-int-local-${suffix}@thermis.test`,
+      displayName: "IT Local",
+      password: PASSWORD,
+    });
     expect(acc.status, JSON.stringify(acc.body)).toBe(201);
     account = acc.body;
   });
@@ -117,9 +126,22 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
   it("describes the login page of an application, active providers only, with home-realm hints", async () => {
     const res = await call("get", `/v1/login-context?client_id=${webApp.clientId}`);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ registered: true, application: { id: webApp.id, name: `IT Internal Web ${suffix}`, status: "ACTIVE", type: "WEB", requirePkce: true, logoUrl: null } });
+    expect(res.body).toMatchObject({
+      registered: true,
+      application: { id: webApp.id, name: `IT Internal Web ${suffix}`, status: "ACTIVE", type: "WEB", requirePkce: true, logoUrl: null },
+    });
     const mine = res.body.providers.find((x: { id: string }) => x.id === provider.id);
-    expect(mine).toEqual({ id: provider.id, slug: provider.slug, name: `IT Internal IdP ${suffix}`, type: "GENERIC_OIDC", label: "Sign in with IT", isDefault: false, hasEmailDomains: true, unknownDomainFallback: false, passwordResetUrl: "https://reset.example.com" });
+    expect(mine).toEqual({
+      id: provider.id,
+      slug: provider.slug,
+      name: `IT Internal IdP ${suffix}`,
+      type: "GENERIC_OIDC",
+      label: "Sign in with IT",
+      isDefault: false,
+      hasEmailDomains: true,
+      unknownDomainFallback: false,
+      passwordResetUrl: "https://reset.example.com",
+    });
     expect(res.body.providers.find((x: { id: string }) => x.id === localProviderId)).toMatchObject({ isDefault: true, type: "LOCAL" });
 
     expect((await call("get", `/v1/login-context?client_id=it-unknown-${suffix}`)).body).toEqual({ registered: false });
@@ -150,7 +172,10 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     apps.push(res.body.application.id);
     const ctx = await call("get", `/v1/login-context?client_id=${res.body.clientId}`);
-    expect(ctx.body.providers.find((x: { id: string }) => x.id === provider.id)).toMatchObject({ unknownDomainFallback: true, passwordResetUrl: "https://reset.example.com" });
+    expect(ctx.body.providers.find((x: { id: string }) => x.id === provider.id)).toMatchObject({
+      unknownDomainFallback: true,
+      passwordResetUrl: "https://reset.example.com",
+    });
     expect(ctx.body.providers.find((x: { id: string }) => x.id === localProviderId)).toMatchObject({ unknownDomainFallback: false });
   });
 
@@ -185,7 +210,13 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
       trustEmail: false,
       passwordResetUrl: "https://reset.example.com",
       claimMappings: [{ sourceClaim: "upn", targetClaim: "email" }],
-      oidc: { issuer: ISSUER, clientId: "it-int-upstream", clientSecret: "it-int-upstream-secret", tokenEndpointAuthMethod: "client_secret_post", usePkce: true },
+      oidc: {
+        issuer: ISSUER,
+        clientId: "it-int-upstream",
+        clientSecret: "it-int-upstream-secret",
+        tokenEndpointAuthMethod: "client_secret_post",
+        usePkce: true,
+      },
       entra: null,
       authority: ISSUER, // generic provider: its issuer
       allowInsecure: h.env.ALLOW_INSECURE_DISCOVERY,
@@ -198,9 +229,19 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
   });
 
   it("resolves federated identities to stable subjects and serves their profile", async () => {
-    const first = await call("post", "/v1/identities/resolve", { providerId: provider.id, upstreamSubject: `it-int-${suffix}-u1`, email: "u1@x.test", displayName: "U One", profile: { email: "u1@x.test", groups: ["a"] } });
+    const first = await call("post", "/v1/identities/resolve", {
+      providerId: provider.id,
+      upstreamSubject: `it-int-${suffix}-u1`,
+      email: "u1@x.test",
+      displayName: "U One",
+      profile: { email: "u1@x.test", groups: ["a"] },
+    });
     expect(first.status).toBe(200);
-    const again = await call("post", "/v1/identities/resolve", { providerId: provider.id, upstreamSubject: `it-int-${suffix}-u1`, email: "u1-new@x.test" });
+    const again = await call("post", "/v1/identities/resolve", {
+      providerId: provider.id,
+      upstreamSubject: `it-int-${suffix}-u1`,
+      email: "u1-new@x.test",
+    });
     expect(again.body.subject).toBe(first.body.subject);
     const row = await h.ctx.db.federatedIdentity.findUniqueOrThrow({ where: { id: first.body.subject } });
     // e-mail and display name are overwritten (null when omitted); an omitted profile keeps the stored one
@@ -208,26 +249,54 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
 
     const profile = await call("get", `/v1/identities/${first.body.subject}`);
     expect(profile.body).toEqual({ providerId: provider.id, providerType: "GENERIC_OIDC", profile: { email: "u1@x.test", groups: ["a"] } });
-    await call("post", "/v1/identities/resolve", { providerId: provider.id, upstreamSubject: `it-int-${suffix}-u1`, profile: { email: "p@x.test", name: "P" } });
+    await call("post", "/v1/identities/resolve", {
+      providerId: provider.id,
+      upstreamSubject: `it-int-${suffix}-u1`,
+      profile: { email: "p@x.test", name: "P" },
+    });
     expect((await call("get", `/v1/identities/${first.body.subject}`)).body.profile).toEqual({ email: "p@x.test", name: "P" });
 
     // rows from before profileClaims existed fall back to e-mail / name (the last resolve sent no e-mail)
-    await h.ctx.db.federatedIdentity.update({ where: { id: first.body.subject }, data: { profileClaims: Prisma.DbNull, displayName: "Old Row" } });
+    await h.ctx.db.federatedIdentity.update({
+      where: { id: first.body.subject },
+      data: { profileClaims: Prisma.DbNull, displayName: "Old Row" },
+    });
     expect((await call("get", `/v1/identities/${first.body.subject}`)).body.profile).toEqual({ name: "Old Row" });
     await h.ctx.db.federatedIdentity.update({ where: { id: first.body.subject }, data: { email: "old@x.test" } });
-    expect((await call("get", `/v1/identities/${first.body.subject}`)).body.profile).toEqual({ email: "old@x.test", email_verified: false, preferred_username: "old@x.test", name: "Old Row" });
+    expect((await call("get", `/v1/identities/${first.body.subject}`)).body.profile).toEqual({
+      email: "old@x.test",
+      email_verified: false,
+      preferred_username: "old@x.test",
+      name: "Old Row",
+    });
 
     const local = await call("get", `/v1/identities/${account.id}`);
-    expect(local.body).toEqual({ providerId: localProviderId, providerType: "LOCAL", profile: { email: `it-int-local-${suffix}@thermis.test`, email_verified: true, name: "IT Local", preferred_username: `it-int-local-${suffix}@thermis.test` } });
+    expect(local.body).toEqual({
+      providerId: localProviderId,
+      providerType: "LOCAL",
+      profile: {
+        email: `it-int-local-${suffix}@thermis.test`,
+        email_verified: true,
+        name: "IT Local",
+        preferred_username: `it-int-local-${suffix}@thermis.test`,
+      },
+    });
     expect((await call("get", "/v1/identities/00000000-0000-4000-8000-000000000000")).status).toBe(404);
     expect((await call("post", "/v1/identities/resolve", { providerId: "nope", upstreamSubject: "x" })).status).toBe(422);
   });
 
   it("verifies local passwords and locks the account after five failures", async () => {
     const email = `IT-INT-LOCAL-${suffix}@thermis.test `;
-    expect((await call("post", "/v1/local/verify", { email: `nobody-${suffix}@thermis.test`, password: "x" })).body).toEqual({ ok: false, reason: "invalid_credentials" });
+    expect((await call("post", "/v1/local/verify", { email: `nobody-${suffix}@thermis.test`, password: "x" })).body).toEqual({
+      ok: false,
+      reason: "invalid_credentials",
+    });
     const ok = await call("post", "/v1/local/verify", { email, password: PASSWORD });
-    expect(ok.body).toEqual({ ok: true, account: { id: account.id, email: `it-int-local-${suffix}@thermis.test`, displayName: "IT Local" }, providerId: localProviderId });
+    expect(ok.body).toEqual({
+      ok: true,
+      account: { id: account.id, email: `it-int-local-${suffix}@thermis.test`, displayName: "IT Local" },
+      providerId: localProviderId,
+    });
 
     const reasons: string[] = [];
     for (let i = 0; i < 5; i++) reasons.push((await call("post", "/v1/local/verify", { email, password: "wrong" })).body.reason);
@@ -242,14 +311,20 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     expect((await h.ctx.db.localAccount.findUniqueOrThrow({ where: { id: account.id } })).failedAttempts).toBe(0);
 
     await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { status: "DISABLED" } });
-    expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body).toEqual({ ok: false, reason: "invalid_credentials" });
+    expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body).toEqual({
+      ok: false,
+      reason: "invalid_credentials",
+    });
     await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { status: "ACTIVE" } });
   });
 
   it("describes the consent page: every catalog scope and the application's claims", async () => {
     const res = await call("get", `/v1/consent-context?client_id=${webApp.clientId}`);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ registered: true, application: { id: webApp.id, name: `IT Internal Web ${suffix}`, status: "ACTIVE", logoUrl: null } });
+    expect(res.body).toMatchObject({
+      registered: true,
+      application: { id: webApp.id, name: `IT Internal Web ${suffix}`, status: "ACTIVE", logoUrl: null },
+    });
     expect(res.body.claims).toEqual([{ claimName: "tenant", source: "STATIC", value: "acme", target: "BOTH" }]);
     const total = await h.ctx.db.scope.count();
     expect(res.body.scopes).toHaveLength(total);
@@ -281,7 +356,9 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     // The expiry is capped at one hour, and the raw state is never accepted as id.
     const far = createHash("sha256").update(`it-tx-far-${suffix}`).digest("base64url");
     await call("post", "/v1/federation-transactions/consume", { id: far, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() });
-    expect((await h.ctx.db.federationTransactionUse.findUniqueOrThrow({ where: { id: far } })).expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 3_600_000);
+    expect((await h.ctx.db.federationTransactionUse.findUniqueOrThrow({ where: { id: far } })).expiresAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + 3_600_000,
+    );
     expect((await call("post", "/v1/federation-transactions/consume", { id: "short", expiresAt })).status).toBe(422);
     expect((await supertest(h.internal).post("/internal/v1/federation-transactions/consume").send({ id, expiresAt })).status).toBe(401);
     await h.ctx.db.federationTransactionUse.deleteMany({ where: { id: { in: [id, far] } } });
@@ -306,7 +383,9 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     it("adds permissions, and static claims for client_credentials only", async () => {
       const cc = await hook(payload(m2m.clientId, "client_credentials"));
       expect(cc.status).toBe(200);
-      expect(cc.body).toEqual({ session: { access_token: { keep: 1, permissions: ["customer:export"], system: "batch", both: "y" }, id_token: { idkeep: 2 } } });
+      expect(cc.body).toEqual({
+        session: { access_token: { keep: 1, permissions: ["customer:export"], system: "batch", both: "y" }, id_token: { idkeep: 2 } },
+      });
       const code = await hook(payload(m2m.clientId, "authorization_code"));
       expect(code.body).toEqual({ session: { access_token: { keep: 1, permissions: ["customer:export"] }, id_token: { idkeep: 2 } } });
       const web = await hook({ session: {}, request: { client_id: webApp.clientId } });

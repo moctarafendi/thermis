@@ -2,7 +2,13 @@
 import type { ScopeDto } from "@thermis/shared";
 import type { Actor } from "../../context.js";
 import type { Scope } from "../../domain/catalog/catalog.js";
-import { assertCanDeleteScope, assertCanUpdateScope, scopeNameTakenError, scopeSnapshot, unknownApiResourceError } from "../../domain/catalog/catalog.rules.js";
+import {
+  assertCanDeleteScope,
+  assertCanUpdateScope,
+  scopeNameTakenError,
+  scopeSnapshot,
+  unknownApiResourceError,
+} from "../../domain/catalog/catalog.rules.js";
 import { AppError } from "../../lib/errors.js";
 import { diff } from "../../security/redact.js";
 import { onUniqueViolation } from "../common/unique-violation.js";

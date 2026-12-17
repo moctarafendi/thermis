@@ -13,7 +13,9 @@ describe("mapProfile with real Microsoft tokens", () => {
   });
 
   it("Entra ID keeps `email` when present", () => {
-    expect(mapProfile(provider("ENTRA_ID"), { email: "budi@ai.astra.co.id", preferred_username: "b123@astra.onmicrosoft.com" }).email).toBe("budi@ai.astra.co.id");
+    expect(mapProfile(provider("ENTRA_ID"), { email: "budi@ai.astra.co.id", preferred_username: "b123@astra.onmicrosoft.com" }).email).toBe(
+      "budi@ai.astra.co.id",
+    );
   });
 
   it("B2C reads `emails[0]`, then `email` (custom policies)", () => {
@@ -23,13 +25,20 @@ describe("mapProfile with real Microsoft tokens", () => {
 
   it("ignores non-address values and an explicit admin mapping wins", () => {
     expect(mapProfile(provider("ENTRA_ID"), { preferred_username: "not-an-email" }).email).toBeUndefined();
-    expect(mapProfile(provider("ENTRA_ID", [{ sourceClaim: "mail_custom", targetClaim: "email" }] as never), { preferred_username: "x@y.co" }).email).toBeUndefined();
+    expect(
+      mapProfile(provider("ENTRA_ID", [{ sourceClaim: "mail_custom", targetClaim: "email" }] as never), { preferred_username: "x@y.co" })
+        .email,
+    ).toBeUndefined();
   });
 });
 
 describe("upstreamAddresses", () => {
   it("accepts the typed mail address when the UPN differs", () => {
-    const set = upstreamAddresses(provider("ENTRA_ID"), { email: "budi@ai.astra.co.id", preferred_username: "budi@astra.co.id" }, "budi@ai.astra.co.id");
+    const set = upstreamAddresses(
+      provider("ENTRA_ID"),
+      { email: "budi@ai.astra.co.id", preferred_username: "budi@astra.co.id" },
+      "budi@ai.astra.co.id",
+    );
     expect(set.has("budi@astra.co.id")).toBe(true);
     expect(set.has("budi@ai.astra.co.id")).toBe(true);
     expect(set.has("someone@else.com")).toBe(false);

@@ -11,6 +11,10 @@ describe("retention cutoffs", () => {
   });
 
   it("only AuthEvent is fast-growing", () => {
-    expect(Object.entries(RETENTION_CLASS).filter(([, c]) => c === "short").map(([t]) => t)).toEqual(["AuthEvent"]);
+    expect(
+      Object.entries(RETENTION_CLASS)
+        .filter(([, c]) => c === "short")
+        .map(([t]) => t),
+    ).toEqual(["AuthEvent"]);
   });
 });

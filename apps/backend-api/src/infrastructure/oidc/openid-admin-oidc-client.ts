@@ -44,7 +44,11 @@ export class OpenIdAdminOidcClient implements AdminOidcClient {
     // path prefix, e.g. /oidc) while the issuer used for ID token validation stays unchanged.
     const backchannel = (u: string) => backchannelUrl(u, meta.issuer, this.options.hydraPublicUrl);
     const value = new oidc.Configuration(
-      { ...(meta as unknown as oidc.ServerMetadata), token_endpoint: backchannel(meta.token_endpoint), jwks_uri: backchannel(meta.jwks_uri) },
+      {
+        ...(meta as unknown as oidc.ServerMetadata),
+        token_endpoint: backchannel(meta.token_endpoint),
+        jwks_uri: backchannel(meta.jwks_uri),
+      },
       this.options.clientId,
       undefined,
       oidc.ClientSecretBasic(this.options.clientSecret),

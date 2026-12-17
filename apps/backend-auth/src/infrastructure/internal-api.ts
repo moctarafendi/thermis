@@ -1,8 +1,25 @@
 /** Client for the management API's private listener (implements ManagementApi). */
 import { serviceFetch } from "@thermis/server-kit";
-import type { LoginContext, HomeRealmResult, ProviderRuntime, ConsentContext, PasswordHistoryResult, ChangePasswordTarget, AuthEventType, ManagementApi } from "../application/ports.js";
+import type {
+  LoginContext,
+  HomeRealmResult,
+  ProviderRuntime,
+  ConsentContext,
+  PasswordHistoryResult,
+  ChangePasswordTarget,
+  AuthEventType,
+  ManagementApi,
+} from "../application/ports.js";
 
-export type { LoginContext, HomeRealmResult, ProviderRuntime, ConsentContext, PasswordHistoryResult, ChangePasswordTarget, AuthEventType } from "../application/ports.js";
+export type {
+  LoginContext,
+  HomeRealmResult,
+  ProviderRuntime,
+  ConsentContext,
+  PasswordHistoryResult,
+  ChangePasswordTarget,
+  AuthEventType,
+} from "../application/ports.js";
 
 export class InternalApi implements ManagementApi {
   // The current request id goes along, so the API's log lines carry the same id.
@@ -37,11 +54,22 @@ export class InternalApi implements ManagementApi {
   provider(slug: string) {
     return this.call<ProviderRuntime>(`/v1/providers/by-slug/${encodeURIComponent(slug)}`);
   }
-  resolveIdentity(body: { providerId: string; upstreamSubject: string; email: string | null; displayName: string | null; profile?: Record<string, unknown> }) {
+  resolveIdentity(body: {
+    providerId: string;
+    upstreamSubject: string;
+    email: string | null;
+    displayName: string | null;
+    profile?: Record<string, unknown>;
+  }) {
     return this.call<{ subject: string }>(`/v1/identities/resolve`, { method: "POST", body: JSON.stringify(body) });
   }
   verifyLocal(email: string, password: string) {
-    return this.call<{ ok: boolean; reason?: string; account?: { id: string; email: string; displayName: string }; providerId?: string | null }>(`/v1/local/verify`, {
+    return this.call<{
+      ok: boolean;
+      reason?: string;
+      account?: { id: string; email: string; displayName: string };
+      providerId?: string | null;
+    }>(`/v1/local/verify`, {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
@@ -52,7 +80,9 @@ export class InternalApi implements ManagementApi {
    */
   async identity(subject: string): Promise<{ providerId: string; providerType: string; profile: Record<string, unknown> } | null> {
     try {
-      return await this.call<{ providerId: string; providerType: string; profile: Record<string, unknown> }>(`/v1/identities/${encodeURIComponent(subject)}`);
+      return await this.call<{ providerId: string; providerType: string; profile: Record<string, unknown> }>(
+        `/v1/identities/${encodeURIComponent(subject)}`,
+      );
     } catch {
       return null;
     }
@@ -63,7 +93,10 @@ export class InternalApi implements ManagementApi {
   }
   /** Single use of a federation transaction, shared by every login-app replica. */
   consumeFederationTransaction(id: string, expiresAt: Date) {
-    return this.call<{ firstUse: boolean }>(`/v1/federation-transactions/consume`, { method: "POST", body: JSON.stringify({ id, expiresAt: expiresAt.toISOString() }) });
+    return this.call<{ firstUse: boolean }>(`/v1/federation-transactions/consume`, {
+      method: "POST",
+      body: JSON.stringify({ id, expiresAt: expiresAt.toISOString() }),
+    });
   }
   /** /api/PasswordHistory: the fields are forwarded as received; the API decides on missing values. */
   passwordHistory(body: { username: unknown; password: unknown; apiKey: unknown }) {
@@ -77,7 +110,10 @@ export class InternalApi implements ManagementApi {
     return this.call<ConsentContext>(`/v1/consent-context?client_id=${encodeURIComponent(clientId)}`);
   }
   /** Fire-and-forget: statistics must never break a login. */
-  event(type: AuthEventType, data: { clientId?: string | null; providerId?: string | null; subject?: string | null; reason?: string | null }) {
+  event(
+    type: AuthEventType,
+    data: { clientId?: string | null; providerId?: string | null; subject?: string | null; reason?: string | null },
+  ) {
     this.onEvent(type);
     this.call(`/v1/auth-events`, { method: "POST", body: JSON.stringify({ type, ...data }) }).catch(() => undefined);
   }

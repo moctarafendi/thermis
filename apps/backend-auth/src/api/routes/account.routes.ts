@@ -45,7 +45,17 @@ export function accountRouter(deps: Deps): Router {
   const cookieOptions = { httpOnly: true, secure: env.secureCookies, sameSite: "lax" as const, path: "/" };
 
   const page = (res: Response, status: number, title: string, heading: string, message = "") =>
-    res.status(status).type("html").send(layout(title, html`<h1>${heading}</h1>${message ? html`<p class="muted">${message}</p>` : ""}`, { basePath: env.basePath }));
+    res
+      .status(status)
+      .type("html")
+      .send(
+        layout(
+          title,
+          html`<h1>${heading}</h1>
+            ${message ? html`<p class="muted">${message}</p>` : ""}`,
+          { basePath: env.basePath },
+        ),
+      );
 
   // ───────────────────────────── /api/PasswordHistory ─────────────────────────────
 
@@ -56,14 +66,19 @@ export function accountRouter(deps: Deps): Router {
     standardHeaders: "draft-8",
     legacyHeaders: false,
     keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),
-    handler: (_req, res) => res.status(429).json({ version: "1.0.0", status: 429, userMessage: "too many requests", code: "TOO_MANY_REQUESTS", requestId: traceIdentifier() }),
+    handler: (_req, res) =>
+      res
+        .status(429)
+        .json({ version: "1.0.0", status: 429, userMessage: "too many requests", code: "TOO_MANY_REQUESTS", requestId: traceIdentifier() }),
   });
 
   const jsonBody = express.json({ limit: "16kb" });
   /** [ApiController] + [FromBody]: JSON only (415 otherwise), malformed JSON is a 400 ProblemDetails. */
   const readJson = (req: Request, res: Response, next: NextFunction) => {
     if (!req.is("application/json")) return res.status(415).type("application/problem+json").json(problemDetails(415, traceIdentifier()));
-    jsonBody(req, res, (err?: unknown) => (err ? res.status(400).type("application/problem+json").json(problemDetails(400, traceIdentifier())) : next()));
+    jsonBody(req, res, (err?: unknown) =>
+      err ? res.status(400).type("application/problem+json").json(problemDetails(400, traceIdentifier())) : next(),
+    );
   };
 
   // Duende's GET read the whole table and answered "Ok"; the answer is kept, the table read is not.
@@ -77,7 +92,11 @@ export function accountRouter(deps: Deps): Router {
     const username = pickCaseInsensitive(req.body, "username");
     let result;
     try {
-      result = await api.passwordHistory({ username, password: pickCaseInsensitive(req.body, "password"), apiKey: pickCaseInsensitive(req.body, "apiKey") });
+      result = await api.passwordHistory({
+        username,
+        password: pickCaseInsensitive(req.body, "password"),
+        apiKey: pickCaseInsensitive(req.body, "apiKey"),
+      });
     } catch (err) {
       log.error({ err: (err as Error).message, requestId }, "password history: internal API call failed");
       return res.status(500).type("application/problem+json").json(problemDetails(500, requestId));
@@ -93,7 +112,13 @@ export function accountRouter(deps: Deps): Router {
       case "ok": {
         const { row } = result;
         const date = (v: string | null) => (v ? dotnetLocalIso(new Date(v)) : null);
-        return res.status(200).json({ id: row.id, username: row.username, password: row.password, createdDate: date(row.createdDate), expiredDate: date(row.expiredDate) });
+        return res.status(200).json({
+          id: row.id,
+          username: row.username,
+          password: row.password,
+          createdDate: date(row.createdDate),
+          expiredDate: date(row.expiredDate),
+        });
       }
     }
   });
@@ -121,7 +146,8 @@ export function accountRouter(deps: Deps): Router {
     const returnUrl = queryValue(req.query, "returnurl");
     const clientId = queryValue(req.query, "clientid");
     if (!clientId) return page(res, 200, "Change password", INVALID_CHANGE_PASSWORD);
-    if (clientId.length > 255 || returnUrl.length > MAX_QUERY_VALUE || email.length > 400) return page(res, 200, "Change password", INVALID_CHANGE_PASSWORD);
+    if (clientId.length > 255 || returnUrl.length > MAX_QUERY_VALUE || email.length > 400)
+      return page(res, 200, "Change password", INVALID_CHANGE_PASSWORD);
 
     const redirectUris = await clientRedirectUris(clientId);
     if (!redirectUris || !redirectUris.includes(returnUrl)) {
@@ -153,14 +179,21 @@ export function accountRouter(deps: Deps): Router {
     if (value) {
       try {
         const { payload } = await jwtDecrypt(value, cookieKey);
-        if (typeof payload.returnUrl === "string" && typeof payload.clientId === "string") saved = { returnUrl: payload.returnUrl, clientId: payload.clientId };
+        if (typeof payload.returnUrl === "string" && typeof payload.clientId === "string")
+          saved = { returnUrl: payload.returnUrl, clientId: payload.clientId };
       } catch {
         saved = null;
       }
     }
     // Validated again: the client or its redirect URIs may have changed since the cookie was set.
     if (saved && (await clientRedirectUris(saved.clientId))?.includes(saved.returnUrl)) return res.redirect(302, `${saved.returnUrl}#`);
-    return page(res, 400, "Change password", "Unauthorized", "Your change password session has expired. Return to the application and try again.");
+    return page(
+      res,
+      400,
+      "Change password",
+      "Unauthorized",
+      "Your change password session has expired. Return to the application and try again.",
+    );
   });
 
   return r;

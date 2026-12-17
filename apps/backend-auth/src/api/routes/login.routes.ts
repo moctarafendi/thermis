@@ -12,7 +12,20 @@ import { html } from "../views.js";
 export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
   const { env, hydra, api } = deps;
   const r = Router();
-  const { csrf, pub, page, errorPage, deny, loginGate, acceptLogin, federateHref, renderLogin, resetCookie, startPasswordReset, domainAllowed } = kit;
+  const {
+    csrf,
+    pub,
+    page,
+    errorPage,
+    deny,
+    loginGate,
+    acceptLogin,
+    federateHref,
+    renderLogin,
+    resetCookie,
+    startPasswordReset,
+    domainAllowed,
+  } = kit;
 
   r.get("/login", async (req, res) => {
     const challenge = challengeOf(req.query.login_challenge);
@@ -38,12 +51,24 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
           api.event("LOGIN_REJECTED", { clientId, providerId: identityProvider, reason: "session_provider_not_allowed_reauth" });
           return res.redirect(303, again);
         }
-        return deny(res, challenge, clientId, "provider_not_allowed", "Your current session was established with a sign-in method that this application does not accept. Sign out and sign in again.", ctx.application);
+        return deny(
+          res,
+          challenge,
+          clientId,
+          "provider_not_allowed",
+          "Your current session was established with a sign-in method that this application does not accept. Sign out and sign in again.",
+          ctx.application,
+        );
       }
       // The e-mail domain must also lead to this provider in this application (a vendor who came
       // in through another application's unknown-domain provider is not let in here).
       const sessionProfile = (known?.profile ?? {}) as Profile;
-      if (known && !(await domainAllowed(ctx.providers, known.providerId, [sessionProfile.email, sessionProfile.preferred_username], { subject: lr.subject }))) {
+      if (
+        known &&
+        !(await domainAllowed(ctx.providers, known.providerId, [sessionProfile.email, sessionProfile.preferred_username], {
+          subject: lr.subject,
+        }))
+      ) {
         const again = reauthenticationUrl(lr.request_url);
         if (again) {
           api.event("LOGIN_REJECTED", { clientId, providerId: known.providerId, reason: "session_domain_not_allowed_reauth" });
@@ -52,14 +77,26 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
         return deny(res, challenge, clientId, "session_domain_not_allowed", MESSAGES.invalidDomain, ctx.application);
       }
       // Carry the profile over so this application's id_token gets the same claims as the first one.
-      const context: LoginSessionContext | undefined = known ? { providerId: known.providerId, providerType: known.providerType, profile: known.profile as Profile } : undefined;
-      const { redirect_to } = await hydra.acceptOAuth2LoginRequest({ loginChallenge: challenge, acceptOAuth2LoginRequest: { subject: lr.subject, ...(context ? { context } : {}) } });
+      const context: LoginSessionContext | undefined = known
+        ? { providerId: known.providerId, providerType: known.providerType, profile: known.profile as Profile }
+        : undefined;
+      const { redirect_to } = await hydra.acceptOAuth2LoginRequest({
+        loginChallenge: challenge,
+        acceptOAuth2LoginRequest: { subject: lr.subject, ...(context ? { context } : {}) },
+      });
       api.event("LOGIN_SUCCESS", { clientId, subject: lr.subject, reason: "sso_session" });
       return res.redirect(303, redirect_to);
     }
 
     if (ctx.providers.length === 0) {
-      return deny(res, challenge, clientId, "no_identity_provider", "No sign-in method is configured for this application.", ctx.application);
+      return deny(
+        res,
+        challenge,
+        clientId,
+        "no_identity_provider",
+        "No sign-in method is configured for this application.",
+        ctx.application,
+      );
     }
     const only = ctx.providers.length === 1 ? ctx.providers[0]! : null;
     if (only && only.type !== "LOCAL" && !only.hasEmailDomains) {
@@ -75,30 +112,73 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
     standardHeaders: "draft-8",
     legacyHeaders: false,
     keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),
-    handler: (_req, res) => errorPage(res, 429, "Too many attempts", "Too many sign-in attempts from this network. Wait a few minutes and try again."),
+    handler: (_req, res) =>
+      errorPage(res, 429, "Too many attempts", "Too many sign-in attempts from this network. Wait a few minutes and try again."),
   });
 
   r.post("/login/local", localLimiter, async (req, res) => {
     const challenge = challengeOf(req.body?.login_challenge);
-    if (!challenge || !csrf.verify(req)) return errorPage(res, 403, "Request rejected", "Your session expired or the form was tampered with. Return to the application and try again.");
+    if (!challenge || !csrf.verify(req))
+      return errorPage(
+        res,
+        403,
+        "Request rejected",
+        "Your session expired or the form was tampered with. Return to the application and try again.",
+      );
     const gate = await loginGate(req, res, challenge);
     if (!gate) return;
     const { lr, ctx } = gate;
     const clientId = lr.client.client_id ?? null;
     const local = ctx.providers.find((p) => p.type === "LOCAL");
-    if (!local) return deny(res, challenge, clientId, "provider_not_allowed", "Local accounts are not allowed for this application.", ctx.application);
+    if (!local)
+      return deny(
+        res,
+        challenge,
+        clientId,
+        "provider_not_allowed",
+        "Local accounts are not allowed for this application.",
+        ctx.application,
+      );
 
-    const email = String(req.body?.email ?? "").trim().slice(0, 320);
+    const email = String(req.body?.email ?? "")
+      .trim()
+      .slice(0, 320);
     const password = String(req.body?.password ?? "").slice(0, 1024);
     const result = await api.verifyLocal(email, password);
     if (!result.ok || !result.account) {
       api.event("LOGIN_FAILURE", { clientId, providerId: local.id, reason: result.reason ?? "invalid_credentials" });
-      const message = result.reason === "locked" ? "This account is temporarily locked after repeated failed attempts. Try again later." : "Incorrect e-mail or password.";
-      return renderLogin(res, req, challenge, ctx, { error: message, email, ...(req.body?.step === "password" ? { step: "password" as const } : {}), local: req.body?.local === "1" });
+      const message =
+        result.reason === "locked"
+          ? "This account is temporarily locked after repeated failed attempts. Try again later."
+          : "Incorrect e-mail or password.";
+      return renderLogin(res, req, challenge, ctx, {
+        error: message,
+        email,
+        ...(req.body?.step === "password" ? { step: "password" as const } : {}),
+        local: req.body?.local === "1",
+      });
     }
-    const { subject } = await api.resolveIdentity({ providerId: local.id, upstreamSubject: result.account.id, email: result.account.email, displayName: result.account.displayName });
-    const profile: Profile = { email: result.account.email, email_verified: true, name: result.account.displayName, preferred_username: result.account.email };
-    return acceptLogin(res, challenge, subject, { providerId: local.id, providerType: "LOCAL", profile }, req.body?.remember === "1", ["pwd"], clientId);
+    const { subject } = await api.resolveIdentity({
+      providerId: local.id,
+      upstreamSubject: result.account.id,
+      email: result.account.email,
+      displayName: result.account.displayName,
+    });
+    const profile: Profile = {
+      email: result.account.email,
+      email_verified: true,
+      name: result.account.displayName,
+      preferred_username: result.account.email,
+    };
+    return acceptLogin(
+      res,
+      challenge,
+      subject,
+      { providerId: local.id, providerType: "LOCAL", profile },
+      req.body?.remember === "1",
+      ["pwd"],
+      clientId,
+    );
   });
 
   // Each attempt can query Microsoft Graph and reveals whether a domain is registered:
@@ -110,12 +190,19 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
     standardHeaders: "draft-8",
     legacyHeaders: false,
     keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),
-    handler: (_req, res) => errorPage(res, 429, "Too many attempts", "Too many sign-in attempts from this network. Wait a few minutes and try again."),
+    handler: (_req, res) =>
+      errorPage(res, 429, "Too many attempts", "Too many sign-in attempts from this network. Wait a few minutes and try again."),
   });
 
   r.post("/login/identify", identifyLimiter, async (req, res) => {
     const challenge = challengeOf(req.body?.login_challenge);
-    if (!challenge || !csrf.verify(req)) return errorPage(res, 403, "Request rejected", "Your session expired or the form was tampered with. Return to the application and try again.");
+    if (!challenge || !csrf.verify(req))
+      return errorPage(
+        res,
+        403,
+        "Request rejected",
+        "Your session expired or the form was tampered with. Return to the application and try again.",
+      );
     const gate = await loginGate(req, res, challenge);
     if (!gate) return;
     const { lr, ctx } = gate;
@@ -147,7 +234,13 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
     const challenge = challengeOf(req.cookies?.[resetCookie]);
     res.clearCookie(resetCookie, { httpOnly: true, secure: env.secureCookies, sameSite: "lax", path: "/" });
     if (challenge) return res.redirect(303, pub(`/login?login_challenge=${encodeURIComponent(challenge)}`));
-    return page(res, 200, "Password updated", html`<h1>Password reset finished</h1><p class="muted">Return to the application and sign in with your new password.</p>`);
+    return page(
+      res,
+      200,
+      "Password updated",
+      html`<h1>Password reset finished</h1>
+        <p class="muted">Return to the application and sign in with your new password.</p>`,
+    );
   });
 
   return r;

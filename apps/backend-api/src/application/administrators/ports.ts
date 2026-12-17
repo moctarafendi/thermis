@@ -2,7 +2,12 @@
 // (≈ Thermis.Application/Administrators/Interfaces).
 import type { RoleKey } from "@thermis/shared";
 import type { Actor } from "../../context.js";
-import type { Administrator, AdministratorStatus, AdministratorWithRoles, LocalAccount } from "../../domain/administrators/administrator.js";
+import type {
+  Administrator,
+  AdministratorStatus,
+  AdministratorWithRoles,
+  LocalAccount,
+} from "../../domain/administrators/administrator.js";
 import type { AuditEntry } from "../../domain/audit/audit-entry.js";
 
 export interface AdministratorRepository {

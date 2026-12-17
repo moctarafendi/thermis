@@ -1,5 +1,13 @@
 import { pino } from "pino";
-import { createRateLimitStores, installCrashHandlers, logSettings, MetricsRegistry, pinoOptions, registerProcessMetrics, startMetricsServer } from "@thermis/server-kit";
+import {
+  createRateLimitStores,
+  installCrashHandlers,
+  logSettings,
+  MetricsRegistry,
+  pinoOptions,
+  registerProcessMetrics,
+  startMetricsServer,
+} from "@thermis/server-kit";
 import { createAuthApp } from "./app.js";
 import { loadEnv } from "./env.js";
 import { hydraAdmin } from "./infrastructure/hydra-admin.js";
@@ -12,7 +20,12 @@ installCrashHandlers(logger);
 const metrics = new MetricsRegistry({ service: "thermis-auth" });
 registerProcessMetrics(metrics);
 const authEvents = metrics.counter("thermis_auth_events_total", "Sign-in, consent and logout events (LOGIN_SUCCESS, LOGIN_FAILURE, ...).");
-const api = new InternalApi(env.INTERNAL_API_URL, env.INTERNAL_SERVICE_TOKEN, (type) => authEvents.inc({ type }), env.INTERNAL_API_TIMEOUT_MS);
+const api = new InternalApi(
+  env.INTERNAL_API_URL,
+  env.INTERNAL_SERVICE_TOKEN,
+  (type) => authEvents.inc({ type }),
+  env.INTERNAL_API_TIMEOUT_MS,
+);
 const rateLimits = createRateLimitStores({
   url: env.RATE_LIMIT_STORE_URL,
   service: "auth",

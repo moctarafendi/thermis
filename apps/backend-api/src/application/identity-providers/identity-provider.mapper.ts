@@ -1,5 +1,11 @@
 // Mapping between the API DTOs, the domain model and the stored columns. No I/O here.
-import type { DiscoveredMetadata, IdentityProviderData, IdentityProviderDetail, IdentityProviderSummary, ProviderCheck } from "@thermis/shared";
+import type {
+  DiscoveredMetadata,
+  IdentityProviderData,
+  IdentityProviderDetail,
+  IdentityProviderSummary,
+  ProviderCheck,
+} from "@thermis/shared";
 import type { IdentityProvider, IdentityProviderListItem } from "../../domain/identity-providers/identity-provider.js";
 import { authMethodOf, type OidcProviderData } from "../../domain/identity-providers/identity-provider.rules.js";
 import { providerAuthority } from "../../domain/identity-providers/provider-adapters.js";
@@ -43,11 +49,25 @@ export function toOidcColumns(input: OidcProviderData, md: DiscoveredMetadata): 
 export function toTypeConfig(input: OidcProviderData): TypeConfig | null {
   switch (input.type) {
     case "ENTRA_ID":
-      return { kind: "entraId", data: { tenantId: input.tenantId, tenancy: input.tenancy, allowedTenantIds: input.allowedTenantIds.map((t) => t.toLowerCase()), cloudInstance: input.cloudInstance } };
+      return {
+        kind: "entraId",
+        data: {
+          tenantId: input.tenantId,
+          tenancy: input.tenancy,
+          allowedTenantIds: input.allowedTenantIds.map((t) => t.toLowerCase()),
+          cloudInstance: input.cloudInstance,
+        },
+      };
     case "AZURE_AD_B2C":
-      return { kind: "azureB2c", data: { tenantName: input.tenantName, tenantId: input.tenantId, policy: input.policy, customDomain: input.customDomain || null } };
+      return {
+        kind: "azureB2c",
+        data: { tenantName: input.tenantName, tenantId: input.tenantId, policy: input.policy, customDomain: input.customDomain || null },
+      };
     case "ENTRA_EXTERNAL_ID":
-      return { kind: "externalId", data: { tenantSubdomain: input.tenantSubdomain, tenantId: input.tenantId, customDomain: input.customDomain || null } };
+      return {
+        kind: "externalId",
+        data: { tenantSubdomain: input.tenantSubdomain, tenantId: input.tenantId, customDomain: input.customDomain || null },
+      };
     default:
       return null;
   }
@@ -111,9 +131,32 @@ export function toProviderDetail(p: IdentityProvider, callbackUrl: string): Iden
           metadataFetchedAt: p.oidc.metadataFetchedAt?.toISOString() ?? null,
         }
       : null,
-    entraId: p.entraId ? { tenantId: p.entraId.tenantId, tenancy: p.entraId.tenancy, allowedTenantIds: p.entraId.allowedTenantIds, cloudInstance: p.entraId.cloudInstance, authority } : null,
-    azureB2c: p.azureB2c ? { tenantName: p.azureB2c.tenantName, tenantId: p.azureB2c.tenantId, policy: p.azureB2c.policy, customDomain: p.azureB2c.customDomain ?? "", authority } : null,
-    externalId: p.externalId ? { tenantSubdomain: p.externalId.tenantSubdomain, tenantId: p.externalId.tenantId, customDomain: p.externalId.customDomain ?? "", authority } : null,
+    entraId: p.entraId
+      ? {
+          tenantId: p.entraId.tenantId,
+          tenancy: p.entraId.tenancy,
+          allowedTenantIds: p.entraId.allowedTenantIds,
+          cloudInstance: p.entraId.cloudInstance,
+          authority,
+        }
+      : null,
+    azureB2c: p.azureB2c
+      ? {
+          tenantName: p.azureB2c.tenantName,
+          tenantId: p.azureB2c.tenantId,
+          policy: p.azureB2c.policy,
+          customDomain: p.azureB2c.customDomain ?? "",
+          authority,
+        }
+      : null,
+    externalId: p.externalId
+      ? {
+          tenantSubdomain: p.externalId.tenantSubdomain,
+          tenantId: p.externalId.tenantId,
+          customDomain: p.externalId.customDomain ?? "",
+          authority,
+        }
+      : null,
     claimMappings: p.claimMappings.map((m) => ({ sourceClaim: m.sourceClaim, targetClaim: m.targetClaim })),
     applications: p.applications.map((a) => a.application),
     recentChecks: p.healthChecks.map((h) => ({

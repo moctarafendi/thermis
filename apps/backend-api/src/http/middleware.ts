@@ -143,12 +143,16 @@ export function errorHandler(ctx: AppContext) {
   return (err: unknown, req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof AppError) {
       if (err.status >= 500) ctx.logger.error({ err, requestId: String(req.id) }, err.message);
-      res.status(err.status).json({ error: { code: err.code, message: err.message, requestId: String(req.id), ...(err.details ? { details: err.details } : {}) } });
+      res.status(err.status).json({
+        error: { code: err.code, message: err.message, requestId: String(req.id), ...(err.details ? { details: err.details } : {}) },
+      });
       return;
     }
     const e = err as { type?: string; status?: number };
     if (e?.type === "entity.parse.failed" || e?.type === "entity.too.large") {
-      res.status(e.status ?? 400).json({ error: { code: "BAD_REQUEST", message: "Malformed or oversized request body", requestId: String(req.id) } });
+      res
+        .status(e.status ?? 400)
+        .json({ error: { code: "BAD_REQUEST", message: "Malformed or oversized request body", requestId: String(req.id) } });
       return;
     }
     ctx.logger.error({ err, requestId: String(req.id) }, "unhandled error");

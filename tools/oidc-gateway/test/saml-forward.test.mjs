@@ -17,7 +17,14 @@ describe("/saml/* -> SAML bridge (SAML_BRIDGE_URL)", () => {
       let body = "";
       req.on("data", (c) => (body += c));
       req.on("end", () => {
-        bridgeSeen.push({ method: req.method, url: req.url, body, host: req.headers.host, fwdHost: req.headers["x-forwarded-host"], fwdFor: req.headers["x-forwarded-for"] });
+        bridgeSeen.push({
+          method: req.method,
+          url: req.url,
+          body,
+          host: req.headers.host,
+          fwdHost: req.headers["x-forwarded-host"],
+          fwdFor: req.headers["x-forwarded-for"],
+        });
         res.writeHead(req.url.startsWith("/saml/sso") ? 302 : 200, {
           "content-type": "text/html",
           "set-cookie": ["thermis_saml_tx_a=1; Path=/saml/oidc-callback; HttpOnly", "b=2"],
@@ -33,7 +40,13 @@ describe("/saml/* -> SAML bridge (SAML_BRIDGE_URL)", () => {
     });
     const bridgePort = await listen(bridge);
     const hydraPort = await listen(hydra);
-    const common = { upstreamUrl: `http://127.0.0.1:${hydraPort}`, adminUrl: "http://127.0.0.1:1", upstreamMaxInflight: 1, upstreamQueueTimeoutMs: 200, log: () => {} };
+    const common = {
+      upstreamUrl: `http://127.0.0.1:${hydraPort}`,
+      adminUrl: "http://127.0.0.1:1",
+      upstreamMaxInflight: 1,
+      upstreamQueueTimeoutMs: 200,
+      log: () => {},
+    };
     gateway = createGateway({ ...common, samlBridgeUrl: `http://127.0.0.1:${bridgePort}` });
     gatewayOff = createGateway(common);
     base = `http://127.0.0.1:${await listen(gateway)}`;
@@ -62,7 +75,12 @@ describe("/saml/* -> SAML bridge (SAML_BRIDGE_URL)", () => {
 
   it("POST body (HTTP-POST binding) is streamed through", async () => {
     const body = "SAMLRequest=PHNhbWxwOkF1dGhu&RelayState=abc";
-    const res = await fetch(`${base}/saml/sso`, { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" }, redirect: "manual" });
+    const res = await fetch(`${base}/saml/sso`, {
+      method: "POST",
+      body,
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      redirect: "manual",
+    });
     assert.equal(res.status, 302);
     assert.equal(bridgeSeen.at(-1).body, body);
     assert.equal(bridgeSeen.at(-1).method, "POST");
@@ -101,7 +119,12 @@ describe("/saml/* -> SAML bridge (SAML_BRIDGE_URL)", () => {
   });
 
   it("bridge down -> 502", async () => {
-    const dead = createGateway({ upstreamUrl: "http://127.0.0.1:1", adminUrl: "http://127.0.0.1:1", samlBridgeUrl: "http://127.0.0.1:1", log: () => {} });
+    const dead = createGateway({
+      upstreamUrl: "http://127.0.0.1:1",
+      adminUrl: "http://127.0.0.1:1",
+      samlBridgeUrl: "http://127.0.0.1:1",
+      log: () => {},
+    });
     const port = await listen(dead);
     const res = await fetch(`http://127.0.0.1:${port}/saml/metadata`);
     assert.equal(res.status, 502);

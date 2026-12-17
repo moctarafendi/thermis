@@ -1,6 +1,14 @@
 // Dashboard aggregation is pure: rows in, figures out. No database needed.
 import { describe, expect, it } from "vitest";
-import { applicationFigures, hourBuckets, outcomeOf, providerFigures, signInFigures, tokenFigures, tokenUsageRows } from "../../src/domain/dashboard/dashboard.js";
+import {
+  applicationFigures,
+  hourBuckets,
+  outcomeOf,
+  providerFigures,
+  signInFigures,
+  tokenFigures,
+  tokenUsageRows,
+} from "../../src/domain/dashboard/dashboard.js";
 
 const NOW = Date.parse("2026-03-01T10:42:13Z");
 
@@ -13,7 +21,17 @@ describe("hourBuckets", () => {
 
 describe("summary figures", () => {
   it("counts stuck provisioning as failed", () => {
-    expect(applicationFigures([{ status: "ACTIVE", count: 4 }, { status: "FAILED", count: 1 }, { status: "PROVISIONING", count: 2 }, { status: "DISABLED", count: 1 }], [{ type: "SPA", count: 8 }])).toEqual({
+    expect(
+      applicationFigures(
+        [
+          { status: "ACTIVE", count: 4 },
+          { status: "FAILED", count: 1 },
+          { status: "PROVISIONING", count: 2 },
+          { status: "DISABLED", count: 1 },
+        ],
+        [{ type: "SPA", count: 8 }],
+      ),
+    ).toEqual({
       total: 8,
       active: 4,
       disabled: 1,
@@ -23,7 +41,13 @@ describe("summary figures", () => {
   });
 
   it("groups providers by health", () => {
-    expect(providerFigures([{ status: "ACTIVE", healthStatus: "HEALTHY" }, { status: "DRAFT", healthStatus: "UNKNOWN" }, { status: "ACTIVE", healthStatus: "HEALTHY" }])).toEqual({ total: 3, active: 2, byHealth: { HEALTHY: 2, UNKNOWN: 1 } });
+    expect(
+      providerFigures([
+        { status: "ACTIVE", healthStatus: "HEALTHY" },
+        { status: "DRAFT", healthStatus: "UNKNOWN" },
+        { status: "ACTIVE", healthStatus: "HEALTHY" },
+      ]),
+    ).toEqual({ total: 3, active: 2, byHealth: { HEALTHY: 2, UNKNOWN: 1 } });
   });
 
   it("draws rejected sign-ins as failures in the series but counts them apart", () => {
@@ -55,7 +79,15 @@ describe("summary figures", () => {
       ],
       buckets,
     );
-    expect(f).toEqual({ last24h: 9, denied24h: 1, byGrantType: { client_credentials: 5, refresh_token: 4 }, series: [{ bucket: buckets[0], count: 3 }, { bucket: buckets[1], count: 6 }] });
+    expect(f).toEqual({
+      last24h: 9,
+      denied24h: 1,
+      byGrantType: { client_credentials: 5, refresh_token: 4 },
+      series: [
+        { bucket: buckets[0], count: 3 },
+        { bucket: buckets[1], count: 6 },
+      ],
+    });
   });
 });
 

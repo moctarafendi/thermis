@@ -6,7 +6,9 @@ import { keyPair } from "./helpers/keys.mjs";
 
 const { binding } = samlify.Constants.namespace;
 const metadata = (entityID, acs = [{ Binding: binding.post, Location: "https://sp.test/acs" }]) =>
-  samlify.ServiceProvider({ entityID, signingCert: keyPair("reg").signingCert, authnRequestsSigned: true, assertionConsumerService: acs }).getMetadata();
+  samlify
+    .ServiceProvider({ entityID, signingCert: keyPair("reg").signingCert, authnRequestsSigned: true, assertionConsumerService: acs })
+    .getMetadata();
 const entry = (entityId, over = {}) => ({
   applicationId: `app-${entityId}`,
   name: entityId,
@@ -70,7 +72,10 @@ test("registry: refresh interval, early reload for unknown entityIDs (rate limit
 
 test("registry: an unusable entry is skipped, the others load", async () => {
   const logs = [];
-  const reg = createSpRegistry({ fetchList: async () => [entry("https://sp.test/ok"), entry("https://sp.test/bad", { metadataXml: "<x/>" })], log: (e) => logs.push(e) });
+  const reg = createSpRegistry({
+    fetchList: async () => [entry("https://sp.test/ok"), entry("https://sp.test/bad", { metadataXml: "<x/>" })],
+    log: (e) => logs.push(e),
+  });
   assert.ok(await reg.get("https://sp.test/ok"));
   assert.equal(await reg.get("https://sp.test/bad"), null);
   assert.ok(logs.some((l) => l.msg === "service provider skipped"));

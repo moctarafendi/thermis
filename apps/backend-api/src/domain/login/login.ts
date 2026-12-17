@@ -15,7 +15,11 @@ export interface LockoutPolicy {
  * State after one more wrong password. The failure that reaches maxFailedSignIns locks the account
  * for lockMinutes and resets the counter (so the next lock again needs maxFailedSignIns failures).
  */
-export function afterFailedSignIn(failedAttempts: number, now: Date, policy: LockoutPolicy): { failedAttempts: number; lockedUntil: Date | null; locked: boolean } {
+export function afterFailedSignIn(
+  failedAttempts: number,
+  now: Date,
+  policy: LockoutPolicy,
+): { failedAttempts: number; lockedUntil: Date | null; locked: boolean } {
   const failed = failedAttempts + 1;
   return failed >= policy.maxFailedSignIns
     ? { failedAttempts: 0, lockedUntil: new Date(now.getTime() + policy.lockMinutes * 60_000), locked: true }
@@ -32,7 +36,12 @@ export type Profile = Record<string, unknown>;
  */
 export function federatedProfile(i: { profileClaims: unknown; email: string | null; displayName: string | null }): Profile {
   const stored = (i.profileClaims ?? null) as Profile | null;
-  return stored ?? { ...(i.email ? { email: i.email, email_verified: false, preferred_username: i.email } : {}), ...(i.displayName ? { name: i.displayName } : {}) };
+  return (
+    stored ?? {
+      ...(i.email ? { email: i.email, email_verified: false, preferred_username: i.email } : {}),
+      ...(i.displayName ? { name: i.displayName } : {}),
+    }
+  );
 }
 
 /** Claims of a local account (its id is the Hydra subject). */
@@ -74,7 +83,21 @@ export function directoryTargetOf(p: LookupProvider, decrypt: (envelope: string)
     return { ...base, type: "ENTRA_ID", tenantId: p.entraId.tenantId, cloudInstance: p.entraId.cloudInstance, identityIssuer: null };
   }
   const cloud = "https://login.microsoftonline.com";
-  if (p.azureB2c) return { ...base, type: "AZURE_AD_B2C", tenantId: p.azureB2c.tenantId, cloudInstance: cloud, identityIssuer: `${p.azureB2c.tenantName}.onmicrosoft.com` };
-  if (p.externalId) return { ...base, type: "ENTRA_EXTERNAL_ID", tenantId: p.externalId.tenantId, cloudInstance: cloud, identityIssuer: `${p.externalId.tenantSubdomain}.onmicrosoft.com` };
+  if (p.azureB2c)
+    return {
+      ...base,
+      type: "AZURE_AD_B2C",
+      tenantId: p.azureB2c.tenantId,
+      cloudInstance: cloud,
+      identityIssuer: `${p.azureB2c.tenantName}.onmicrosoft.com`,
+    };
+  if (p.externalId)
+    return {
+      ...base,
+      type: "ENTRA_EXTERNAL_ID",
+      tenantId: p.externalId.tenantId,
+      cloudInstance: cloud,
+      identityIssuer: `${p.externalId.tenantSubdomain}.onmicrosoft.com`,
+    };
   return null;
 }

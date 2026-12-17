@@ -14,10 +14,14 @@ export function keyPair(name) {
   writeFileSync(cnf, "[req]\ndistinguished_name = dn\n[dn]\n");
   const key = join(dir, `${name}.key`);
   const crt = join(dir, `${name}.crt`);
-  execFileSync("openssl", ["req", "-config", cnf, "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", `/CN=${name}`, "-keyout", key, "-out", crt], {
-    stdio: "ignore",
-    env: { ...process.env, MSYS_NO_PATHCONV: "1" }, // Git Bash would turn /CN=... into a path
-  });
+  execFileSync(
+    "openssl",
+    ["req", "-config", cnf, "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", `/CN=${name}`, "-keyout", key, "-out", crt],
+    {
+      stdio: "ignore",
+      env: { ...process.env, MSYS_NO_PATHCONV: "1" }, // Git Bash would turn /CN=... into a path
+    },
+  );
   const pair = { privateKey: readFileSync(key, "utf8"), signingCert: readFileSync(crt, "utf8"), keyFile: key, certFile: crt };
   cache.set(name, pair);
   return pair;

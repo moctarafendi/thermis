@@ -34,7 +34,12 @@ export class LoginGate {
     const refusal = applicationRefusal(ctx, lr.request_url);
     if (refusal) {
       const app = ctx.registered && ctx.application ? { name: ctx.application.name, logoUrl: ctx.application.logoUrl } : undefined;
-      return { kind: "denied", ...(await this.deny(challenge, clientId, refusal.reason)), message: refusal.message, ...(app ? { app } : {}) };
+      return {
+        kind: "denied",
+        ...(await this.deny(challenge, clientId, refusal.reason)),
+        message: refusal.message,
+        ...(app ? { app } : {}),
+      };
     }
     return { kind: "ok", lr, ctx: ctx as Required<LoginContext> };
   }
@@ -42,12 +47,20 @@ export class LoginGate {
   /** Rejects the login request in Hydra (access_denied) and records why. */
   async deny(challenge: string, clientId: string | null, reason: string): Promise<{ redirectTo: string }> {
     this.api.event("LOGIN_REJECTED", { clientId, reason });
-    const { redirect_to } = await this.hydra.rejectOAuth2LoginRequest({ loginChallenge: challenge, rejectOAuth2Request: { error: "access_denied", error_description: reason } });
+    const { redirect_to } = await this.hydra.rejectOAuth2LoginRequest({
+      loginChallenge: challenge,
+      rejectOAuth2Request: { error: "access_denied", error_description: reason },
+    });
     return { redirectTo: redirect_to };
   }
 
   /** Accepts the login in Hydra for `subject`; returns where to send the browser. */
-  async accept(challenge: string, subject: string, ctx: LoginSessionContext, opts: { remember: boolean; rememberFor: number; amr: string[]; clientId: string | null }): Promise<string> {
+  async accept(
+    challenge: string,
+    subject: string,
+    ctx: LoginSessionContext,
+    opts: { remember: boolean; rememberFor: number; amr: string[]; clientId: string | null },
+  ): Promise<string> {
     const { redirect_to } = await this.hydra.acceptOAuth2LoginRequest({
       loginChallenge: challenge,
       acceptOAuth2LoginRequest: {

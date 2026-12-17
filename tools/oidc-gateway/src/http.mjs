@@ -15,7 +15,8 @@ export const json = (res, status, body, extra = {}) => {
 };
 
 /** The "upstream busy" answer of the concurrency limiter. */
-export const busy = (res) => json(res, 503, { error: "temporarily_unavailable", error_description: "Upstream busy, retry shortly" }, { "retry-after": "1" });
+export const busy = (res) =>
+  json(res, 503, { error: "temporarily_unavailable", error_description: "Upstream busy, retry shortly" }, { "retry-after": "1" });
 
 /** Reads the whole request body (at most MAX_BODY_BYTES; larger rejects with status 413). */
 export const readBody = (req) =>

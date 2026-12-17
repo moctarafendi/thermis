@@ -43,7 +43,15 @@ describe.skipIf(!integrationEnabled)("dashboard summary", () => {
 
   it("has the documented shape, 24 hourly buckets ending with the current hour", async () => {
     const d = await summary();
-    expect(Object.keys(d).sort()).toEqual(["applications", "authentication", "hydra", "identityProviders", "providerHealth", "recentActivity", "tokens"]);
+    expect(Object.keys(d).sort()).toEqual([
+      "applications",
+      "authentication",
+      "hydra",
+      "identityProviders",
+      "providerHealth",
+      "recentActivity",
+      "tokens",
+    ]);
     expect(d.authentication.series).toHaveLength(24);
     expect(d.tokens.series).toHaveLength(24);
     expect(d.authentication.series.at(-1)!.bucket).toBe(currentHour().toISOString());
@@ -70,7 +78,15 @@ describe.skipIf(!integrationEnabled)("dashboard summary", () => {
     expect(d.identityProviders.total).toBe(providers.length);
     expect(d.identityProviders.active).toBe(providers.filter((p) => p.status === "ACTIVE").length);
     expect(Object.values(d.identityProviders.byHealth).reduce((a, b) => a + b, 0)).toBe(providers.length);
-    expect(d.providerHealth).toEqual(providers.map((p) => ({ id: p.id, name: p.name, type: p.type, status: p.healthStatus, lastHealthCheckAt: p.lastHealthCheckAt?.toISOString() ?? null })));
+    expect(d.providerHealth).toEqual(
+      providers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        status: p.healthStatus,
+        lastHealthCheckAt: p.lastHealthCheckAt?.toISOString() ?? null,
+      })),
+    );
   });
 
   it("counts sign-ins of the last 24 hours, failures and rejections together in the series", async () => {
@@ -125,7 +141,22 @@ describe.skipIf(!integrationEnabled)("dashboard summary", () => {
     const times = d.recentActivity.map((a) => Date.parse(a.createdAt));
     expect(times).toEqual([...times].sort((a, b) => b - a));
     expect(Object.keys(d.recentActivity[0]!).sort()).toEqual(
-      ["action", "actorEmail", "actorId", "actorType", "createdAt", "details", "id", "ipAddress", "outcome", "requestId", "targetId", "targetName", "targetType", "userAgent"].sort(),
+      [
+        "action",
+        "actorEmail",
+        "actorId",
+        "actorType",
+        "createdAt",
+        "details",
+        "id",
+        "ipAddress",
+        "outcome",
+        "requestId",
+        "targetId",
+        "targetName",
+        "targetType",
+        "userAgent",
+      ].sort(),
     );
     expect(d.hydra).toEqual({ reachable: true, version: await h.ctx.hydra.version(), issuer: (await h.ctx.hydra.discovery()).issuer });
   });

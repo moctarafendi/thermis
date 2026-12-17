@@ -29,7 +29,13 @@ export class ApiResourceService {
       .inTransaction(async (uow) => {
         const r = await uow.create(toApiResourceColumns(input));
         await uow.recordHistory(actor, r.id, input, "API resource created");
-        await uow.audit(actor, { action: "api_resource.created", targetType: "api_resource", targetId: r.id, targetName: r.name, details: input });
+        await uow.audit(actor, {
+          action: "api_resource.created",
+          targetType: "api_resource",
+          targetId: r.id,
+          targetName: r.name,
+          details: input,
+        });
         return r;
       })
       .catch(onUniqueViolation(resourceTakenError));
@@ -44,7 +50,13 @@ export class ApiResourceService {
         const r = await uow.update(id, toApiResourceColumns(input));
         await uow.recordHistory(actor, id, input, "API resource updated");
         const changes = diff(resourceSnapshot(existing), input);
-        await uow.audit(actor, { action: "api_resource.updated", targetType: "api_resource", targetId: id, targetName: r.name, details: { changes } });
+        await uow.audit(actor, {
+          action: "api_resource.updated",
+          targetType: "api_resource",
+          targetId: id,
+          targetName: r.name,
+          details: { changes },
+        });
         return r;
       })
       .catch(onUniqueViolation(resourceTakenError));
@@ -66,7 +78,13 @@ export class ApiResourceService {
     return this.repository
       .inTransaction(async (uow) => {
         const p = await uow.createPermission(toPermissionColumns(resourceId, input));
-        await uow.audit(actor, { action: "permission.created", targetType: "api_resource", targetId: resourceId, targetName: r.name, details: { permission: input.name } });
+        await uow.audit(actor, {
+          action: "permission.created",
+          targetType: "api_resource",
+          targetId: resourceId,
+          targetName: r.name,
+          details: { permission: input.name },
+        });
         return p;
       })
       .catch(onUniqueViolation(() => permissionTakenError(input.name)));
@@ -78,7 +96,12 @@ export class ApiResourceService {
     await this.repository.inTransaction(async (uow) => {
       await uow.deletePermission(permissionId);
       // No targetName here (unlike permission.created): kept as the API has always recorded it.
-      await uow.audit(actor, { action: "permission.deleted", targetType: "api_resource", targetId: resourceId, details: { permission: p.name } });
+      await uow.audit(actor, {
+        action: "permission.deleted",
+        targetType: "api_resource",
+        targetId: resourceId,
+        details: { permission: p.name },
+      });
     });
   }
 }

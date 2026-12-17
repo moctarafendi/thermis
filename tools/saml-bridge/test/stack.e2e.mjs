@@ -46,7 +46,16 @@ before(async () => {
   assert.equal(created.status, 201, "create the bridge's OIDC client in Hydra");
   sp = await startMockSp(keyPair("e2e-sp"));
   api = await startFakeInternalApi({ serviceToken });
-  api.serviceProviders = [spEntry(sp, { name: "E2E SP", clientId, attributes: [{ name: "email", claim: "email" }, { name: "name", claim: "name" }] })];
+  api.serviceProviders = [
+    spEntry(sp, {
+      name: "E2E SP",
+      clientId,
+      attributes: [
+        { name: "email", claim: "email" },
+        { name: "name", claim: "name" },
+      ],
+    }),
+  ];
   bridge = createBridge(
     {
       publicUrl: GATEWAY,
@@ -119,11 +128,14 @@ test("SAML sign-in through the gateway and Hydra", async () => {
   let next = await go(await accept("login", loginChallenge, { subject: "saml-e2e-user", remember: false }));
   const consentChallenge = new URL(loc(next)).searchParams.get("consent_challenge");
   if (consentChallenge) {
-    next = await go(await accept("consent", consentChallenge, { // only when consent is not skipped
-      grant_scope: ["openid", "email", "profile"],
-      remember: false,
-      session: { id_token: { email: "saml-e2e@thermis.test", name: "SAML E2E" } },
-    }));
+    next = await go(
+      await accept("consent", consentChallenge, {
+        // only when consent is not skipped
+        grant_scope: ["openid", "email", "profile"],
+        remember: false,
+        session: { id_token: { email: "saml-e2e@thermis.test", name: "SAML E2E" } },
+      }),
+    );
   }
   const callback = loc(next);
   assert.ok(callback.startsWith(`${GATEWAY}/saml/oidc-callback?`), callback);
@@ -131,15 +143,25 @@ test("SAML sign-in through the gateway and Hydra", async () => {
   const html = await page.text();
   assert.equal(page.status, 200, html.slice(0, 300));
   const value = (name) => /name="NAME" value="([^"]*)"/.source.replace("NAME", name);
-  const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const unescape = (s) =>
+    s
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
   const form = new URLSearchParams({
     SAMLResponse: unescape(new RegExp(value("SAMLResponse")).exec(html)[1]),
     RelayState: unescape(new RegExp(value("RelayState")).exec(html)[1]),
   });
   const acs = await fetch(`${sp.base}/acs`, { method: "POST", body: form });
   const result = await acs.json();
-  assert.equal(acs.status, 200, `${JSON.stringify(result)}
-bridge log: ${JSON.stringify(logs.filter((l) => l.level !== "info" || /error/.test(l.msg)))}`);
+  assert.equal(
+    acs.status,
+    200,
+    `${JSON.stringify(result)}
+bridge log: ${JSON.stringify(logs.filter((l) => l.level !== "info" || /error/.test(l.msg)))}`,
+  );
   assert.equal(result.nameID, "saml-e2e@thermis.test");
   assert.equal(result.attributes.name, "SAML E2E");
   assert.equal(result.relayState, "/home");
@@ -151,11 +173,14 @@ test("sign-in cancelled at the login app: B2C-style error Response through the g
   const authorize = await go(loc(toAuthorize));
   const loginChallenge = new URL(loc(authorize)).searchParams.get("login_challenge");
   // What the login app does when the user presses Cancel.
-  const rejected = await fetch(`${HYDRA_ADMIN}/admin/oauth2/auth/requests/login/reject?login_challenge=${encodeURIComponent(loginChallenge)}`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ error: "access_denied", error_description: "The user cancelled the sign-in" }),
-  });
+  const rejected = await fetch(
+    `${HYDRA_ADMIN}/admin/oauth2/auth/requests/login/reject?login_challenge=${encodeURIComponent(loginChallenge)}`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ error: "access_denied", error_description: "The user cancelled the sign-in" }),
+    },
+  );
   assert.equal(rejected.status, 200);
   let next = await go((await rejected.json()).redirect_to);
   // Hydra -> client redirect_uri (the bridge callback) with error=access_denied

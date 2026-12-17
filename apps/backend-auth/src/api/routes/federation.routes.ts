@@ -17,12 +17,21 @@ export function federationRoutes({ env, api, logger }: FlowDeps, kit: FlowKit): 
   r.get("/login/federate", async (req, res) => {
     const challenge = challengeOf(req.query.login_challenge);
     const slug = typeof req.query.provider === "string" ? req.query.provider : "";
-    if (!challenge || !/^[a-z0-9-]{1,50}$/.test(slug)) return errorPage(res, 400, "Invalid request", "The sign-in request is missing or malformed.");
+    if (!challenge || !/^[a-z0-9-]{1,50}$/.test(slug))
+      return errorPage(res, 400, "Invalid request", "The sign-in request is missing or malformed.");
     const gate = await loginGate(req, res, challenge);
     if (!gate) return;
     const { lr, ctx } = gate;
     const assigned = ctx.providers.find((p) => p.slug === slug && p.type !== "LOCAL");
-    if (!assigned) return deny(res, challenge, lr.client.client_id ?? null, "provider_not_allowed", "This sign-in method is not allowed for this application.", ctx.application);
+    if (!assigned)
+      return deny(
+        res,
+        challenge,
+        lr.client.client_id ?? null,
+        "provider_not_allowed",
+        "This sign-in method is not allowed for this application.",
+        ctx.application,
+      );
 
     const provider = await api.provider(slug);
     const config = relyingParty(provider);
@@ -60,7 +69,13 @@ export function federationRoutes({ env, api, logger }: FlowDeps, kit: FlowKit): 
     const slug = String(req.params.slug);
     const state = typeof req.query.state === "string" ? req.query.state : "";
     const tx = await txStore.take(req, res, state);
-    const expired = () => errorPage(res, 400, "Sign-in expired", "We could not match this response to a sign-in in progress. Return to the application and start again.");
+    const expired = () =>
+      errorPage(
+        res,
+        400,
+        "Sign-in expired",
+        "We could not match this response to a sign-in in progress. Return to the application and start again.",
+      );
     if (!tx || tx.provider !== slug) return expired();
     const retry = pub(`/login?login_challenge=${encodeURIComponent(tx.challenge)}`);
     // The transaction cookie is stateless: a recorded copy would decrypt until it expires. The first
@@ -88,7 +103,15 @@ export function federationRoutes({ env, api, logger }: FlowDeps, kit: FlowKit): 
       }
       api.event("LOGIN_FAILURE", { providerId: provider.id, reason: `upstream:${req.query.error.slice(0, 50)}` });
       logger.info({ provider: slug, error: req.query.error, desc }, "upstream identity provider returned an error");
-      return errorPage(res, 401, "Authentication error", req.query.error === "access_denied" ? "Sign-in was cancelled or denied by the identity provider." : `${provider.name} could not complete the sign-in.`, retry);
+      return errorPage(
+        res,
+        401,
+        "Authentication error",
+        req.query.error === "access_denied"
+          ? "Sign-in was cancelled or denied by the identity provider."
+          : `${provider.name} could not complete the sign-in.`,
+        retry,
+      );
     }
 
     let claims: oidc.IDToken;
@@ -113,7 +136,10 @@ export function federationRoutes({ env, api, logger }: FlowDeps, kit: FlowKit): 
       }
     } catch (err) {
       api.event("LOGIN_FAILURE", { providerId: provider.id, reason: "token_validation_failed" });
-      logger.warn({ provider: slug, err: (err as Error).message, code: (err as { code?: string }).code }, "upstream token validation failed");
+      logger.warn(
+        { provider: slug, err: (err as Error).message, code: (err as { code?: string }).code },
+        "upstream token validation failed",
+      );
       return errorPage(res, 401, "Authentication error", `The response from ${provider.name} could not be verified.`, retry);
     }
     // The upstream token is discarded here; Hydra issues the tokens the application receives.
@@ -128,23 +154,43 @@ export function federationRoutes({ env, api, logger }: FlowDeps, kit: FlowKit): 
     if (!gate) return;
     const clientId = gate.lr.client.client_id ?? null;
     if (!gate.ctx.providers.some((p) => p.id === provider.id)) {
-      return deny(res, tx.challenge, clientId, "provider_not_allowed", "This sign-in method is not allowed for this application.", gate.ctx.application);
+      return deny(
+        res,
+        tx.challenge,
+        clientId,
+        "provider_not_allowed",
+        "This sign-in method is not allowed for this application.",
+        gate.ctx.application,
+      );
     }
     const profile = mapProfile(provider, claims as Record<string, unknown>);
     // The provider may answer with a different account than the one typed (for example it reused a
     // browser session left over from someone else). Ask it to re-authenticate once, then give up.
-    if (tx.expectedEmail && profile.email && !upstreamAddresses(provider, claims as Record<string, unknown>, profile.email).has(tx.expectedEmail)) {
+    if (
+      tx.expectedEmail &&
+      profile.email &&
+      !upstreamAddresses(provider, claims as Record<string, unknown>, profile.email).has(tx.expectedEmail)
+    ) {
       api.event("LOGIN_REJECTED", { clientId, providerId: provider.id, reason: tx.forced ? "account_mismatch" : "account_mismatch_retry" });
       if (!tx.forced) {
         return res.redirect(303, `${federateHref(tx.challenge, slug)}&login_hint=${encodeURIComponent(tx.expectedEmail)}&force=1`);
       }
-      return deny(res, tx.challenge, clientId, "account_mismatch", `You entered ${tx.expectedEmail} but signed in as a different account. Start again and sign in with the address you entered.`, gate.ctx.application);
+      return deny(
+        res,
+        tx.challenge,
+        clientId,
+        "account_mismatch",
+        `You entered ${tx.expectedEmail} but signed in as a different account. Start again and sign in with the address you entered.`,
+        gate.ctx.application,
+      );
     }
     // Same e-mail domain rule as the e-mail-first page and SSO sessions: closes the shortcut of
     // typing /login/federate?provider=<b2c> for an address this application would not send there.
     // Judged after the account-mismatch retry; a typed address the account answers to is the one the
     // e-mail-first page routed here, otherwise every address the account is known by.
-    const addresses = tx.expectedEmail ? [tx.expectedEmail] : [...upstreamAddresses(provider, claims as Record<string, unknown>, profile.email), profile.preferred_username];
+    const addresses = tx.expectedEmail
+      ? [tx.expectedEmail]
+      : [...upstreamAddresses(provider, claims as Record<string, unknown>, profile.email), profile.preferred_username];
     if (!(await domainAllowed(gate.ctx.providers, provider.id, addresses, { provider: slug }))) {
       return deny(res, tx.challenge, clientId, "email_domain_not_allowed", MESSAGES.invalidDomain, gate.ctx.application);
     }

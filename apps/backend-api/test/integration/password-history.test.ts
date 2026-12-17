@@ -42,32 +42,58 @@ describe.skipIf(!integrationEnabled)("password history and change-password targe
     const again = await change("Pw#00004", user.toUpperCase());
     expect(again.body).toMatchObject({ outcome: "rejected", code: "PASSWORD_SAME_AS_HISTORY" });
 
-    const rows = await h.ctx.db.$queryRaw<{ password: string }[]>`SELECT "password" FROM "PasswordHistory" WHERE lower("username") = lower(${user})`;
+    const rows = await h.ctx.db.$queryRaw<
+      { password: string }[]
+    >`SELECT "password" FROM "PasswordHistory" WHERE lower("username") = lower(${user})`;
     expect(rows).toHaveLength(h.env.PASSWORD_HISTORY_LIMIT);
     expect(await aspNetVerifyHashedPassword(rows[0]!.password, "Pw#00001" + h.env.PASSWORD_HISTORY_PEPPER)).toBe(false);
 
-    expect((await call("/v1/password-history", { username: user, password: "Pw#00009", apiKey: "nope" })).body).toEqual({ outcome: "unauthorized" });
+    expect((await call("/v1/password-history", { username: user, password: "Pw#00009", apiKey: "nope" })).body).toEqual({
+      outcome: "unauthorized",
+    });
   });
 
   it("serialises concurrent changes of one user (no duplicate acceptance, never above the limit)", async () => {
     const apiKey = await aspNetHashPassword(h.env.PASSWORD_HISTORY_API_SECRET!);
-    const results = await Promise.all(Array.from({ length: 5 }, () => call("/v1/password-history", { username: user, password: "Same#Concurrent1", apiKey })));
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => call("/v1/password-history", { username: user, password: "Same#Concurrent1", apiKey })),
+    );
     expect(results.filter((r) => r.body.outcome === "ok")).toHaveLength(1);
-    const counted = await h.ctx.db.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "PasswordHistory" WHERE lower("username") = lower(${user})`;
+    const counted = await h.ctx.db.$queryRaw<
+      { n: bigint }[]
+    >`SELECT count(*) AS n FROM "PasswordHistory" WHERE lower("username") = lower(${user})`;
     expect(Number(counted[0]?.n)).toBe(h.env.PASSWORD_HISTORY_LIMIT);
   });
 
   it("resolves the change-password URL by domain, else the first active B2C provider", async () => {
-    const mk = (slug: string, type: "ENTRA_ID" | "AZURE_AD_B2C", displayOrder: number, changePasswordUrl: string | null, status: "ACTIVE" | "DISABLED" = "ACTIVE") =>
-      h.ctx.db.identityProvider.create({ data: { name: slug, slug: `${slug}-${Date.now()}`, type, status, displayOrder, changePasswordUrl } }).then((p) => (providers.push(p.id), p));
+    const mk = (
+      slug: string,
+      type: "ENTRA_ID" | "AZURE_AD_B2C",
+      displayOrder: number,
+      changePasswordUrl: string | null,
+      status: "ACTIVE" | "DISABLED" = "ACTIVE",
+    ) =>
+      h.ctx.db.identityProvider
+        .create({ data: { name: slug, slug: `${slug}-${Date.now()}`, type, status, displayOrder, changePasswordUrl } })
+        .then((p) => (providers.push(p.id), p));
     const ad = await mk("it-ad", "ENTRA_ID", 0, "https://ad.example.com/change");
     await mk("it-b2c-disabled", "AZURE_AD_B2C", -100, "https://disabled.example.com/change", "DISABLED");
     await mk("it-b2c-nourl", "AZURE_AD_B2C", -90, null);
     const b2c = await mk("it-b2c", "AZURE_AD_B2C", -80, "https://b2c.example.com/change");
     await h.ctx.db.emailDomain.create({ data: { domain, providerId: ad.id, groupLabel: "AIHO-SO", isActive: false } });
 
-    expect((await call("/v1/change-password-target", { email: `budi@${domain.toUpperCase()}` })).body).toEqual({ result: "ok", url: "https://ad.example.com/change", providerId: ad.id, source: "email_domain" });
-    expect((await call("/v1/change-password-target", { email: "budi@unregistered.example" })).body).toEqual({ result: "ok", url: "https://b2c.example.com/change", providerId: b2c.id, source: "default_b2c" });
+    expect((await call("/v1/change-password-target", { email: `budi@${domain.toUpperCase()}` })).body).toEqual({
+      result: "ok",
+      url: "https://ad.example.com/change",
+      providerId: ad.id,
+      source: "email_domain",
+    });
+    expect((await call("/v1/change-password-target", { email: "budi@unregistered.example" })).body).toEqual({
+      result: "ok",
+      url: "https://b2c.example.com/change",
+      providerId: b2c.id,
+      source: "default_b2c",
+    });
     expect((await call("/v1/change-password-target", { email: "not-an-email" })).body).toEqual({ result: "invalid_email" });
   });
 });

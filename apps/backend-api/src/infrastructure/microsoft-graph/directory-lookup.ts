@@ -51,9 +51,14 @@ export function lookupRequest(t: DirectoryTarget, email: string): { tokenUrl: st
 }
 
 /** Tokens are cached per credential set, so a rotated client secret takes effect at once. */
-const cacheKey = (t: DirectoryTarget) => `${t.providerId}:${t.tenantId}:${t.clientId}:${createHash("sha256").update(t.clientSecret).digest("base64url").slice(0, 16)}`;
+const cacheKey = (t: DirectoryTarget) =>
+  `${t.providerId}:${t.tenantId}:${t.clientId}:${createHash("sha256").update(t.clientSecret).digest("base64url").slice(0, 16)}`;
 
-type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body?: string }, opts: SafeFetchOptions) => Promise<{ status: number; json(): Promise<unknown> }>;
+type Fetcher = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+  opts: SafeFetchOptions,
+) => Promise<{ status: number; json(): Promise<unknown> }>;
 
 export class DirectoryLookup {
   private readonly tokens = new Map<string, { token: string; expiresAt: number }>();
@@ -70,7 +75,11 @@ export class DirectoryLookup {
     const opts: SafeFetchOptions = { allowedHostSuffixes: req.hosts, timeoutMs: this.timeoutMs };
     try {
       const token = await this.token(t, req, opts);
-      const res = await this.fetcher(req.usersUrl, { method: "GET", headers: { authorization: `Bearer ${token}`, accept: "application/json" } }, opts);
+      const res = await this.fetcher(
+        req.usersUrl,
+        { method: "GET", headers: { authorization: `Bearer ${token}`, accept: "application/json" } },
+        opts,
+      );
       if (res.status === 401) this.tokens.delete(cacheKey(t));
       if (res.status !== 200) {
         // 403 almost always means User.Read.All was not granted / admin-consented.
@@ -89,10 +98,24 @@ export class DirectoryLookup {
     const key = cacheKey(t);
     const hit = this.tokens.get(key);
     if (hit && hit.expiresAt > Date.now()) return hit.token;
-    const body = new URLSearchParams({ grant_type: "client_credentials", client_id: t.clientId, client_secret: t.clientSecret, scope: req.scope });
-    const res = await this.fetcher(req.tokenUrl, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: body.toString() }, opts);
+    const body = new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: t.clientId,
+      client_secret: t.clientSecret,
+      scope: req.scope,
+    });
+    const res = await this.fetcher(
+      req.tokenUrl,
+      {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+        body: body.toString(),
+      },
+      opts,
+    );
     const json = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string };
-    if (res.status !== 200 || !json.access_token) throw new Error(`token endpoint returned HTTP ${res.status}${json.error ? ` (${json.error})` : ""}`);
+    if (res.status !== 200 || !json.access_token)
+      throw new Error(`token endpoint returned HTTP ${res.status}${json.error ? ` (${json.error})` : ""}`);
     // Refresh a minute early; never cache for longer than the token lives.
     const ttl = Math.max(0, ((json.expires_in ?? 3600) - 60) * 1000);
     this.tokens.set(key, { token: json.access_token, expiresAt: Date.now() + ttl });

@@ -14,23 +14,71 @@ const NOW = Date.now();
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000);
 const events = [
   { id: "e1", type: "LOGIN_SUCCESS", clientId: "app-a", providerId: "p1", subject: "budi@ai.astra.co.id", reason: null, createdAt: iso(5) },
-  { id: "e2", type: "LOGIN_FAILURE", clientId: "app-a", providerId: "p1", subject: "siti@ai.astra.co.id", reason: "Upstream sign-in failed", createdAt: iso(10) },
-  { id: "e3", type: "LOGIN_REJECTED", clientId: "app-b", providerId: null, subject: null, reason: "Application is disabled", createdAt: iso(20) },
+  {
+    id: "e2",
+    type: "LOGIN_FAILURE",
+    clientId: "app-a",
+    providerId: "p1",
+    subject: "siti@ai.astra.co.id",
+    reason: "Upstream sign-in failed",
+    createdAt: iso(10),
+  },
+  {
+    id: "e3",
+    type: "LOGIN_REJECTED",
+    clientId: "app-b",
+    providerId: null,
+    subject: null,
+    reason: "Application is disabled",
+    createdAt: iso(20),
+  },
   { id: "e4", type: "LOGIN_SUCCESS", clientId: "unknown-client", providerId: null, subject: "x@y.z", reason: null, createdAt: iso(30) },
-  { id: "e5", type: "CONSENT_GRANTED", clientId: "app-a", providerId: null, subject: "budi@ai.astra.co.id", reason: null, createdAt: iso(4) },
+  {
+    id: "e5",
+    type: "CONSENT_GRANTED",
+    clientId: "app-a",
+    providerId: null,
+    subject: "budi@ai.astra.co.id",
+    reason: null,
+    createdAt: iso(4),
+  },
   { id: "old", type: "LOGIN_SUCCESS", clientId: "app-a", providerId: null, subject: "old@y.z", reason: null, createdAt: iso(60 * 30) },
 ];
 const stats = [
   { clientId: "app-a", grantType: "authorization_code", bucketStart: new Date(Math.floor(NOW / 3600_000) * 3600_000), count: 5, denied: 1 },
-  { clientId: "app-a", grantType: "authorization_code", bucketStart: new Date(Math.floor(NOW / 3600_000) * 3600_000 - 3600_000), count: 2, denied: 0 },
+  {
+    clientId: "app-a",
+    grantType: "authorization_code",
+    bucketStart: new Date(Math.floor(NOW / 3600_000) * 3600_000 - 3600_000),
+    count: 2,
+    denied: 0,
+  },
   { clientId: "app-a", grantType: "refresh_token", bucketStart: new Date(Math.floor(NOW / 3600_000) * 3600_000), count: 1, denied: 0 },
-  { clientId: "app-gone", grantType: "client_credentials", bucketStart: new Date(Math.floor(NOW / 3600_000) * 3600_000), count: 9, denied: 3 },
+  {
+    clientId: "app-gone",
+    grantType: "client_credentials",
+    bucketStart: new Date(Math.floor(NOW / 3600_000) * 3600_000),
+    count: 9,
+    denied: 3,
+  },
 ];
 
 type W = { createdAt?: { gte: Date }; type?: { in: string[] }; bucketStart?: { gte: Date }; OR?: Record<string, { contains: string }>[] };
 const inWindow = (w: W, d: Date) => !w.createdAt || d >= w.createdAt.gte;
 const matchEvents = (w: W) =>
-  events.filter((e) => inWindow(w, e.createdAt) && (!w.type || w.type.in.includes(e.type)) && (!w.OR || w.OR.some((c) => Object.entries(c).some(([k, v]) => String((e as never)[k] ?? "").toLowerCase().includes(v.contains.toLowerCase())))));
+  events.filter(
+    (e) =>
+      inWindow(w, e.createdAt) &&
+      (!w.type || w.type.in.includes(e.type)) &&
+      (!w.OR ||
+        w.OR.some((c) =>
+          Object.entries(c).some(([k, v]) =>
+            String((e as never)[k] ?? "")
+              .toLowerCase()
+              .includes(v.contains.toLowerCase()),
+          ),
+        )),
+  );
 
 const db = {
   authEvent: {
@@ -41,22 +89,39 @@ const db = {
     },
     count: async ({ where }: { where: W }) => matchEvents(where).length,
     findMany: async ({ where, skip = 0, take = 100 }: { where: W; skip?: number; take?: number }) =>
-      matchEvents(where).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(skip, skip + take),
+      matchEvents(where)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(skip, skip + take),
   },
   oAuthClient: {
     findMany: async ({ where }: { where: { hydraClientId: { in: string[] } } }) =>
-      [{ hydraClientId: "app-a", application: { id: "11111111-1111-1111-1111-111111111111", name: "Circle" } }, { hydraClientId: "app-b", application: { id: "22222222-2222-2222-2222-222222222222", name: "Portal B" } }].filter((c) => where.hydraClientId.in.includes(c.hydraClientId)),
+      [
+        { hydraClientId: "app-a", application: { id: "11111111-1111-1111-1111-111111111111", name: "Circle" } },
+        { hydraClientId: "app-b", application: { id: "22222222-2222-2222-2222-222222222222", name: "Portal B" } },
+      ].filter((c) => where.hydraClientId.in.includes(c.hydraClientId)),
   },
   identityProvider: { findMany: async () => [{ id: "p1", name: "Azure AD (Astra)" }] },
-  tokenIssuanceStat: { findMany: async ({ where }: { where: W }) => stats.filter((s) => !where.bucketStart || s.bucketStart >= where.bucketStart.gte) },
+  tokenIssuanceStat: {
+    findMany: async ({ where }: { where: W }) => stats.filter((s) => !where.bucketStart || s.bucketStart >= where.bucketStart.gte),
+  },
 };
 
 let server: Server;
 let base: string;
-const asAdmin = (permissions: string[]): express.RequestHandler => (req, _res, next) => {
-  req.admin = { id: "a", email: "a@x", displayName: "A", roles: [], permissions: new Set(permissions) as never, sessionId: "s", csrfToken: "c" };
-  next();
-};
+const asAdmin =
+  (permissions: string[]): express.RequestHandler =>
+  (req, _res, next) => {
+    req.admin = {
+      id: "a",
+      email: "a@x",
+      displayName: "A",
+      roles: [],
+      permissions: new Set(permissions) as never,
+      sessionId: "s",
+      csrfToken: "c",
+    };
+    next();
+  };
 beforeAll(async () => {
   const ctx = { db, logger: { error() {} } } as unknown as AppContext;
   const hydra = { version: async () => null, discovery: async () => ({ issuer: "" }) };
@@ -70,7 +135,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => server.close());
-const get = async <T,>(path: string) => (await (await fetch(base + path)).json()) as T;
+const get = async <T>(path: string) => (await (await fetch(base + path)).json()) as T;
 
 describe("GET /dashboard/sign-ins", () => {
   it("lists LOGIN_* events of the window, newest first, with application and provider names", async () => {
@@ -79,7 +144,13 @@ describe("GET /dashboard/sign-ins", () => {
     expect(d.total).toBe(4);
     expect(d.counts).toEqual({ success: 2, failure: 1, rejected: 1 });
     const [e1, e2, e3, e4] = d.items;
-    expect(e1).toMatchObject({ outcome: "success", applicationName: "Circle", providerName: "Azure AD (Astra)", subject: "budi@ai.astra.co.id", reason: null });
+    expect(e1).toMatchObject({
+      outcome: "success",
+      applicationName: "Circle",
+      providerName: "Azure AD (Astra)",
+      subject: "budi@ai.astra.co.id",
+      reason: null,
+    });
     expect(e2).toMatchObject({ outcome: "failure", reason: "Upstream sign-in failed" });
     expect(e3).toMatchObject({ outcome: "rejected", applicationName: "Portal B", providerName: null, reason: "Application is disabled" });
     expect(e4).toMatchObject({ clientId: "unknown-client", applicationName: null });

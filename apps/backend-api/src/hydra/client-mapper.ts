@@ -72,7 +72,7 @@ export function buildLifespans(token: EffectiveTokenSettings): OAuth2ClientToken
 export function parseGoDuration(value: string | undefined | null): number | null {
   if (!value) return null;
   const re = /(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)/g;
-  const factor: Record<string, number> = { ns: 1e-9, us: 1e-6, "µs": 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 };
+  const factor: Record<string, number> = { ns: 1e-9, us: 1e-6, µs: 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 };
   let total = 0;
   let matched = false;
   for (const m of value.matchAll(re)) {
@@ -123,7 +123,9 @@ export function canonicalClient(c: OAuth2Client): Record<string, unknown> {
 }
 
 export function hashClient(c: OAuth2Client): string {
-  return createHash("sha256").update(stableStringify(canonicalClient(c))).digest("hex");
+  return createHash("sha256")
+    .update(stableStringify(canonicalClient(c)))
+    .digest("hex");
 }
 
 function stableStringify(v: unknown): string {

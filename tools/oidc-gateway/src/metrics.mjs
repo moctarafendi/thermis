@@ -49,7 +49,11 @@ export function createMetrics(defaultLabels = {}) {
         for (const s of all.values()) {
           const labels = { ...defaultLabels, ...s.labels };
           buckets.forEach((b, i) => lines.push(`${name}_bucket${fmt(labels, { le: String(b) })} ${s.counts[i]}`));
-          lines.push(`${name}_bucket${fmt(labels, { le: "+Inf" })} ${s.count}`, `${name}_sum${fmt(labels)} ${s.sum}`, `${name}_count${fmt(labels)} ${s.count}`);
+          lines.push(
+            `${name}_bucket${fmt(labels, { le: "+Inf" })} ${s.count}`,
+            `${name}_sum${fmt(labels)} ${s.sum}`,
+            `${name}_count${fmt(labels)} ${s.count}`,
+          );
         }
         return lines.join("\n");
       });

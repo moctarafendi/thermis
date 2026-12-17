@@ -47,7 +47,16 @@ describe("B2C ID-token-only response through openid-client", () => {
       if (req.url === "/jwks") return void res.end(JSON.stringify({ keys: [jwk] }));
       req.resume();
       // What B2C sends for scope "openid profile email": no access_token.
-      res.end(JSON.stringify({ id_token: idToken, token_type: "Bearer", not_before: 1, id_token_expires_in: 3600, scope: "openid", refresh_token: "r" }));
+      res.end(
+        JSON.stringify({
+          id_token: idToken,
+          token_type: "Bearer",
+          not_before: 1,
+          id_token_expires_in: 3600,
+          scope: "openid",
+          refresh_token: "r",
+        }),
+      );
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

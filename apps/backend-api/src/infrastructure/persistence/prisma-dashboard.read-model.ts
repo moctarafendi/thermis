@@ -12,11 +12,17 @@ export class PrismaDashboardReadModel implements DashboardReadModel {
       this.db.application.groupBy({ by: ["status"], _count: true }),
       this.db.application.groupBy({ by: ["type"], _count: true }),
     ]);
-    return { byStatus: byStatus.map((x) => ({ status: x.status, count: x._count })), byType: byType.map((x) => ({ type: x.type, count: x._count })) };
+    return {
+      byStatus: byStatus.map((x) => ({ status: x.status, count: x._count })),
+      byType: byType.map((x) => ({ type: x.type, count: x._count })),
+    };
   }
 
   providers(): Promise<ProviderHealthRow[]> {
-    return this.db.identityProvider.findMany({ select: { id: true, name: true, type: true, status: true, healthStatus: true, lastHealthCheckAt: true }, orderBy: { displayOrder: "asc" } });
+    return this.db.identityProvider.findMany({
+      select: { id: true, name: true, type: true, status: true, healthStatus: true, lastHealthCheckAt: true },
+      orderBy: { displayOrder: "asc" },
+    });
   }
 
   async authEventsByHour(since: Date): Promise<HourlyEventCount[]> {
@@ -37,20 +43,40 @@ export class PrismaDashboardReadModel implements DashboardReadModel {
   async signIns(f: SignInFilter): Promise<{ countsByType: { type: string; count: number }[]; total: number; rows: SignInEvent[] }> {
     const base: Prisma.AuthEventWhereInput = {
       createdAt: { gte: f.since },
-      ...(f.q ? { OR: [{ subject: { contains: f.q, mode: "insensitive" } }, { reason: { contains: f.q, mode: "insensitive" } }, { clientId: { contains: f.q, mode: "insensitive" } }] } : {}),
+      ...(f.q
+        ? {
+            OR: [
+              { subject: { contains: f.q, mode: "insensitive" } },
+              { reason: { contains: f.q, mode: "insensitive" } },
+              { clientId: { contains: f.q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
     };
     const types = f.types as Prisma.EnumAuthEventTypeFilter["in"];
     const [grouped, total, rows] = await Promise.all([
-      this.db.authEvent.groupBy({ by: ["type"], where: { ...base, type: { in: SIGN_IN_TYPES as Prisma.EnumAuthEventTypeFilter["in"] } }, _count: true }),
+      this.db.authEvent.groupBy({
+        by: ["type"],
+        where: { ...base, type: { in: SIGN_IN_TYPES as Prisma.EnumAuthEventTypeFilter["in"] } },
+        _count: true,
+      }),
       this.db.authEvent.count({ where: { ...base, type: { in: types } } }),
-      this.db.authEvent.findMany({ where: { ...base, type: { in: types } }, orderBy: { createdAt: "desc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize }),
+      this.db.authEvent.findMany({
+        where: { ...base, type: { in: types } },
+        orderBy: { createdAt: "desc" },
+        skip: (f.page - 1) * f.pageSize,
+        take: f.pageSize,
+      }),
     ]);
     return { countsByType: grouped.map((g) => ({ type: g.type, count: g._count })), total, rows };
   }
 
   async applicationsByClient(clientIds: string[]): Promise<Map<string, ApplicationRef>> {
     if (!clientIds.length) return new Map();
-    const clients = await this.db.oAuthClient.findMany({ where: { hydraClientId: { in: clientIds } }, select: { hydraClientId: true, application: { select: { id: true, name: true } } } });
+    const clients = await this.db.oAuthClient.findMany({
+      where: { hydraClientId: { in: clientIds } },
+      select: { hydraClientId: true, application: { select: { id: true, name: true } } },
+    });
     return new Map(clients.map((c) => [c.hydraClientId, c.application]));
   }
 

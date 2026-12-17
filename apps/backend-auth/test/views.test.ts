@@ -6,14 +6,30 @@ import type { ProviderRuntime } from "../src/infrastructure/internal-api.js";
 describe("views", () => {
   it("escapes every interpolation", () => {
     const evil = `"><script>alert(1)</script>`;
-    const out = layout("t", html`<p>${evil}</p><a href="${evil}">x</a>`, { appName: evil });
+    const out = layout(
+      "t",
+      html`<p>${evil}</p>
+        <a href="${evil}">x</a>`,
+      { appName: evil },
+    );
     expect(out).not.toContain("<script>alert");
     expect(out).toContain("&lt;script&gt;");
     expect(html`${raw("<b>ok</b>")}`.value).toBe("<b>ok</b>");
   });
 });
 
-const base: ProviderRuntime = { id: "p", slug: "s", name: "n", type: "GENERIC_OIDC", trustEmail: false, passwordResetUrl: null, claimMappings: [], oidc: null, entra: null, allowInsecure: false };
+const base: ProviderRuntime = {
+  id: "p",
+  slug: "s",
+  name: "n",
+  type: "GENERIC_OIDC",
+  trustEmail: false,
+  passwordResetUrl: null,
+  claimMappings: [],
+  oidc: null,
+  entra: null,
+  allowInsecure: false,
+};
 
 describe("federation helpers", () => {
   it("only trusts email_verified from the IdP unless the provider is trusted", () => {
@@ -28,7 +44,11 @@ describe("federation helpers", () => {
   });
 
   it("uses tid:oid for Entra and enforces the multi-tenant allow-list", () => {
-    const entra = { ...base, type: "ENTRA_ID" as const, entra: { tenancy: "MULTI_TENANT" as const, tenantId: "organizations", allowedTenantIds: ["11111111-1111-1111-1111-111111111111"] } };
+    const entra = {
+      ...base,
+      type: "ENTRA_ID" as const,
+      entra: { tenancy: "MULTI_TENANT" as const, tenantId: "organizations", allowedTenantIds: ["11111111-1111-1111-1111-111111111111"] },
+    };
     const claims = { sub: "pairwise", oid: "o1", tid: "11111111-1111-1111-1111-111111111111", iss: "", aud: "", iat: 0, exp: 0 };
     expect(upstreamSubject(entra, claims)).toBe("11111111-1111-1111-1111-111111111111:o1");
     expect(tenantAllowed(entra, claims)).toBe(true);

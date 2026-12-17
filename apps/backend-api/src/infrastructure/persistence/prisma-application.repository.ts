@@ -80,8 +80,14 @@ export class PrismaApplicationRepository implements ApplicationRepository {
 
   async findActivity(applicationId: string, hydraClientId: string | null) {
     const [auditRows, authentication] = await Promise.all([
-      this.db.auditLog.findMany({ where: { targetType: "application", targetId: applicationId }, orderBy: { createdAt: "desc" }, take: 100 }),
-      hydraClientId ? this.db.authEvent.findMany({ where: { clientId: hydraClientId }, orderBy: { createdAt: "desc" }, take: 100 }) : Promise.resolve([]),
+      this.db.auditLog.findMany({
+        where: { targetType: "application", targetId: applicationId },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      hydraClientId
+        ? this.db.authEvent.findMany({ where: { clientId: hydraClientId }, orderBy: { createdAt: "desc" }, take: 100 })
+        : Promise.resolve([]),
     ]);
     return { audit: auditRows, authentication };
   }
@@ -103,7 +109,10 @@ export class PrismaApplicationRepository implements ApplicationRepository {
   }
 
   async findSamlEntityOwner(entityId: string) {
-    const row = await this.db.samlServiceProvider.findUnique({ where: { entityId }, select: { applicationId: true, application: { select: { name: true } } } });
+    const row = await this.db.samlServiceProvider.findUnique({
+      where: { entityId },
+      select: { applicationId: true, application: { select: { name: true } } },
+    });
     return row ? { applicationId: row.applicationId, name: row.application.name } : null;
   }
 
@@ -158,7 +167,8 @@ class PrismaApplicationUnitOfWork implements ApplicationUnitOfWork {
     await tx.applicationIdentityProvider.deleteMany({ where: { applicationId } });
     await tx.applicationClaim.deleteMany({ where: { applicationId } });
     if (refs.scopeIds.length) await tx.applicationScope.createMany({ data: refs.scopeIds.map((scopeId) => ({ applicationId, scopeId })) });
-    if (refs.audienceIds.length) await tx.applicationAudience.createMany({ data: refs.audienceIds.map((apiResourceId) => ({ applicationId, apiResourceId })) });
+    if (refs.audienceIds.length)
+      await tx.applicationAudience.createMany({ data: refs.audienceIds.map((apiResourceId) => ({ applicationId, apiResourceId })) });
     if (refs.providerIds.length) {
       await tx.applicationIdentityProvider.createMany({
         data: refs.providerIds.map((providerId) => ({
@@ -202,7 +212,10 @@ class PrismaApplicationUnitOfWork implements ApplicationUnitOfWork {
   }
 
   async supersedeActiveCredentials(oauthClientId: string) {
-    await this.tx.clientCredential.updateMany({ where: { oauthClientId, status: "ACTIVE" }, data: { status: "SUPERSEDED", supersededAt: new Date() } });
+    await this.tx.clientCredential.updateMany({
+      where: { oauthClientId, status: "ACTIVE" },
+      data: { status: "SUPERSEDED", supersededAt: new Date() },
+    });
   }
 
   async addCredential(oauthClientId: string, credential: CredentialDescriptor, createdById: string | null) {
@@ -211,7 +224,8 @@ class PrismaApplicationUnitOfWork implements ApplicationUnitOfWork {
 
   async replacePermissions(applicationId: string, permissionIds: string[]) {
     await this.tx.applicationPermission.deleteMany({ where: { applicationId } });
-    if (permissionIds.length) await this.tx.applicationPermission.createMany({ data: permissionIds.map((permissionId) => ({ applicationId, permissionId })) });
+    if (permissionIds.length)
+      await this.tx.applicationPermission.createMany({ data: permissionIds.map((permissionId) => ({ applicationId, permissionId })) });
   }
 
   async deleteApplication(id: string) {

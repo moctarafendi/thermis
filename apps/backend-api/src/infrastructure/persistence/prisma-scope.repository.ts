@@ -11,7 +11,11 @@ export class PrismaScopeRepository implements ScopeRepository {
 
   async list(): Promise<ScopeListItem[]> {
     const rows = await this.db.scope.findMany({ include: { apiResource: true, ...usage }, orderBy: [{ kind: "asc" }, { name: "asc" }] });
-    return rows.map(({ apiResource, _count, ...s }) => ({ ...s, apiResourceName: apiResource?.name ?? null, applicationCount: _count.applications }));
+    return rows.map(({ apiResource, _count, ...s }) => ({
+      ...s,
+      apiResourceName: apiResource?.name ?? null,
+      applicationCount: _count.applications,
+    }));
   }
 
   async findById(id: string): Promise<ScopeWithUsage | null> {

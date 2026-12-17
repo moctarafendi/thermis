@@ -41,8 +41,10 @@ export const SAML_ERRORS = Object.freeze({
 });
 const LOGIN_REQUIRED_ERRORS = new Set(["login_required", "interaction_required", "consent_required", "account_selection_required"]);
 
-const escapeXml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const escapeXml = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+const escapeHtml = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const newId = () => `_${randomBytes(20).toString("hex")}`;
 
 /** Issuer of an AuthnRequest, read before verification only to pick the SP whose key verifies it. */
@@ -101,9 +103,16 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
     baseLog(requestId ? { requestId, ...entry } : entry);
   };
   const recordRequest = metrics ? httpMetrics(metrics) : null;
-  const samlResponses = metrics?.counter("saml_responses_total", "SAML responses sent to service providers, by result (success or the THERMIS-SAML error code).");
+  const samlResponses = metrics?.counter(
+    "saml_responses_total",
+    "SAML responses sent to service providers, by result (success or the THERMIS-SAML error code).",
+  );
   const rejections = metrics?.counter("saml_requests_rejected_total", "Requests answered with an error page instead of SAML, by kind.");
-  metrics?.gauge("saml_service_providers", "Service providers currently loaded from the internal API.", () => serviceProviders.size?.() ?? 0);
+  metrics?.gauge(
+    "saml_service_providers",
+    "Service providers currently loaded from the internal API.",
+    () => serviceProviders.size?.() ?? 0,
+  );
   const entityID = `${config.publicUrl}/saml/metadata`;
   const ssoUrl = `${config.publicUrl}/saml/sso`;
   const redirectUri = `${config.publicUrl}${CALLBACK_PATH}`;
@@ -187,7 +196,15 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
       isBase64Output: true,
     });
     samlResponses?.inc({ result: error.code });
-    log({ level: "info", msg: "SAML error response issued", sp: sp.name, samlRequestId: tx.requestId, correlationId, code: error.code, ...detail });
+    log({
+      level: "info",
+      msg: "SAML error response issued",
+      sp: sp.name,
+      samlRequestId: tx.requestId,
+      correlationId,
+      code: error.code,
+      ...detail,
+    });
     postToSp(res, tx.acs, signed, tx.relayState);
   };
 
@@ -199,10 +216,14 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
       "x-content-type-options": "nosniff",
       ...(reference ? { "x-correlation-id": reference } : {}),
     });
-    res.end(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head>` +
-      `<body style="font-family:sans-serif;max-width:40rem;margin:4rem auto"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>` +
-      (reference ? `<p style="color:#666;font-size:.85em">Reference: <code>${escapeHtml(reference)}</code> (give this to support)</p>` : "") +
-      `</body></html>`);
+    res.end(
+      `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head>` +
+        `<body style="font-family:sans-serif;max-width:40rem;margin:4rem auto"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>` +
+        (reference
+          ? `<p style="color:#666;font-size:.85em">Reference: <code>${escapeHtml(reference)}</code> (give this to support)</p>`
+          : "") +
+        `</body></html>`,
+    );
   };
 
   /**
@@ -222,31 +243,55 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
     let bindingName, xml, request, relayState;
     if (req.method === "GET") {
       bindingName = "redirect";
-      if (!query.SAMLRequest) return fail(res, 400, "Invalid sign-in request", "SAMLRequest is missing.", { msg: "AuthnRequest rejected", reason: "no_saml_request" });
+      if (!query.SAMLRequest)
+        return fail(res, 400, "Invalid sign-in request", "SAMLRequest is missing.", {
+          msg: "AuthnRequest rejected",
+          reason: "no_saml_request",
+        });
       try {
         xml = zlib.inflateRawSync(Buffer.from(query.SAMLRequest, "base64"), { maxOutputLength: MAX_MESSAGE_BYTES }).toString("utf8");
       } catch {
-        return fail(res, 400, "Invalid sign-in request", "SAMLRequest could not be decoded.", { msg: "AuthnRequest rejected", reason: "undecodable" });
+        return fail(res, 400, "Invalid sign-in request", "SAMLRequest could not be decoded.", {
+          msg: "AuthnRequest rejected",
+          reason: "undecodable",
+        });
       }
       // The detached signature covers the query exactly as sent, minus Signature.
-      request = { query, octetString: rawQuery.split("&").filter((kv) => !kv.startsWith("Signature=")).join("&") };
+      request = {
+        query,
+        octetString: rawQuery
+          .split("&")
+          .filter((kv) => !kv.startsWith("Signature="))
+          .join("&"),
+      };
       relayState = query.RelayState ?? "";
     } else {
       bindingName = "post";
       const body = await readForm(req);
-      if (!body.SAMLRequest) return fail(res, 400, "Invalid sign-in request", "SAMLRequest is missing.", { msg: "AuthnRequest rejected", reason: "no_saml_request" });
+      if (!body.SAMLRequest)
+        return fail(res, 400, "Invalid sign-in request", "SAMLRequest is missing.", {
+          msg: "AuthnRequest rejected",
+          reason: "no_saml_request",
+        });
       xml = Buffer.from(body.SAMLRequest, "base64").toString("utf8");
       request = { body };
       relayState = body.RelayState ?? "";
     }
     if (relayState.length > MAX_RELAY_STATE) {
-      return fail(res, 400, "Invalid sign-in request", "RelayState is too long.", { msg: "AuthnRequest rejected", reason: "relay_state_too_long", length: relayState.length });
+      return fail(res, 400, "Invalid sign-in request", "RelayState is too long.", {
+        msg: "AuthnRequest rejected",
+        reason: "relay_state_too_long",
+        length: relayState.length,
+      });
     }
 
     const issuer = requestIssuer(xml);
     const sp = issuer ? await serviceProviders.get(issuer) : null;
     if (!sp) {
-      return fail(res, 400, "Unknown application", "This application is not registered for SAML sign-in.", { msg: "AuthnRequest from unknown service provider", issuer: issuer ?? null });
+      return fail(res, 400, "Unknown application", "This application is not registered for SAML sign-in.", {
+        msg: "AuthnRequest from unknown service provider",
+        issuer: issuer ?? null,
+      });
     }
     const parser = sp.requireSignedAuthnRequests ? idp.signed : idp.unsigned;
     let info;
@@ -273,12 +318,23 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
         acs: ar.assertionConsumerServiceUrl,
       });
     }
-    if (!ar.id) return fail(res, 400, "Invalid sign-in request", "The sign-in request has no ID.", { msg: "AuthnRequest rejected", sp: sp.name, reason: "no_id" });
+    if (!ar.id)
+      return fail(res, 400, "Invalid sign-in request", "The sign-in request has no ID.", {
+        msg: "AuthnRequest rejected",
+        sp: sp.name,
+        reason: "no_id",
+      });
 
     const secrets = oidc.newSecrets();
     const acs = ar.assertionConsumerServiceUrl || sp.acs;
     const { state, setCookie } = transactions.begin({ sp: sp.entityId, acs, requestId: ar.id, relayState, ...secrets });
-    const location = await oidc.authorizationUrl({ clientId: sp.clientId, state, ...secrets, forceLogin: ar.forceAuthn === "true", passive: ar.isPassive === "true" });
+    const location = await oidc.authorizationUrl({
+      clientId: sp.clientId,
+      state,
+      ...secrets,
+      forceLogin: ar.forceAuthn === "true",
+      passive: ar.isPassive === "true",
+    });
     log({ level: "info", msg: "AuthnRequest accepted", sp: sp.name, samlRequestId: ar.id, binding: bindingName });
     res.writeHead(302, { location, "set-cookie": setCookie, "cache-control": "no-store" });
     res.end();
@@ -307,12 +363,22 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
     }
     const oidcError = url.searchParams.get("error");
     if (oidcError) {
-      const error = oidcError === "access_denied" ? SAML_ERRORS.accessDenied : LOGIN_REQUIRED_ERRORS.has(oidcError) ? SAML_ERRORS.loginRequired : SAML_ERRORS.signInFailed;
+      const error =
+        oidcError === "access_denied"
+          ? SAML_ERRORS.accessDenied
+          : LOGIN_REQUIRED_ERRORS.has(oidcError)
+            ? SAML_ERRORS.loginRequired
+            : SAML_ERRORS.signInFailed;
       return answerWithError(res, sp, tx, error, { oidcError: oidcError.slice(0, 64) });
     }
     let result;
     try {
-      result = await oidc.redeem({ clientId: sp.clientId, code: url.searchParams.get("code") ?? "", verifier: tx.verifier, nonce: tx.nonce });
+      result = await oidc.redeem({
+        clientId: sp.clientId,
+        code: url.searchParams.get("code") ?? "",
+        verifier: tx.verifier,
+        nonce: tx.nonce,
+      });
     } catch (err) {
       return answerWithError(res, sp, tx, SAML_ERRORS.tokenFailed, { error: err.message });
     }
@@ -323,34 +389,43 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
     const now = Date.now();
     const iso = (ms) => new Date(ms).toISOString();
     const authTime = (result.idClaims.auth_time ?? result.idClaims.iat) * 1000;
-    const { context } = await idp.signed.createLoginResponse(sp.sp, { extract: { request: { id: tx.requestId } } }, "post", {}, {
-      customTagReplacement: (tpl) => {
-        const id = newId();
-        const xml = samlify.SamlLib.replaceTagsByValue(tpl, {
-          ID: id,
-          AssertionID: newId(),
-          Destination: tx.acs,
-          Audience: sp.entityId,
-          SubjectRecipient: tx.acs,
-          Issuer: entityID,
-          IssueInstant: iso(now),
-          StatusCode: statusCode.success,
-          ConditionsNotBefore: iso(now - CLOCK_SKEW_MS),
-          ConditionsNotOnOrAfter: iso(now + config.assertionLifetimeMs),
-          SubjectConfirmationDataNotOnOrAfter: iso(now + config.assertionLifetimeMs),
-          NameIDFormat: NAMEID_FORMATS[sp.nameIdFormat],
-          NameID: nameId,
-          InResponseTo: tx.requestId,
-          AuthnInstant: iso(authTime),
-          // Stable per Hydra session and SP, never the session ID itself.
-          SessionIndex: `_${createHash("sha256").update(`${result.idClaims.sid ?? claims.sub}|${sp.entityId}`).digest("hex").slice(0, 40)}`,
-          AuthnContextClassRef: PASSWORD_PROTECTED, // TODO: map from acr/amr once the login app sets them
-        });
-        // Attribute values are escaped here and inserted after the placeholder pass, so a claim value
-        // can never be read as a {Placeholder}.
-        return { id, context: xml.replace(ATTRIBUTES_SENTINEL, attributeStatement(sp.attributes, claims)) };
+    const { context } = await idp.signed.createLoginResponse(
+      sp.sp,
+      { extract: { request: { id: tx.requestId } } },
+      "post",
+      {},
+      {
+        customTagReplacement: (tpl) => {
+          const id = newId();
+          const xml = samlify.SamlLib.replaceTagsByValue(tpl, {
+            ID: id,
+            AssertionID: newId(),
+            Destination: tx.acs,
+            Audience: sp.entityId,
+            SubjectRecipient: tx.acs,
+            Issuer: entityID,
+            IssueInstant: iso(now),
+            StatusCode: statusCode.success,
+            ConditionsNotBefore: iso(now - CLOCK_SKEW_MS),
+            ConditionsNotOnOrAfter: iso(now + config.assertionLifetimeMs),
+            SubjectConfirmationDataNotOnOrAfter: iso(now + config.assertionLifetimeMs),
+            NameIDFormat: NAMEID_FORMATS[sp.nameIdFormat],
+            NameID: nameId,
+            InResponseTo: tx.requestId,
+            AuthnInstant: iso(authTime),
+            // Stable per Hydra session and SP, never the session ID itself.
+            SessionIndex: `_${createHash("sha256")
+              .update(`${result.idClaims.sid ?? claims.sub}|${sp.entityId}`)
+              .digest("hex")
+              .slice(0, 40)}`,
+            AuthnContextClassRef: PASSWORD_PROTECTED, // TODO: map from acr/amr once the login app sets them
+          });
+          // Attribute values are escaped here and inserted after the placeholder pass, so a claim value
+          // can never be read as a {Placeholder}.
+          return { id, context: xml.replace(ATTRIBUTES_SENTINEL, attributeStatement(sp.attributes, claims)) };
+        },
       },
-    });
+    );
     samlResponses?.inc({ result: "success" });
     log({ level: "info", msg: "SAML response issued", sp: sp.name, sub: claims.sub, samlRequestId: tx.requestId });
     postToSp(res, tx.acs, context, tx.relayState);
@@ -360,7 +435,7 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
   const server = http.createServer((req, res) => {
     const requestId = requestIdFrom(req.headers[REQUEST_ID_HEADER]);
     res.setHeader(REQUEST_ID_HEADER, requestId);
-    const path = (new URL(req.url ?? "/", "http://saml-bridge.local").pathname.replace(/\/+$/, "") || "/");
+    const path = new URL(req.url ?? "/", "http://saml-bridge.local").pathname.replace(/\/+$/, "") || "/";
     recordRequest?.(req, res, routes.has(path) ? path : "other");
     runWithRequestId(requestId, () => void handle(req, res));
   });
@@ -396,7 +471,11 @@ export function createBridge(config, serviceProviders, { log: baseLog = () => {}
         log({ level: "warn", msg: "not ready", error: String(err?.message ?? err) });
         return void res.writeHead(503, { "content-type": "text/plain" }).end("not ready");
       }
-      fail(res, err.status ?? 500, "Sign-in failed", "Something went wrong. Try again later.", { msg: "request failed", path, error: String(err?.message ?? err) });
+      fail(res, err.status ?? 500, "Sign-in failed", "Something went wrong. Try again later.", {
+        msg: "request failed",
+        path,
+        error: String(err?.message ?? err),
+      });
     }
   }
   return { server, entityID, metadataXml };

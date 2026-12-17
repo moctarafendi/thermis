@@ -2,13 +2,7 @@
 //
 // Plain types only: no Prisma, Express or Hydra SDK imports. The persistence layer maps
 // its rows onto these shapes (the Prisma query result is structurally compatible).
-import type {
-  ApplicationStatus,
-  ApplicationType,
-  DeploymentEnvironment,
-  IdentityProviderType,
-  ProviderStatus,
-} from "@thermis/shared";
+import type { ApplicationStatus, ApplicationType, DeploymentEnvironment, IdentityProviderType, ProviderStatus } from "@thermis/shared";
 
 export type CredentialKind = "CLIENT_SECRET" | "PRIVATE_KEY_JWT";
 export type CredentialStatus = "ACTIVE" | "SUPERSEDED" | "REVOKED";

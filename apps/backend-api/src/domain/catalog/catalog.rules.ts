@@ -25,7 +25,15 @@ export const scopeNameTakenError = (name: string) => AppError.conflict(`Scope '$
 
 /** Stored scope in the shape of the input, for the audit diff of an update. */
 export function scopeSnapshot(s: Scope) {
-  return { name: s.name, displayName: s.displayName, description: s.description ?? "", kind: s.kind, apiResourceId: s.apiResourceId, claims: s.claims, showInConsent: s.showInConsent };
+  return {
+    name: s.name,
+    displayName: s.displayName,
+    description: s.description ?? "",
+    kind: s.kind,
+    apiResourceId: s.apiResourceId,
+    claims: s.claims,
+    showInConsent: s.showInConsent,
+  };
 }
 
 // ─────────────── API resources & permissions ───────────────

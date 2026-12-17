@@ -25,10 +25,23 @@ describe("application profile rules", () => {
   it("allows CORS origins for web and SPA apps, but not for native or M2M", () => {
     const cors = ["https://portal.example.com"];
     expect(errors({ ...base, oauth: { ...base.oauth, allowedCorsOrigins: cors } })).toEqual([]);
-    expect(errors({ ...base, general: { ...base.general, type: "SPA" }, oauth: { ...base.oauth, tokenEndpointAuthMethod: "none", allowedCorsOrigins: cors } })).toEqual([]);
-    const native = errors({ ...base, general: { ...base.general, type: "NATIVE" }, oauth: { ...base.oauth, tokenEndpointAuthMethod: "none", redirectUris: ["com.example.app:/cb"], allowedCorsOrigins: cors } });
+    expect(
+      errors({
+        ...base,
+        general: { ...base.general, type: "SPA" },
+        oauth: { ...base.oauth, tokenEndpointAuthMethod: "none", allowedCorsOrigins: cors },
+      }),
+    ).toEqual([]);
+    const native = errors({
+      ...base,
+      general: { ...base.general, type: "NATIVE" },
+      oauth: { ...base.oauth, tokenEndpointAuthMethod: "none", redirectUris: ["com.example.app:/cb"], allowedCorsOrigins: cors },
+    });
     expect(native.join()).toMatch(/allowedCorsOrigins: CORS origins are only available/);
-    const m2m = errors({ general: { ...base.general, type: "M2M" }, oauth: { tokenEndpointAuthMethod: "client_secret_basic", grantTypes: ["client_credentials"], scopes: [], allowedCorsOrigins: cors } });
+    const m2m = errors({
+      general: { ...base.general, type: "M2M" },
+      oauth: { tokenEndpointAuthMethod: "client_secret_basic", grantTypes: ["client_credentials"], scopes: [], allowedCorsOrigins: cors },
+    });
     expect(m2m.join()).toMatch(/allowedCorsOrigins: CORS origins are only available/);
   });
 
@@ -47,7 +60,9 @@ describe("application profile rules", () => {
   });
 
   it("rejects client_credentials for web apps and auth code for M2M", () => {
-    expect(errors({ ...base, oauth: { ...base.oauth, grantTypes: ["authorization_code", "client_credentials"] } }).join()).toMatch(/client_credentials/);
+    expect(errors({ ...base, oauth: { ...base.oauth, grantTypes: ["authorization_code", "client_credentials"] } }).join()).toMatch(
+      /client_credentials/,
+    );
     const m2m = errors({
       general: { ...base.general, type: "M2M" },
       oauth: { tokenEndpointAuthMethod: "client_secret_basic", grantTypes: ["authorization_code"], scopes: [] },
@@ -65,7 +80,12 @@ describe("application profile rules", () => {
     expect(e.join()).toMatch(/JWKS/);
     const priv = errors({
       ...base,
-      oauth: { ...base.oauth, tokenEndpointAuthMethod: "private_key_jwt", tokenEndpointAuthSigningAlg: "RS256", jwks: { keys: [{ kty: "RSA", kid: "k1", n: "x", e: "AQAB", d: "secret" }] } },
+      oauth: {
+        ...base.oauth,
+        tokenEndpointAuthMethod: "private_key_jwt",
+        tokenEndpointAuthSigningAlg: "RS256",
+        jwks: { keys: [{ kty: "RSA", kid: "k1", n: "x", e: "AQAB", d: "secret" }] },
+      },
     });
     expect(priv.join()).toMatch(/public keys only/);
   });

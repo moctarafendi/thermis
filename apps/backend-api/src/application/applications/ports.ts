@@ -1,15 +1,19 @@
 // Contracts the application use cases depend on (≈ IApplicationRepository, IUnitOfWork, ... in .NET).
 // Implementations live in src/infrastructure and are wired in src/composition-root.ts.
 // Use cases never import Prisma, fetch or the Hydra SDK directly: only these interfaces.
-import type { APPLICATION_PROFILES, ApplicationData, ApplicationStatus, ApplicationType, AuditLogDto, AuthEventDto, OidcEndpoints, applicationListQuerySchema } from "@thermis/shared";
+import type {
+  APPLICATION_PROFILES,
+  ApplicationData,
+  ApplicationStatus,
+  ApplicationType,
+  AuditLogDto,
+  AuthEventDto,
+  OidcEndpoints,
+  applicationListQuerySchema,
+} from "@thermis/shared";
 import type { z } from "zod";
 import type { Actor } from "../../context.js";
-import type {
-  Application,
-  ApplicationListItem,
-  CatalogReferences,
-  ResolvedReferences,
-} from "../../domain/applications/application.js";
+import type { Application, ApplicationListItem, CatalogReferences, ResolvedReferences } from "../../domain/applications/application.js";
 import type { CredentialDescriptor } from "../../domain/applications/application.rules.js";
 import type { JsonPatch, OAuth2Client, OAuth2ClientTokenLifespans } from "../../hydra/hydra-admin.js";
 import type { AuditEntry } from "../../domain/audit/audit-entry.js";
@@ -88,7 +92,11 @@ export interface ApplicationRepository {
 export interface ApplicationUnitOfWork {
   createApplication(columns: ApplicationColumns & { status: ApplicationStatus; createdById: string | null }): Promise<{ id: string }>;
   /** Optimistic locking: updates and increments the version only if it still equals `expectedVersion`. */
-  updateApplicationIfVersion(id: string, expectedVersion: number, columns: ApplicationColumns & { status?: ApplicationStatus }): Promise<boolean>;
+  updateApplicationIfVersion(
+    id: string,
+    expectedVersion: number,
+    columns: ApplicationColumns & { status?: ApplicationStatus },
+  ): Promise<boolean>;
   setStatus(
     id: string,
     change: { status: ApplicationStatus; statusReason: string | null; disabledAt?: Date | null },

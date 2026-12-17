@@ -59,7 +59,8 @@ export function configFromEnv(env = process.env) {
   };
   if (!config.privateKey) errors.push("SAML_SIGNING_KEY or SAML_SIGNING_KEY_FILE is required");
   if (!config.signingCert) errors.push("SAML_SIGNING_CERT or SAML_SIGNING_CERT_FILE is required");
-  if (config.transactionSecret && config.transactionSecret.length < 32) errors.push("SAML_TRANSACTION_SECRET must be at least 32 characters");
+  if (config.transactionSecret && config.transactionSecret.length < 32)
+    errors.push("SAML_TRANSACTION_SECRET must be at least 32 characters");
   if (errors.length) throw new Error(`saml-bridge configuration: ${errors.join("; ")}`);
   config.publicUrl = url(config.publicUrl, "SAML_PUBLIC_URL");
   config.oidcIssuer = url(config.oidcIssuer, "OIDC_ISSUER");

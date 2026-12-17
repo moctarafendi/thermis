@@ -43,7 +43,13 @@ export function dotnetLocalIso(date: Date): string {
 export const traceIdentifier = () => `${randomBytes(6).toString("hex").toUpperCase()}:00000001`;
 
 /** Duende `ErrorMessageClass` (property order as declared). */
-export const errorMessage = (status: number, userMessage: string, code: string, requestId: string) => ({ version: "1.0.0", status, userMessage, code, requestId });
+export const errorMessage = (status: number, userMessage: string, code: string, requestId: string) => ({
+  version: "1.0.0",
+  status,
+  userMessage,
+  code,
+  requestId,
+});
 
 /** ProblemDetails that [ApiController] produces for a bare status code result (e.g. Unauthorized()). */
 export function problemDetails(status: 400 | 401 | 415 | 500, traceId: string) {

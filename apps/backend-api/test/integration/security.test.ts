@@ -41,7 +41,8 @@ describe.skipIf(!integrationEnabled)("security: keys, tokens, sessions", () => {
     await h?.close();
   });
 
-  const lastAudit = (where: { action: string; targetId?: string }) => h.ctx.db.auditLog.findFirstOrThrow({ where, orderBy: { createdAt: "desc" } });
+  const lastAudit = (where: { action: string; targetId?: string }) =>
+    h.ctx.db.auditLog.findFirstOrThrow({ where, orderBy: { createdAt: "desc" } });
   const accessToken = async () => {
     const res = await supertest(h.env.HYDRA_PUBLIC_URL)
       .post("/oauth2/token")
@@ -67,16 +68,25 @@ describe.skipIf(!integrationEnabled)("security: keys, tokens, sessions", () => {
     const hydra = Object.create(h.ctx.hydra) as HydraAdmin;
     hydra.createKey = async (set: string, alg: string) => {
       calls.push([set, alg]);
-      return [{ kid: `thermis-it-${suffix}`, kty: "RSA", alg, use: "sig", n: "AQAB", e: "AQAB" }] as Awaited<ReturnType<HydraAdmin["createKey"]>>;
+      return [{ kid: `thermis-it-${suffix}`, kty: "RSA", alg, use: "sig", n: "AQAB", e: "AQAB" }] as Awaited<
+        ReturnType<HydraAdmin["createKey"]>
+      >;
     };
     const stubbed = await h.sessionFor("SUPER_ADMIN", "it-super@thermis.test", createApiApp({ ...h.ctx, hydra }));
 
     const res = await stubbed.post("/api/security/keys/rotate", { set: "hydra.jwt.access-token" });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(calls).toEqual([["hydra.jwt.access-token", "RS256"]]);
-    expect(res.body).toEqual({ set: "hydra.jwt.access-token", keys: [{ kid: `thermis-it-${suffix}`, kty: "RSA", alg: "RS256", use: "sig", n: "AQAB", e: "AQAB" }] });
+    expect(res.body).toEqual({
+      set: "hydra.jwt.access-token",
+      keys: [{ kid: `thermis-it-${suffix}`, kty: "RSA", alg: "RS256", use: "sig", n: "AQAB", e: "AQAB" }],
+    });
     const entry = await lastAudit({ action: "signing_key.rotated", targetId: "hydra.jwt.access-token" });
-    expect(entry).toMatchObject({ targetType: "key_set", targetName: "hydra.jwt.access-token", details: { alg: "RS256", kids: [`thermis-it-${suffix}`] } });
+    expect(entry).toMatchObject({
+      targetType: "key_set",
+      targetName: "hydra.jwt.access-token",
+      details: { alg: "RS256", kids: [`thermis-it-${suffix}`] },
+    });
 
     expect((await stubbed.post("/api/security/keys/rotate", { set: "some.other.set" })).status).toBe(422);
     expect((await stubbed.post("/api/security/keys/rotate", { set: "hydra.openid.id-token", alg: "HS256" })).status).toBe(422);
@@ -98,7 +108,10 @@ describe.skipIf(!integrationEnabled)("security: keys, tokens, sessions", () => {
     const bogus = await admin.post("/api/security/introspect", { token: `not-a-real-token-${suffix}` });
     expect(bogus.status).toBe(200);
     expect(bogus.body).toEqual({ active: false });
-    const inactive = await h.ctx.db.auditLog.findFirstOrThrow({ where: { action: "token.introspected", targetId: null, actorEmail: "it-super@thermis.test" }, orderBy: { createdAt: "desc" } });
+    const inactive = await h.ctx.db.auditLog.findFirstOrThrow({
+      where: { action: "token.introspected", targetId: null, actorEmail: "it-super@thermis.test" },
+      orderBy: { createdAt: "desc" },
+    });
     expect(inactive.details).toEqual({ active: false });
 
     expect((await admin.post("/api/security/introspect", { token: "short" })).status).toBe(422);
@@ -115,24 +128,64 @@ describe.skipIf(!integrationEnabled)("security: keys, tokens, sessions", () => {
     expect(res.body).toEqual({ ok: true });
     expect((await h.ctx.hydra.introspect(token)).active).toBe(false);
     const entry = await lastAudit({ action: "token.revoked", targetId: app.id });
-    expect(entry).toMatchObject({ targetType: "application", targetName: `IT Security ${suffix}`, details: { clientId: app.clientId, scope: "all access tokens of client" } });
+    expect(entry).toMatchObject({
+      targetType: "application",
+      targetName: `IT Security ${suffix}`,
+      details: { clientId: app.clientId, scope: "all access tokens of client" },
+    });
   });
 
   it("searches federated identities and shows a subject's sessions", async () => {
     const local = await h.ctx.db.identityProvider.findUniqueOrThrow({ where: { slug: "local" } });
-    const older = await h.ctx.db.federatedIdentity.create({ data: { providerId: local.id, upstreamSubject: `it-a-${suffix}`, email: `it-sec-a-${suffix}@thermis.test`, displayName: `IT Sec Alice ${suffix}`, lastLoginAt: new Date(Date.now() - 60_000) } });
-    const newer = await h.ctx.db.federatedIdentity.create({ data: { providerId: local.id, upstreamSubject: `it-b-${suffix}`, email: `it-sec-b-${suffix}@thermis.test`, displayName: `IT Sec Bob ${suffix}`, lastLoginAt: new Date() } });
+    const older = await h.ctx.db.federatedIdentity.create({
+      data: {
+        providerId: local.id,
+        upstreamSubject: `it-a-${suffix}`,
+        email: `it-sec-a-${suffix}@thermis.test`,
+        displayName: `IT Sec Alice ${suffix}`,
+        lastLoginAt: new Date(Date.now() - 60_000),
+      },
+    });
+    const newer = await h.ctx.db.federatedIdentity.create({
+      data: {
+        providerId: local.id,
+        upstreamSubject: `it-b-${suffix}`,
+        email: `it-sec-b-${suffix}@thermis.test`,
+        displayName: `IT Sec Bob ${suffix}`,
+        lastLoginAt: new Date(),
+      },
+    });
     identities.push(older.id, newer.id);
 
     const byText = await auditor.get(`/api/security/identities?q=${encodeURIComponent(`it sec`)}`);
     expect(byText.status).toBe(200);
     const mine = byText.body.filter((r: { subject: string }) => identities.includes(r.subject));
     expect(mine).toEqual([
-      { subject: newer.id, email: newer.email, displayName: newer.displayName, provider: local.name, providerType: "LOCAL", lastLoginAt: newer.lastLoginAt!.toISOString() },
-      { subject: older.id, email: older.email, displayName: older.displayName, provider: local.name, providerType: "LOCAL", lastLoginAt: older.lastLoginAt!.toISOString() },
+      {
+        subject: newer.id,
+        email: newer.email,
+        displayName: newer.displayName,
+        provider: local.name,
+        providerType: "LOCAL",
+        lastLoginAt: newer.lastLoginAt!.toISOString(),
+      },
+      {
+        subject: older.id,
+        email: older.email,
+        displayName: older.displayName,
+        provider: local.name,
+        providerType: "LOCAL",
+        lastLoginAt: older.lastLoginAt!.toISOString(),
+      },
     ]);
-    expect((await auditor.get(`/api/security/identities?q=${older.id}`)).body.map((r: { subject: string }) => r.subject)).toEqual([older.id]);
-    expect((await auditor.get(`/api/security/identities?q=${encodeURIComponent(`IT-SEC-B-${suffix}`)}`)).body.map((r: { subject: string }) => r.subject)).toEqual([newer.id]);
+    expect((await auditor.get(`/api/security/identities?q=${older.id}`)).body.map((r: { subject: string }) => r.subject)).toEqual([
+      older.id,
+    ]);
+    expect(
+      (await auditor.get(`/api/security/identities?q=${encodeURIComponent(`IT-SEC-B-${suffix}`)}`)).body.map(
+        (r: { subject: string }) => r.subject,
+      ),
+    ).toEqual([newer.id]);
     const all = await auditor.get("/api/security/identities");
     expect(all.body.length).toBeLessThanOrEqual(50);
 
@@ -152,9 +205,16 @@ describe.skipIf(!integrationEnabled)("security: keys, tokens, sessions", () => {
     const all = await admin.post("/api/security/sessions/revoke", { subject: `it-subject-${suffix}` });
     expect(all.status, JSON.stringify(all.body)).toBe(200);
     expect(all.body).toEqual({ ok: true });
-    expect((await lastAudit({ action: "session.revoked", targetId: `it-subject-${suffix}` })).details).toEqual({ clientId: "all", revokeLoginSessions: true });
+    expect((await lastAudit({ action: "session.revoked", targetId: `it-subject-${suffix}` })).details).toEqual({
+      clientId: "all",
+      revokeLoginSessions: true,
+    });
 
-    const one = await admin.post("/api/security/sessions/revoke", { subject: `it-subject2-${suffix}`, clientId: app.clientId, revokeLoginSessions: false });
+    const one = await admin.post("/api/security/sessions/revoke", {
+      subject: `it-subject2-${suffix}`,
+      clientId: app.clientId,
+      revokeLoginSessions: false,
+    });
     expect(one.status).toBe(200);
     const entry = await lastAudit({ action: "session.revoked", targetId: `it-subject2-${suffix}` });
     expect(entry).toMatchObject({ targetType: "subject", details: { clientId: app.clientId, revokeLoginSessions: false } });
@@ -170,7 +230,8 @@ describe.skipIf(!integrationEnabled)("security: keys, tokens, sessions", () => {
   it("rate-limits the sensitive operations to 30 per minute per administrator", async () => {
     const limited = await h.sessionFor("SUPER_ADMIN", "it-super@thermis.test", createApiApp(h.ctx));
     const statuses: number[] = [];
-    for (let i = 0; i < 31; i++) statuses.push((await limited.post("/api/security/introspect", { token: `rate-limit-probe-${i}-${suffix}` })).status);
+    for (let i = 0; i < 31; i++)
+      statuses.push((await limited.post("/api/security/introspect", { token: `rate-limit-probe-${i}-${suffix}` })).status);
     expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);
     expect(statuses[30]).toBe(429);
     // read endpoints are not limited by it

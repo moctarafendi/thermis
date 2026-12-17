@@ -3,8 +3,7 @@ import http from "node:http";
 import { after, before, describe, it } from "node:test";
 import { createGateway, extractClientId, parseOrigin } from "../server.mjs";
 
-const listen = (server) =>
-  new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
+const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
 
 const readText = (req) =>
   new Promise((resolve) => {
@@ -59,12 +58,14 @@ describe("oidc-gateway", () => {
     hydraAdmin = http.createServer(async (req, res) => {
       if (req.url.startsWith("/admin/clients/")) {
         res.setHeader("content-type", "application/json");
-        if (decodeURIComponent(req.url.slice("/admin/clients/".length)) !== "app-c") return (res.statusCode = 404), res.end("{}");
+        if (decodeURIComponent(req.url.slice("/admin/clients/".length)) !== "app-c") return ((res.statusCode = 404), res.end("{}"));
         return res.end(JSON.stringify({ client_id: "app-c", allowed_cors_origins: ["https://app-c.example.com/"] }));
       }
       if (req.url.startsWith("/admin/clients")) {
         res.setHeader("content-type", "application/json");
-        return res.end(JSON.stringify([{ client_id: "app-c", allowed_cors_origins: ["https://app-c.example.com/"] }, { client_id: "m2m" }]));
+        return res.end(
+          JSON.stringify([{ client_id: "app-c", allowed_cors_origins: ["https://app-c.example.com/"] }, { client_id: "m2m" }]),
+        );
       }
       assert.equal(req.url, "/admin/oauth2/introspect");
       const form = new URLSearchParams(await readText(req));
@@ -115,7 +116,10 @@ describe("oidc-gateway", () => {
     });
 
     it("treats a missing or whitespace-only hint the same way and keeps unrelated parameters", async () => {
-      assert.equal(await get("?post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F&ui_locales=id"), "native:/oauth2/sessions/logout?ui_locales=id");
+      assert.equal(
+        await get("?post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F&ui_locales=id"),
+        "native:/oauth2/sessions/logout?ui_locales=id",
+      );
       assert.equal(await get("?id_token_hint=%20%20&state=abc"), "native:/oauth2/sessions/logout");
       assert.equal(await get("?id_token_hint="), "native:/oauth2/sessions/logout");
     });
@@ -143,7 +147,11 @@ describe("oidc-gateway", () => {
 
     it("forwards a form POST with a hint unchanged", async () => {
       const body = "id_token_hint=eyJ.a.b&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2F";
-      const res = await fetch(`${base}/connect/endsession`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
+      const res = await fetch(`${base}/connect/endsession`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body,
+      });
       assert.equal((await res.json()).body, body);
     });
 
@@ -192,7 +200,9 @@ describe("oidc-gateway", () => {
     const upstreamCalls = () => seen.filter((s) => s.url === "/.well-known/openid-configuration").length;
     await fetch(`${base}/.well-known/openid-configuration`);
     const before = upstreamCalls();
-    const docs = await Promise.all(Array.from({ length: 5 }, () => fetch(`${base}/.well-known/openid-configuration`).then((r) => r.json())));
+    const docs = await Promise.all(
+      Array.from({ length: 5 }, () => fetch(`${base}/.well-known/openid-configuration`).then((r) => r.json())),
+    );
     assert.equal(upstreamCalls(), before);
     for (const doc of docs) assert.equal(doc.token_endpoint, "http://localhost:4444/connect/token");
   });
@@ -213,7 +223,16 @@ describe("oidc-gateway", () => {
 
     it("adds CORS headers to discovery, JWKS and proxied responses", async () => {
       for (const path of ["/.well-known/openid-configuration", "/.well-known/openid-configuration/jwks", "/connect/token"]) {
-        const res = await fetch(base + path, path === "/connect/token" ? { method: "POST", headers: { origin: allowed, "content-type": "application/x-www-form-urlencoded" }, body: "client_id=app-c&a=1" } : { headers: { origin: allowed } });
+        const res = await fetch(
+          base + path,
+          path === "/connect/token"
+            ? {
+                method: "POST",
+                headers: { origin: allowed, "content-type": "application/x-www-form-urlencoded" },
+                body: "client_id=app-c&a=1",
+              }
+            : { headers: { origin: allowed } },
+        );
         assert.equal(res.headers.get("access-control-allow-origin"), allowed, path);
         assert.match(res.headers.get("vary") ?? "", /Origin/, path);
       }
@@ -310,16 +329,30 @@ describe("extractClientId", () => {
     assert.deepEqual(extractClientId({ authorization: `Basic ${enc}` }), { ok: true, clientId: "client:E/x y" });
   });
   it("reads client_id from a form body", () => {
-    assert.deepEqual(extractClientId({ contentType: `${form}; charset=utf-8`, body: "grant_type=authorization_code&client_id=spa-1" }), { ok: true, clientId: "spa-1" });
+    assert.deepEqual(extractClientId({ contentType: `${form}; charset=utf-8`, body: "grant_type=authorization_code&client_id=spa-1" }), {
+      ok: true,
+      clientId: "spa-1",
+    });
   });
   it("accepts matching ids and rejects conflicting ones", () => {
     assert.equal(extractClientId({ authorization: basic("a"), contentType: form, body: "client_id=a" }).ok, true);
-    assert.deepEqual(extractClientId({ authorization: basic("a"), contentType: form, body: "client_id=b" }), { ok: false, reason: "conflicting_client_id" });
+    assert.deepEqual(extractClientId({ authorization: basic("a"), contentType: form, body: "client_id=b" }), {
+      ok: false,
+      reason: "conflicting_client_id",
+    });
     assert.deepEqual(extractClientId({ contentType: form, body: "client_id=a&client_id=b" }), { ok: false, reason: "duplicate_client_id" });
   });
   it("rejects malformed or unsupported authentication", () => {
     const b64 = (v) => `Basic ${Buffer.from(v).toString("base64")}`;
-    for (const authorization of ["Basic !!!", "Basic abc", "Basic", b64("nocolon"), b64(":secret"), b64("a%zz:s"), `Basic ${Buffer.from([0xff, 0x3a]).toString("base64")}`]) {
+    for (const authorization of [
+      "Basic !!!",
+      "Basic abc",
+      "Basic",
+      b64("nocolon"),
+      b64(":secret"),
+      b64("a%zz:s"),
+      `Basic ${Buffer.from([0xff, 0x3a]).toString("base64")}`,
+    ]) {
       assert.equal(extractClientId({ authorization }).reason, "malformed_basic", authorization);
     }
     assert.equal(extractClientId({ authorization: "Bearer abc" }).reason, "unsupported_auth");
@@ -335,7 +368,20 @@ describe("parseOrigin", () => {
   it("accepts only plain serialised origins for requests", () => {
     assert.equal(parseOrigin("https://app-a.example.com", { canonical: true }), "https://app-a.example.com");
     assert.equal(parseOrigin("https://App-A.Example.com", { canonical: true }), "https://app-a.example.com"); // host case is insignificant; the normalised form is what is compared and returned
-    for (const bad of ["null", "", "not a url", "https://a.example.com/path", "https://a.example.com/", "https://a.example.com?x=1", "https://a.example.com#f", "https://u:p@a.example.com", "ftp://a.example.com", "https://a.example.com:443", "https://a.example.com\n", "javascript:alert(1)"]) {
+    for (const bad of [
+      "null",
+      "",
+      "not a url",
+      "https://a.example.com/path",
+      "https://a.example.com/",
+      "https://a.example.com?x=1",
+      "https://a.example.com#f",
+      "https://u:p@a.example.com",
+      "ftp://a.example.com",
+      "https://a.example.com:443",
+      "https://a.example.com\n",
+      "javascript:alert(1)",
+    ]) {
       assert.equal(parseOrigin(bad, { canonical: true }), null, bad);
     }
   });
@@ -365,7 +411,13 @@ describe("per-client token CORS", () => {
     tokenHits.length = adminHits.length = logs.length = 0;
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const token = ({ origin, auth, body = "grant_type=client_credentials", path = "/connect/token", type = "application/x-www-form-urlencoded" }) =>
+  const token = ({
+    origin,
+    auth,
+    body = "grant_type=client_credentials",
+    path = "/connect/token",
+    type = "application/x-www-form-urlencoded",
+  }) =>
     fetch(base + path, {
       method: "POST",
       headers: { "content-type": type, ...(origin === undefined ? {} : { origin }), ...(auth ? { authorization: auth } : {}) },
@@ -387,7 +439,7 @@ describe("per-client token CORS", () => {
     hydraAdmin = http.createServer((req, res) => {
       adminHits.push(req.url);
       res.setHeader("content-type", "application/json");
-      if (failAdmin) return (res.statusCode = 500), res.end("{}");
+      if (failAdmin) return ((res.statusCode = 500), res.end("{}"));
       if (req.url.startsWith("/admin/clients/")) {
         const c = clients.get(decodeURIComponent(req.url.slice("/admin/clients/".length)));
         return c ? res.end(JSON.stringify(c)) : ((res.statusCode = 404), res.end("{}"));
@@ -395,7 +447,12 @@ describe("per-client token CORS", () => {
       res.end(JSON.stringify([...clients.values()]));
     });
     const [pub, adm] = await Promise.all([listen(hydraPublic), listen(hydraAdmin)]);
-    gateway = createGateway({ upstreamUrl: `http://127.0.0.1:${pub}`, adminUrl: `http://127.0.0.1:${adm}`, corsCacheMs: 60, log: (e) => logs.push(e) });
+    gateway = createGateway({
+      upstreamUrl: `http://127.0.0.1:${pub}`,
+      adminUrl: `http://127.0.0.1:${adm}`,
+      corsCacheMs: 60,
+      log: (e) => logs.push(e),
+    });
     base = `http://127.0.0.1:${await listen(gateway)}`;
   });
   after(() => {
@@ -514,7 +571,16 @@ describe("per-client token CORS", () => {
   it("rejects malformed, null, path and substring origins", async () => {
     reset();
     await sleep(70);
-    for (const origin of ["null", "not a url", "", `${A}/path`, `${A}.evil.com`, `https://evil.com#${A}`, `https://x.${A.slice(8)}`, `${A}, ${B}`]) {
+    for (const origin of [
+      "null",
+      "not a url",
+      "",
+      `${A}/path`,
+      `${A}.evil.com`,
+      `https://evil.com#${A}`,
+      `https://x.${A.slice(8)}`,
+      `${A}, ${B}`,
+    ]) {
       assert.equal((await token({ origin, auth: basic("client-A") })).status, 403, JSON.stringify(origin));
     }
     assert.equal(tokenHits.length, 0);
@@ -603,7 +669,11 @@ describe("per-client token CORS", () => {
   it("writes no secrets, tokens or Authorization headers to the logs", async () => {
     reset();
     await sleep(70);
-    await token({ origin: B, auth: basic("client-A", "s3cr3t-Value"), body: "grant_type=authorization_code&code=AUTHCODE123&client_secret=s3cr3t-Value" });
+    await token({
+      origin: B,
+      auth: basic("client-A", "s3cr3t-Value"),
+      body: "grant_type=authorization_code&code=AUTHCODE123&client_secret=s3cr3t-Value",
+    });
     failAdmin = true;
     await sleep(70);
     await token({ origin: A, auth: basic("client-A", "s3cr3t-Value") });
@@ -621,8 +691,9 @@ describe("userinfo shaping (USERINFO_OMIT_CLAIMS)", () => {
   before(async () => {
     hydra = http.createServer((req, res) => {
       if (req.url !== "/userinfo") return res.end(`native:${req.url}`);
-      if (mode === "jwt") return res.setHeader("content-type", "application/jwt"), res.end("a.b.c");
-      if (mode === "401") return (res.statusCode = 401), res.setHeader("content-type", "application/json"), res.end('{"error":"invalid_token"}');
+      if (mode === "jwt") return (res.setHeader("content-type", "application/jwt"), res.end("a.b.c"));
+      if (mode === "401")
+        return ((res.statusCode = 401), res.setHeader("content-type", "application/json"), res.end('{"error":"invalid_token"}'));
       res.setHeader("content-type", "application/json; charset=utf-8");
       res.end(JSON.stringify(userinfo));
     });
@@ -642,7 +713,11 @@ describe("userinfo shaping (USERINFO_OMIT_CLAIMS)", () => {
   it("removes the configured claims (never sub) on both userinfo paths, GET and POST", async () => {
     mode = "json";
     const expected = { sub: "u-1", auth_time: 3, email: "a@b.c", name: "A B" };
-    for (const [path, method] of [["/connect/userinfo", "GET"], ["/userinfo", "GET"], ["/connect/userinfo", "POST"]]) {
+    for (const [path, method] of [
+      ["/connect/userinfo", "GET"],
+      ["/userinfo", "GET"],
+      ["/connect/userinfo", "POST"],
+    ]) {
       const res = await fetch(shapedBase + path, { method });
       assert.deepEqual(await res.json(), expected, `${method} ${path}`);
     }
@@ -680,7 +755,14 @@ describe("JWKS cache (JWKS_CACHE_SECONDS)", () => {
       res.end(KEYS);
     });
     const port = await listen(hydra);
-    const make = (jwksCacheMs) => createGateway({ upstreamUrl: `http://127.0.0.1:${port}`, adminUrl: "http://127.0.0.1:9", dynamicCors: false, jwksCacheMs, log: () => {} });
+    const make = (jwksCacheMs) =>
+      createGateway({
+        upstreamUrl: `http://127.0.0.1:${port}`,
+        adminUrl: "http://127.0.0.1:9",
+        dynamicCors: false,
+        jwksCacheMs,
+        log: () => {},
+      });
     cached = make(150);
     uncached = make(0);
     cachedBase = `http://127.0.0.1:${await listen(cached)}`;
@@ -720,7 +802,12 @@ describe("JWKS cache (JWKS_CACHE_SECONDS)", () => {
 
   it("proxies Hydra's answer when nothing is cached yet, and never caches errors", async () => {
     mode = "fail";
-    const fresh = createGateway({ upstreamUrl: `http://127.0.0.1:${hydra.address().port}`, adminUrl: "http://127.0.0.1:9", dynamicCors: false, log: () => {} });
+    const fresh = createGateway({
+      upstreamUrl: `http://127.0.0.1:${hydra.address().port}`,
+      adminUrl: "http://127.0.0.1:9",
+      dynamicCors: false,
+      log: () => {},
+    });
     const base = `http://127.0.0.1:${await listen(fresh)}`;
     try {
       const res = await fetch(`${base}/.well-known/openid-configuration/jwks`);
@@ -791,14 +878,24 @@ describe("upstream concurrency limit (UPSTREAM_MAX_INFLIGHT)", () => {
     });
     const port = await listen(hydra);
     const make = (queueTimeoutMs) =>
-      createGateway({ upstreamUrl: `http://127.0.0.1:${port}`, adminUrl: "http://127.0.0.1:9", dynamicCors: false, upstreamMaxInflight: 2, upstreamQueueTimeoutMs: queueTimeoutMs, log: () => {} });
+      createGateway({
+        upstreamUrl: `http://127.0.0.1:${port}`,
+        adminUrl: "http://127.0.0.1:9",
+        dynamicCors: false,
+        upstreamMaxInflight: 2,
+        upstreamQueueTimeoutMs: queueTimeoutMs,
+        log: () => {},
+      });
     const patient = make(5_000);
     const impatient = make(30);
     const pBase = `http://127.0.0.1:${await listen(patient)}`;
     const iBase = `http://127.0.0.1:${await listen(impatient)}`;
     try {
       const all = await Promise.all(Array.from({ length: 6 }, (_, i) => fetch(`${pBase}/userinfo?i=${i}`).then((r) => r.text())));
-      assert.deepEqual(all, Array.from({ length: 6 }, (_, i) => `ok:/userinfo?i=${i}`));
+      assert.deepEqual(
+        all,
+        Array.from({ length: 6 }, (_, i) => `ok:/userinfo?i=${i}`),
+      );
       assert.equal(maxOpen, 2, "never more than the limit open at Hydra");
 
       const results = await Promise.all(Array.from({ length: 4 }, () => fetch(`${iBase}/userinfo`)));

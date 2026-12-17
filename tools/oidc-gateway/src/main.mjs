@@ -29,11 +29,17 @@ export const configFromEnv = (env = process.env) => ({
   upstreamUrl: env.UPSTREAM_URL ?? "http://127.0.0.1:4446",
   adminUrl: env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:4445",
   introspectRequiredScope: env.INTROSPECT_REQUIRED_SCOPE ?? "",
-  corsAllowedOrigins: (env.CORS_ALLOWED_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean),
+  corsAllowedOrigins: (env.CORS_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
   corsCacheMs: numberFromEnv(env.CORS_CACHE_SECONDS, 30, 0) * 1000,
   dynamicCors: env.CORS_FROM_CLIENTS !== "false",
   statePadding: env.STATE_PADDING !== "false",
-  userinfoOmitClaims: (env.USERINFO_OMIT_CLAIMS ?? "").split(",").map((c) => c.trim()).filter(Boolean),
+  userinfoOmitClaims: (env.USERINFO_OMIT_CLAIMS ?? "")
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean),
   discoveryCacheMs: numberFromEnv(env.DISCOVERY_CACHE_SECONDS, 60, 0) * 1000,
   introspectCallerCacheMs: numberFromEnv(env.INTROSPECT_CALLER_CACHE_SECONDS, 30, 0) * 1000,
   jwksCacheMs: numberFromEnv(env.JWKS_CACHE_SECONDS, 30, 0) * 1000,
@@ -43,7 +49,10 @@ export const configFromEnv = (env = process.env) => ({
   upstreamTimeoutMs: numberFromEnv(env.UPSTREAM_TIMEOUT_MS, DEFAULT_UPSTREAM_TIMEOUT_MS, 1000, 120_000),
   // Token cache (src/token-cache.mjs): off | memory | store (Redis). Unset: store once CACHE_STORE_URL
   // is set (docker-compose), memory otherwise (a local gateway without Redis).
-  tokenCache: String(env.TOKEN_CACHE ?? "").trim().toLowerCase() || (env.CACHE_STORE_URL ? "store" : "memory"),
+  tokenCache:
+    String(env.TOKEN_CACHE ?? "")
+      .trim()
+      .toLowerCase() || (env.CACHE_STORE_URL ? "store" : "memory"),
   // Memory mode, and the memory fallback of store mode while the store is skipped.
   tokenCacheMs: numberFromEnv(env.TOKEN_CACHE_SECONDS, 5, 0) * 1000,
   tokenCacheUserinfo: env.TOKEN_CACHE_USERINFO !== "false",

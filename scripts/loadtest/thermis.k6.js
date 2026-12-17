@@ -66,7 +66,9 @@ const CODE_SCOPE = env("CODE_SCOPE", "openid profile email offline_access");
 const CODE_REDIRECT_URI = env("CODE_REDIRECT_URI", "https://loadtest.thermis.test/callback");
 const SESSION_FILE = env("SESSION_FILE", "");
 const SESSION = SESSION_FILE ? JSON.parse(open(SESSION_FILE)) : null;
-const CODE_CLIENT = env("CODE_CLIENT_ID", "") ? { clientId: env("CODE_CLIENT_ID", ""), clientSecret: env("CODE_CLIENT_SECRET", ""), appId: null } : null;
+const CODE_CLIENT = env("CODE_CLIENT_ID", "")
+  ? { clientId: env("CODE_CLIENT_ID", ""), clientSecret: env("CODE_CLIENT_SECRET", ""), appId: null }
+  : null;
 
 // Target RPS puncak (100%) per skenario; override dengan RPS_<NAMA>, mis. RPS_TOKEN=200.
 const PEAK = {
@@ -89,7 +91,12 @@ const REQUIREMENTS = {
   resource: CODE_CLIENT || SESSION ? null : "CODE_CLIENT_ID/CODE_CLIENT_SECRET atau SESSION_FILE kosong",
 };
 
-const requested = env("SCENARIO", "all") === "all" ? Object.keys(PEAK) : env("SCENARIO", "all").split(",").map((s) => s.trim());
+const requested =
+  env("SCENARIO", "all") === "all"
+    ? Object.keys(PEAK)
+    : env("SCENARIO", "all")
+        .split(",")
+        .map((s) => s.trim());
 const ACTIVE = requested.filter((name) => {
   if (!PEAK[name]) throw new Error(`SCENARIO tidak dikenal: ${name} (pilihan: ${Object.keys(PEAK).join(", ")}, all)`);
   if (REQUIREMENTS[name]) {
@@ -103,9 +110,7 @@ if (ACTIVE.length === 0) throw new Error("Tidak ada skenario yang bisa dijalanka
 // Profil = daftar step { ramp, hold, pct }: naik ke pct% dari PEAK selama `ramp`, tahan selama `hold`.
 const PROFILES = {
   smoke: [{ ramp: "5s", hold: "25s", pct: 2 }],
-  load: [
-    { ramp: "1m", hold: "5m", pct: 60 },
-  ],
+  load: [{ ramp: "1m", hold: "5m", pct: 60 }],
   stress: [
     { ramp: "10s", hold: "50s", pct: 10 },
     { ramp: "10s", hold: "50s", pct: 25 },
@@ -154,7 +159,9 @@ function scenarioConfig(name) {
 // Threshold per skenario x step: selain sebagai batas, ini memaksa k6 menampilkan sub-metrik
 // per step di ringkasan akhir (p95 & error rate tiap tingkat beban).
 const thresholds = {
-  http_req_failed: [{ threshold: `rate<${env("MAX_ERROR_RATE", "0.05")}`, abortOnFail: env("ABORT_ON_FAIL", "1") === "1", delayAbortEval: "30s" }],
+  http_req_failed: [
+    { threshold: `rate<${env("MAX_ERROR_RATE", "0.05")}`, abortOnFail: env("ABORT_ON_FAIL", "1") === "1", delayAbortEval: "30s" },
+  ],
   dropped_iterations: ["count>=0"],
 };
 for (const name of ACTIVE) {
@@ -226,7 +233,8 @@ export function setup() {
   }
   if (ACTIVE.includes("token")) {
     const t = clientCredentials({ name: "setup" });
-    if (t.status !== 200) fail(`client_credentials gagal (${t.status}): ${t.body}. Pastikan app bertipe WEB/M2M dengan grant client_credentials.`);
+    if (t.status !== 200)
+      fail(`client_credentials gagal (${t.status}): ${t.body}. Pastikan app bertipe WEB/M2M dengan grant client_credentials.`);
   }
   if (ACTIVE.includes("authorize")) {
     const r = startAuthorize(new http.CookieJar(), { name: "setup" });
@@ -261,17 +269,29 @@ export function teardown(data) {
 
 // ───────────────────────────── authorization_code & refresh_token ─────────────────────────────
 
-const adminHeaders = () => ({ cookie: `${SESSION.cookieName}=${SESSION.token}`, "x-csrf-token": SESSION.csrf, origin: SESSION.origin, "content-type": "application/json" });
+const adminHeaders = () => ({
+  cookie: `${SESSION.cookieName}=${SESSION.token}`,
+  "x-csrf-token": SESSION.csrf,
+  origin: SESSION.origin,
+  "content-type": "application/json",
+});
 
 /** Registers a temporary WEB application through the Thermis API (so the token hook sees a real app). */
 function registerCodeClient() {
   const h = { headers: adminHeaders(), tags: { name: "setup" } };
   const providers = http.get(`${API}/api/identity-providers`, h);
-  if (providers.status !== 200) fail(`GET /api/identity-providers -> ${providers.status}. Session admin tidak valid? Buat ulang admin-session.json.`);
+  if (providers.status !== 200)
+    fail(`GET /api/identity-providers -> ${providers.status}. Session admin tidak valid? Buat ulang admin-session.json.`);
   const local = providers.json().find((p) => p.type === "LOCAL");
   if (!local) fail("Provider LOCAL tidak ditemukan.");
   const body = {
-    general: { name: `LT code ${Date.now().toString(36)}`, type: "WEB", owner: "loadtest", businessDomain: "LoadTest", environment: "DEVELOPMENT" },
+    general: {
+      name: `LT code ${Date.now().toString(36)}`,
+      type: "WEB",
+      owner: "loadtest",
+      businessDomain: "LoadTest",
+      environment: "DEVELOPMENT",
+    },
     oauth: {
       tokenEndpointAuthMethod: "client_secret_basic",
       grantTypes: ["authorization_code", "refresh_token"],
@@ -299,10 +319,14 @@ const locationOf = (res) => res.headers.Location ?? res.headers.location ?? "";
 
 /** Hydra admin "accept" (what the login app does after a successful sign-in / consent). */
 function accept(kind, challenge, body, tags) {
-  const res = http.put(`${HYDRA_ADMIN}/admin/oauth2/auth/requests/${kind}/accept?${kind}_challenge=${encodeURIComponent(challenge)}`, JSON.stringify(body), {
-    headers: { "content-type": "application/json" },
-    tags: { name: `PUT hydra admin ${kind}/accept`, ...tags },
-  });
+  const res = http.put(
+    `${HYDRA_ADMIN}/admin/oauth2/auth/requests/${kind}/accept?${kind}_challenge=${encodeURIComponent(challenge)}`,
+    JSON.stringify(body),
+    {
+      headers: { "content-type": "application/json" },
+      tags: { name: `PUT hydra admin ${kind}/accept`, ...tags },
+    },
+  );
   hop.adminAccept.add(res.timings.duration);
   return res.status === 200 ? res.json("redirect_to") : null;
 }
@@ -328,7 +352,9 @@ function loginFlow(client, subject, tags) {
     ["nonce", randomString(24)],
     ["code_challenge", sha256(verifier, "base64rawurl")],
     ["code_challenge_method", "S256"],
-  ].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  ]
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("&");
 
   const a = get(`${GATEWAY}/connect/authorize?${q}`, "GET connect/authorize (code)");
   const loginChallenge = queryParam(locationOf(a), "login_challenge");
@@ -339,7 +365,12 @@ function loginFlow(client, subject, tags) {
   let loc = locationOf(next);
   const consentChallenge = queryParam(loc, "consent_challenge");
   if (consentChallenge) {
-    const afterConsent = accept("consent", consentChallenge, { grant_scope: CODE_SCOPE.split(" "), remember: false, session: { id_token: { email: `${subject}@loadtest.thermis.test` } } }, tags);
+    const afterConsent = accept(
+      "consent",
+      consentChallenge,
+      { grant_scope: CODE_SCOPE.split(" "), remember: false, session: { id_token: { email: `${subject}@loadtest.thermis.test` } } },
+      tags,
+    );
     if (!afterConsent) return { ok: false, reason: "accept consent gagal" };
     next = get(afterConsent, "GET authorize (consent_verifier)");
     loc = locationOf(next);
@@ -347,14 +378,20 @@ function loginFlow(client, subject, tags) {
   const code = queryParam(loc, "code");
   if (!code) return { ok: false, reason: `tidak ada code di redirect: ${next.status} ${loc.slice(0, 200)}` };
 
-  const t = http.post(`${GATEWAY}/connect/token`, { grant_type: "authorization_code", code, redirect_uri: CODE_REDIRECT_URI, code_verifier: verifier }, {
-    headers: { authorization: basicAuth(client) },
-    tags: { name: "POST connect/token (authorization_code)", ...tags },
-  });
+  const t = http.post(
+    `${GATEWAY}/connect/token`,
+    { grant_type: "authorization_code", code, redirect_uri: CODE_REDIRECT_URI, code_verifier: verifier },
+    {
+      headers: { authorization: basicAuth(client) },
+      tags: { name: "POST connect/token (authorization_code)", ...tags },
+    },
+  );
   hop.codeExchange.add(t.timings.duration);
-  if (!check(t, { "authorization_code -> 200": (r) => r.status === 200 })) return { ok: false, reason: `token -> ${t.status} ${String(t.body ?? "").slice(0, 200)}` };
+  if (!check(t, { "authorization_code -> 200": (r) => r.status === 200 }))
+    return { ok: false, reason: `token -> ${t.status} ${String(t.body ?? "").slice(0, 200)}` };
   const refreshToken = t.json("refresh_token");
-  if (!check(t, { "authorization_code -> refresh_token": () => !!refreshToken && !!t.json("id_token") })) return { ok: false, reason: "token tanpa refresh_token/id_token" };
+  if (!check(t, { "authorization_code -> refresh_token": () => !!refreshToken && !!t.json("id_token") }))
+    return { ok: false, reason: "token tanpa refresh_token/id_token" };
   return { ok: true, refreshToken, accessToken: t.json("access_token") };
 }
 
@@ -380,10 +417,14 @@ export function refresh(data) {
     }
     myRefreshToken = r.refreshToken;
   }
-  const res = http.post(`${GATEWAY}/connect/token`, { grant_type: "refresh_token", refresh_token: myRefreshToken }, {
-    headers: { authorization: basicAuth(data.code) },
-    tags: { name: "POST connect/token (refresh_token)" },
-  });
+  const res = http.post(
+    `${GATEWAY}/connect/token`,
+    { grant_type: "refresh_token", refresh_token: myRefreshToken },
+    {
+      headers: { authorization: basicAuth(data.code) },
+      tags: { name: "POST connect/token (refresh_token)" },
+    },
+  );
   hop.refresh.add(res.timings.duration);
   const next = res.status === 200 ? res.json("refresh_token") : null;
   const ok = check(res, { "refresh_token -> 200 + new refresh token": () => !!next });
@@ -420,7 +461,9 @@ function clientCredentials(tags) {
   const body = { grant_type: "client_credentials" };
   if (CC_SCOPE) body.scope = CC_SCOPE;
   return http.post(`${GATEWAY}/connect/token`, body, {
-    headers: { authorization: `Basic ${encoding.b64encode(`${encodeURIComponent(CC_CLIENT_ID)}:${encodeURIComponent(CC_CLIENT_SECRET)}`)}` },
+    headers: {
+      authorization: `Basic ${encoding.b64encode(`${encodeURIComponent(CC_CLIENT_ID)}:${encodeURIComponent(CC_CLIENT_SECRET)}`)}`,
+    },
     tags,
   });
 }
@@ -431,10 +474,14 @@ export function token(data) {
   let ok = observe(res, hop.token, 200, "token");
   if (ok && INTROSPECT) {
     const at = res.json("access_token");
-    const intro = http.post(`${GATEWAY}/connect/introspect`, { token: at }, {
-      headers: { authorization: `Bearer ${at}` },
-      tags: { name: "POST connect/introspect" },
-    });
+    const intro = http.post(
+      `${GATEWAY}/connect/introspect`,
+      { token: at },
+      {
+        headers: { authorization: `Bearer ${at}` },
+        tags: { name: "POST connect/introspect" },
+      },
+    );
     ok = observe(intro, hop.introspect, 200, "introspect") && check(intro, { "introspect active": (r) => r.json("active") === true }) && ok;
   }
   flowFailed.add(!ok, { flow: "token" });
@@ -444,8 +491,13 @@ export function resource(data) {
   tagStep(data);
   const at = data.tokens[Math.floor(Math.random() * data.tokens.length)];
   const bearer = { authorization: `Bearer ${at}` };
-  const intro = http.post(`${GATEWAY}/connect/introspect`, { token: at }, { headers: bearer, tags: { name: "POST connect/introspect (resource)" } });
-  let ok = observe(intro, hop.resourceIntrospect, 200, "introspect") && check(intro, { "introspect active": (r) => r.json("active") === true });
+  const intro = http.post(
+    `${GATEWAY}/connect/introspect`,
+    { token: at },
+    { headers: bearer, tags: { name: "POST connect/introspect (resource)" } },
+  );
+  let ok =
+    observe(intro, hop.resourceIntrospect, 200, "introspect") && check(intro, { "introspect active": (r) => r.json("active") === true });
   const ui = http.get(`${GATEWAY}/connect/userinfo`, { headers: bearer, tags: { name: "GET connect/userinfo" } });
   ok = observe(ui, hop.userinfo, 200, "userinfo") && check(ui, { "userinfo sub": (r) => !!r.json("sub") }) && ok;
   flowFailed.add(!ok, { flow: "resource" });
@@ -473,7 +525,9 @@ function startAuthorize(jar, tags) {
     ["nonce", randomString(24)],
     ["code_challenge", challenge],
     ["code_challenge_method", "S256"],
-  ].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  ]
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("&");
 
   const a = http.get(`${GATEWAY}/connect/authorize?${q}`, { redirects: 0, jar, tags: { name: "GET connect/authorize", ...tags } });
   hop.authorize.add(a.timings.duration);
@@ -529,7 +583,9 @@ export function handleSummary(data) {
     STEPS.forEach((s, i) => {
       const key = `hop_token_refresh{step:${i + 1}}`;
       const count = m[key] && m[key].values.count !== undefined ? m[key].values.count : null;
-      lines.push(`  ${String(i + 1).padStart(4)} ${String(count === null ? "-" : (count / durations[i]).toFixed(1)).padStart(10)} ${fmtMs(pick(key, "p(95)"))}${fmtMs(pick(key, "p(99)"))}`);
+      lines.push(
+        `  ${String(i + 1).padStart(4)} ${String(count === null ? "-" : (count / durations[i]).toFixed(1)).padStart(10)} ${fmtMs(pick(key, "p(95)"))}${fmtMs(pick(key, "p(99)"))}`,
+      );
     });
   }
   lines.push("", "══════ Per hop (bandingkan untuk menemukan komponen terlambat) ══════");
@@ -565,7 +621,8 @@ function textSummary(data) {
   for (const [key, metric] of Object.entries(data.metrics)) {
     if (key.includes("step:") || key.startsWith("hop_")) continue;
     const v = metric.values;
-    if (metric.type === "trend") out.push(`  ${key.padEnd(48)} avg=${v.avg.toFixed(1)} p95=${v["p(95)"].toFixed(1)} max=${v.max.toFixed(1)}`);
+    if (metric.type === "trend")
+      out.push(`  ${key.padEnd(48)} avg=${v.avg.toFixed(1)} p95=${v["p(95)"].toFixed(1)} max=${v.max.toFixed(1)}`);
     else if (metric.type === "rate") out.push(`  ${key.padEnd(48)} ${(v.rate * 100).toFixed(2)}%`);
     else if (metric.type === "counter") out.push(`  ${key.padEnd(48)} ${v.count} (${v.rate.toFixed(1)}/s)`);
   }

@@ -71,7 +71,16 @@ describe("duende-compat helpers", () => {
 
 describe("POST /api/PasswordHistory", () => {
   it("forwards Username/Password/ApiKey in any case and returns the stored row (Duende shape)", async () => {
-    historyResult = { outcome: "ok", row: { id: 7, username: "Budi@x.com", password: "AAAhash", createdDate: "2026-12-03T08:00:00.000Z", expiredDate: "2027-02-03T08:00:00.000Z" } };
+    historyResult = {
+      outcome: "ok",
+      row: {
+        id: 7,
+        username: "Budi@x.com",
+        password: "AAAhash",
+        createdDate: "2026-12-03T08:00:00.000Z",
+        expiredDate: "2027-02-03T08:00:00.000Z",
+      },
+    };
     const res = await post({ Username: "Budi@x.com", PASSWORD: "Pw#1", apiKey: "k" });
     expect(res.status).toBe(200);
     expect(lastHistoryCall).toEqual({ username: "Budi@x.com", password: "Pw#1", apiKey: "k" });
@@ -87,7 +96,12 @@ describe("POST /api/PasswordHistory", () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(Object.keys(body)).toEqual(["version", "status", "userMessage", "code", "requestId"]);
-    expect(body).toMatchObject({ version: "1.0.0", status: 409, code: "PASSWORD_SAME_AS_HISTORY", userMessage: "password can't be same from 3 previous one" });
+    expect(body).toMatchObject({
+      version: "1.0.0",
+      status: 409,
+      code: "PASSWORD_SAME_AS_HISTORY",
+      userMessage: "password can't be same from 3 previous one",
+    });
   });
 
   it("answers a bad API key with 401 ProblemDetails", async () => {
@@ -118,7 +132,11 @@ describe("GET /Account/ChangePassword and /Account/CallbackChangePassword", () =
   const changeUrl = (q: Record<string, string>) => `/Account/ChangePassword?${new URLSearchParams(q)}`;
 
   it("shows the Duende invalid page without clientid, for unknown clients and unregistered return URLs", async () => {
-    const cases: Record<string, string>[] = [{ email: "a@x.com", returnurl: RETURN }, { email: "a@x.com", returnurl: RETURN, clientid: "nope" }, { email: "a@x.com", returnurl: "https://evil.example/", clientid: "app-1" }];
+    const cases: Record<string, string>[] = [
+      { email: "a@x.com", returnurl: RETURN },
+      { email: "a@x.com", returnurl: RETURN, clientid: "nope" },
+      { email: "a@x.com", returnurl: "https://evil.example/", clientid: "app-1" },
+    ];
     for (const q of cases) {
       const res = await get(changeUrl(q));
       expect(res.status).toBe(200);

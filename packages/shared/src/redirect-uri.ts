@@ -26,11 +26,7 @@ function isIpLiteral(hostname: string): boolean {
  * OAuth 2.0 Security BCP). Hydra performs exact string matching at runtime; this
  * check stops unsafe values from ever being registered.
  */
-export function checkRedirectUri(
-  raw: string,
-  appType: ApplicationType,
-  environment: DeploymentEnvironment,
-): UriCheck {
+export function checkRedirectUri(raw: string, appType: ApplicationType, environment: DeploymentEnvironment): UriCheck {
   const uri = raw.trim();
   if (uri !== raw) return fail("Must not contain leading or trailing whitespace");
   if (uri.length > 2000) return fail("Too long");

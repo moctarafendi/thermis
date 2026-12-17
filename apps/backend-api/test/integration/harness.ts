@@ -44,15 +44,24 @@ export async function createHarness() {
       update: { status: "ACTIVE" },
     });
     const token = newSessionToken();
-    await ctx.db.adminSession.create({ data: { tokenHash: sha256(token), administratorId: admin.id, expiresAt: new Date(Date.now() + 3600_000) } });
+    await ctx.db.adminSession.create({
+      data: { tokenHash: sha256(token), administratorId: admin.id, expiresAt: new Date(Date.now() + 3600_000) },
+    });
     const cookie = `${env.SESSION_COOKIE_NAME}=${token}`;
     const csrf = csrfTokenFor(token);
     const agent = supertest(target);
     return {
       admin,
       get: (url: string) => agent.get(url).set("cookie", cookie),
-      post: (url: string, body?: object) => agent.post(url).set("cookie", cookie).set("x-csrf-token", csrf).set("origin", env.PORTAL_ORIGIN).send(body ?? {}),
-      put: (url: string, body: object) => agent.put(url).set("cookie", cookie).set("x-csrf-token", csrf).set("origin", env.PORTAL_ORIGIN).send(body),
+      post: (url: string, body?: object) =>
+        agent
+          .post(url)
+          .set("cookie", cookie)
+          .set("x-csrf-token", csrf)
+          .set("origin", env.PORTAL_ORIGIN)
+          .send(body ?? {}),
+      put: (url: string, body: object) =>
+        agent.put(url).set("cookie", cookie).set("x-csrf-token", csrf).set("origin", env.PORTAL_ORIGIN).send(body),
       del: (url: string) => agent.delete(url).set("cookie", cookie).set("x-csrf-token", csrf).set("origin", env.PORTAL_ORIGIN),
       rawPost: (url: string, body: object, headers: Record<string, string>) => {
         let r = agent.post(url).set("cookie", cookie);
@@ -75,10 +84,17 @@ async function ensureTestCatalog({ db }: AppContext) {
     create: { name: "Customer API", audience: "https://api.thermis.local/customer", description: "Integration-test resource" },
     update: {},
   });
-  for (const [name, displayName] of [["customer.read", "Read customer data"], ["customer.write", "Modify customer data"]] as const) {
+  for (const [name, displayName] of [
+    ["customer.read", "Read customer data"],
+    ["customer.write", "Modify customer data"],
+  ] as const) {
     await db.scope.upsert({ where: { name }, create: { name, displayName, kind: "RESOURCE", apiResourceId: res.id }, update: {} });
   }
   for (const name of ["customer:export", "customer:merge"]) {
-    await db.resourcePermission.upsert({ where: { apiResourceId_name: { apiResourceId: res.id, name } }, create: { apiResourceId: res.id, name }, update: {} });
+    await db.resourcePermission.upsert({
+      where: { apiResourceId_name: { apiResourceId: res.id, name } },
+      create: { apiResourceId: res.id, name },
+      update: {},
+    });
   }
 }

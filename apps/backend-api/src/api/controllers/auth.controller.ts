@@ -23,7 +23,11 @@ export function authController(svc: AdminSignInService, cookie: SessionCookieOpt
     // Rebuilt on the public portal origin: behind proxies the request URL differs from what Hydra used.
     const current = new URL(req.originalUrl, cookie.portalOrigin.replace(/\/$/, ""));
     current.pathname = "/api/auth/callback";
-    const result = await svc.completeLogin(req.query, current, { ipAddress: req.ip ?? null, userAgent: req.header("user-agent") ?? null, requestId: String(req.id) });
+    const result = await svc.completeLogin(req.query, current, {
+      ipAddress: req.ip ?? null,
+      userAgent: req.header("user-agent") ?? null,
+      requestId: String(req.id),
+    });
     if (!result.ok) return res.redirect(302, `/login?error=${encodeURIComponent(result.reason)}`);
     res.cookie(cookie.name, result.sessionToken, { ...cookieOpts, maxAge: cookie.ttlMs });
     res.redirect(302, result.returnTo);

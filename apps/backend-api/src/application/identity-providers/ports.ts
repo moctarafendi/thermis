@@ -55,7 +55,10 @@ export type SecretChange = { kind: "set"; envelope: string } | { kind: "clear" }
 
 /** Microsoft-specific settings stored next to the OIDC configuration. */
 export type TypeConfig =
-  | { kind: "entraId"; data: { tenantId: string; tenancy: "SINGLE_TENANT" | "MULTI_TENANT"; allowedTenantIds: string[]; cloudInstance: string } }
+  | {
+      kind: "entraId";
+      data: { tenantId: string; tenancy: "SINGLE_TENANT" | "MULTI_TENANT"; allowedTenantIds: string[]; cloudInstance: string };
+    }
   | { kind: "azureB2c"; data: { tenantName: string; tenantId: string; policy: string; customDomain: string | null } }
   | { kind: "externalId"; data: { tenantSubdomain: string; tenantId: string; customDomain: string | null } };
 

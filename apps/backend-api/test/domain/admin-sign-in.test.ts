@@ -1,6 +1,13 @@
 // Sign-in rules are pure functions: no Hydra or database needed.
 import { describe, expect, it } from "vitest";
-import { canClaimInvitation, isExpired, refusalReason, safeReturnTo, toSignInClaims, upstreamErrorReason } from "../../src/domain/auth/admin-sign-in.js";
+import {
+  canClaimInvitation,
+  isExpired,
+  refusalReason,
+  safeReturnTo,
+  toSignInClaims,
+  upstreamErrorReason,
+} from "../../src/domain/auth/admin-sign-in.js";
 
 describe("safeReturnTo", () => {
   it("keeps same-site portal paths", () => {
@@ -8,7 +15,17 @@ describe("safeReturnTo", () => {
     expect(safeReturnTo("/applications?tab=all&page=2")).toBe("/applications?tab=all&page=2");
   });
   it("falls back to / for anything that could leave the portal or hit the API", () => {
-    for (const v of ["//evil.example.com", "https://evil.example.com", "/api/applications", "javascript:alert(1)", "/a b", "", undefined, 42, ["/x"]]) {
+    for (const v of [
+      "//evil.example.com",
+      "https://evil.example.com",
+      "/api/applications",
+      "javascript:alert(1)",
+      "/a b",
+      "",
+      undefined,
+      42,
+      ["/x"],
+    ]) {
       expect(safeReturnTo(v), String(v)).toBe("/");
     }
   });
@@ -25,8 +42,18 @@ describe("callback", () => {
     expect(isExpired({ expiresAt: now }, now)).toBe(false);
   });
   it("normalises the ID token claims", () => {
-    expect(toSignInClaims({ sub: "s1", email: "Ana@Example.COM", email_verified: true, sid: "x" })).toEqual({ subject: "s1", email: "ana@example.com", emailVerified: true, sid: "x" });
-    expect(toSignInClaims({ sub: "s1", email_verified: "true", sid: 5 })).toEqual({ subject: "s1", email: null, emailVerified: false, sid: null });
+    expect(toSignInClaims({ sub: "s1", email: "Ana@Example.COM", email_verified: true, sid: "x" })).toEqual({
+      subject: "s1",
+      email: "ana@example.com",
+      emailVerified: true,
+      sid: "x",
+    });
+    expect(toSignInClaims({ sub: "s1", email_verified: "true", sid: 5 })).toEqual({
+      subject: "s1",
+      email: null,
+      emailVerified: false,
+      sid: null,
+    });
   });
 });
 

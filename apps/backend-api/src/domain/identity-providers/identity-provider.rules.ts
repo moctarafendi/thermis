@@ -38,7 +38,12 @@ export function slugInUseError(): AppError {
 /** A provider can only be deleted when no application and no e-mail domain uses it. */
 export function assertCanDelete(p: IdentityProvider, ownedDomains: string[]): void {
   if (p.applications.length) {
-    throw AppError.conflict(`Provider is assigned to ${p.applications.length} application(s): ${p.applications.map((a) => a.application.name).slice(0, 5).join(", ")}. Unassign it first.`);
+    throw AppError.conflict(
+      `Provider is assigned to ${p.applications.length} application(s): ${p.applications
+        .map((a) => a.application.name)
+        .slice(0, 5)
+        .join(", ")}. Unassign it first.`,
+    );
   }
   if (ownedDomains.length) {
     throw AppError.conflict(`Provider owns e-mail domains (${ownedDomains.join(", ")}). Remove or remap them first.`);
@@ -47,7 +52,12 @@ export function assertCanDelete(p: IdentityProvider, ownedDomains: string[]): vo
 
 /** URL-safe slug from a display name, e.g. "Contoso AD" → "contoso-ad". */
 export function slugify(s: string): string {
-  return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
+  return s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 50);
 }
 
 /** Slug candidates tried in order when the preferred one is taken: root, root-2, root-3, ... */
@@ -77,7 +87,12 @@ export function overallHealth(checks: ProviderCheck[]): HealthStatus {
 export function localStoreChecks(activeAccounts: number, lockedAccounts: number): ProviderCheck[] {
   return [
     { id: "store", label: "Local identity store", status: "pass", detail: "Database reachable" },
-    { id: "accounts", label: "Active accounts", status: activeAccounts > 0 ? "pass" : "warn", detail: `${activeAccounts} active, ${lockedAccounts} temporarily locked` },
+    {
+      id: "accounts",
+      label: "Active accounts",
+      status: activeAccounts > 0 ? "pass" : "warn",
+      detail: `${activeAccounts} active, ${lockedAccounts} temporarily locked`,
+    },
   ];
 }
 
@@ -120,7 +135,12 @@ export function manualMetadataRaw(input: GenericOidcData): Record<string, unknow
 }
 
 /** Same as `manualMetadataRaw`, from a stored configuration. */
-export function storedMetadataRaw(o: Pick<OidcConfig, "issuer" | "authorizationEndpoint" | "tokenEndpoint" | "jwksUri" | "userinfoEndpoint" | "endSessionEndpoint" | "usePkce">) {
+export function storedMetadataRaw(
+  o: Pick<
+    OidcConfig,
+    "issuer" | "authorizationEndpoint" | "tokenEndpoint" | "jwksUri" | "userinfoEndpoint" | "endSessionEndpoint" | "usePkce"
+  >,
+) {
   return {
     issuer: o.issuer,
     authorization_endpoint: o.authorizationEndpoint,
@@ -207,9 +227,25 @@ export function settingsOf(p: IdentityProvider): ProviderSettings {
           endSessionEndpoint: blank(o.endSessionEndpoint),
         }
       : null,
-    entraId: p.entraId ? { tenantId: p.entraId.tenantId, tenancy: p.entraId.tenancy, allowedTenantIds: p.entraId.allowedTenantIds, cloudInstance: p.entraId.cloudInstance } : null,
-    azureB2c: p.azureB2c ? { tenantName: p.azureB2c.tenantName, tenantId: p.azureB2c.tenantId, policy: p.azureB2c.policy, customDomain: blank(p.azureB2c.customDomain) } : null,
-    externalId: p.externalId ? { tenantSubdomain: p.externalId.tenantSubdomain, tenantId: p.externalId.tenantId, customDomain: blank(p.externalId.customDomain) } : null,
+    entraId: p.entraId
+      ? {
+          tenantId: p.entraId.tenantId,
+          tenancy: p.entraId.tenancy,
+          allowedTenantIds: p.entraId.allowedTenantIds,
+          cloudInstance: p.entraId.cloudInstance,
+        }
+      : null,
+    azureB2c: p.azureB2c
+      ? {
+          tenantName: p.azureB2c.tenantName,
+          tenantId: p.azureB2c.tenantId,
+          policy: p.azureB2c.policy,
+          customDomain: blank(p.azureB2c.customDomain),
+        }
+      : null,
+    externalId: p.externalId
+      ? { tenantSubdomain: p.externalId.tenantSubdomain, tenantId: p.externalId.tenantId, customDomain: blank(p.externalId.customDomain) }
+      : null,
   };
 }
 
@@ -233,7 +269,12 @@ export function settingsFromInput(input: IdentityProviderData, md: DiscoveredMet
     changePasswordUrl: blank(input.changePasswordUrl),
     claimMappings: sortedMappings(input.claimMappings),
     client: oidc
-      ? { clientId: oidc.clientId, scopes: oidc.scopes, tokenEndpointAuthMethod: authMethodOf(oidc), usePkce: oidc.type === "GENERIC_OIDC" ? oidc.usePkce : true }
+      ? {
+          clientId: oidc.clientId,
+          scopes: oidc.scopes,
+          tokenEndpointAuthMethod: authMethodOf(oidc),
+          usePkce: oidc.type === "GENERIC_OIDC" ? oidc.usePkce : true,
+        }
       : null,
     metadata:
       oidc && md
@@ -249,10 +290,21 @@ export function settingsFromInput(input: IdentityProviderData, md: DiscoveredMet
         : null,
     entraId:
       input.type === "ENTRA_ID"
-        ? { tenantId: input.tenantId, tenancy: input.tenancy, allowedTenantIds: input.allowedTenantIds.map((t) => t.toLowerCase()), cloudInstance: input.cloudInstance }
+        ? {
+            tenantId: input.tenantId,
+            tenancy: input.tenancy,
+            allowedTenantIds: input.allowedTenantIds.map((t) => t.toLowerCase()),
+            cloudInstance: input.cloudInstance,
+          }
         : null,
-    azureB2c: input.type === "AZURE_AD_B2C" ? { tenantName: input.tenantName, tenantId: input.tenantId, policy: input.policy, customDomain: blank(input.customDomain) } : null,
-    externalId: input.type === "ENTRA_EXTERNAL_ID" ? { tenantSubdomain: input.tenantSubdomain, tenantId: input.tenantId, customDomain: blank(input.customDomain) } : null,
+    azureB2c:
+      input.type === "AZURE_AD_B2C"
+        ? { tenantName: input.tenantName, tenantId: input.tenantId, policy: input.policy, customDomain: blank(input.customDomain) }
+        : null,
+    externalId:
+      input.type === "ENTRA_EXTERNAL_ID"
+        ? { tenantSubdomain: input.tenantSubdomain, tenantId: input.tenantId, customDomain: blank(input.customDomain) }
+        : null,
   };
 }
 

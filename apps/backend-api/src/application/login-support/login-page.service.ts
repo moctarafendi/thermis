@@ -76,9 +76,13 @@ export class LoginPageService {
     const p = row.provider;
 
     let lookup: "found" | "not_found" | "unavailable" | "skipped" = "skipped";
-    const target = p.userLookupEnabled && options.lookup !== false ? directoryTargetOf(p, (envelope) => this.vault.decrypt(envelope, secretContext(p.id))) : null;
+    const target =
+      p.userLookupEnabled && options.lookup !== false
+        ? directoryTargetOf(p, (envelope) => this.vault.decrypt(envelope, secretContext(p.id)))
+        : null;
     if (target) lookup = await this.directory.userExists(target, email);
-    else if (p.userLookupEnabled && options.lookup !== false) this.log.warn({ providerId: p.id }, "user lookup is enabled but the provider has no usable client credentials / tenant");
+    else if (p.userLookupEnabled && options.lookup !== false)
+      this.log.warn({ providerId: p.id }, "user lookup is enabled but the provider has no usable client credentials / tenant");
 
     return {
       result: "ok",

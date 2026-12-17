@@ -83,7 +83,11 @@ async function fakeRedis({ password = "" } = {}) {
           const px = args[2]?.toUpperCase() === "PX" ? Number(args[3]) : Infinity;
           data.set(args[0], { value: args[1], expiresAt: Date.now() + px });
           reply(s, "OK");
-        } else if (cmd === "DEL") reply(s, args.reduce((n, k) => n + (data.delete(k) ? 1 : 0), 0));
+        } else if (cmd === "DEL")
+          reply(
+            s,
+            args.reduce((n, k) => n + (data.delete(k) ? 1 : 0), 0),
+          );
         else reply(s, new Error(`ERR unknown command '${cmd}'`));
       }
     });
@@ -177,9 +181,16 @@ describe("Redis client", () => {
 
   it("authenticates, selects the database and runs pipelined commands", async () => {
     const client = createRespClient({ url: `${redis.url()}/3` });
-    const [set, got, missing] = await Promise.all([client.command("SET", "k1", "v1", "PX", 5000), client.command("GET", "k1"), client.command("GET", "nope")]);
+    const [set, got, missing] = await Promise.all([
+      client.command("SET", "k1", "v1", "PX", 5000),
+      client.command("GET", "k1"),
+      client.command("GET", "nope"),
+    ]);
     assert.deepEqual([set, got, missing], ["OK", "v1", null]);
-    assert.deepEqual(redis.commands.slice(0, 2), [["AUTH", "s3cret-pass"], ["SELECT", "3"]]);
+    assert.deepEqual(redis.commands.slice(0, 2), [
+      ["AUTH", "s3cret-pass"],
+      ["SELECT", "3"],
+    ]);
     assert.equal(await client.command("DEL", "k1", "k2"), 1);
     client.close();
   });
@@ -323,7 +334,14 @@ describe("token cache", () => {
 
     it("falls back to memory when the store fails, and pauses it once most calls fail", async () => {
       const logs = [];
-      const cache = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret, storeTimeoutMs: 50, breakerMinCalls: 3, log: (e) => logs.push(e) });
+      const cache = createTokenCache({
+        mode: "store",
+        storeUrl: redis.url(),
+        keySecret: secret,
+        storeTimeoutMs: 50,
+        breakerMinCalls: 3,
+        log: (e) => logs.push(e),
+      });
       await redis.stop();
       for (let i = 0; i < 3; i++) assert.equal(await cache.get("introspect", `t${i}`), null);
       assert.ok(logs.some((l) => l.level === "warn" && /using memory only/.test(l.msg)));
@@ -339,11 +357,23 @@ describe("token cache", () => {
     it("looks entries up with the revocation script, and a marker newer than the entry hides it", async () => {
       const cache = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret });
       const fetchedAt = Date.now() - 1_000;
-      await cache.set("introspect", "tok-1", { active: true, sub: "user-1" }, undefined, { subject: "user-1", clientId: "app-a", fetchedAt });
-      await cache.set("introspect", "tok-2", { active: true, sub: "user-2" }, undefined, { subject: "user-2", clientId: "app-b", fetchedAt });
+      await cache.set("introspect", "tok-1", { active: true, sub: "user-1" }, undefined, {
+        subject: "user-1",
+        clientId: "app-a",
+        fetchedAt,
+      });
+      await cache.set("introspect", "tok-2", { active: true, sub: "user-2" }, undefined, {
+        subject: "user-2",
+        clientId: "app-b",
+        fetchedAt,
+      });
       const other = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret }); // no memory copy
       assert.deepEqual(await other.get("introspect", "tok-1"), { active: true, sub: "user-1" });
-      assert.ok(redis.commands.some(([c, script, n, , prefix]) => c === "EVAL" && script === LOOKUP_SCRIPT && n === "1" && prefix === REVOKED_PREFIX));
+      assert.ok(
+        redis.commands.some(
+          ([c, script, n, , prefix]) => c === "EVAL" && script === LOOKUP_SCRIPT && n === "1" && prefix === REVOKED_PREFIX,
+        ),
+      );
       // A marker older than the entry changes nothing; one at or after its fetch time hides it.
       redis.data.set(`${REVOKED_PREFIX}s:${revocationHash(secret, "s", "user-1")}`, { value: String(fetchedAt - 1), expiresAt: Infinity });
       const third = createTokenCache({ mode: "store", storeUrl: redis.url(), keySecret: secret });
@@ -400,7 +430,16 @@ describe("token cache", () => {
       let t = 1_000_000;
       const logs = [];
       const { store, sent } = scripted();
-      const cache = createTokenCache({ mode: "store", store, keySecret: secret, breakerMinCalls: 6, breakerFailureRatio: 0.5, breakerWindowMs: 10_000, now: () => t, log: (e) => logs.push(e) });
+      const cache = createTokenCache({
+        mode: "store",
+        store,
+        keySecret: secret,
+        breakerMinCalls: 6,
+        breakerFailureRatio: 0.5,
+        breakerWindowMs: 10_000,
+        now: () => t,
+        log: (e) => logs.push(e),
+      });
       const drop = new Error("cache store connection closed");
       store.answer = async () => {
         throw drop;
@@ -462,7 +501,14 @@ describe("token cache", () => {
       store.ping = async () => {
         throw new Error("ECONNREFUSED");
       };
-      const cache = createTokenCache({ mode: "store", store, keySecret: secret, breakerMinCalls: 1, now: () => t, log: (e) => logs.push(e) });
+      const cache = createTokenCache({
+        mode: "store",
+        store,
+        keySecret: secret,
+        breakerMinCalls: 1,
+        now: () => t,
+        log: (e) => logs.push(e),
+      });
       await cache.get("introspect", "x"); // opens for 5 s
       for (const wait of [5_000, 10_000, 30_000]) {
         t += wait - 1;
@@ -548,7 +594,8 @@ describe("gateway with the token cache", () => {
     hydraPublic = http.createServer(async (req, res) => {
       if (req.url === "/userinfo") {
         userinfoCalls.push(req.headers.authorization);
-        if (!["Bearer live", "Bearer short"].includes(req.headers.authorization)) return (res.statusCode = 401), res.end('{"error":"invalid_token"}');
+        if (!["Bearer live", "Bearer short"].includes(req.headers.authorization))
+          return ((res.statusCode = 401), res.end('{"error":"invalid_token"}'));
         res.setHeader("content-type", "application/json");
         return res.end(JSON.stringify({ sub: "user-1", email: "a@b.c", internal: "x" }));
       }
@@ -564,11 +611,14 @@ describe("gateway with the token cache", () => {
       introspected.push(token);
       res.setHeader("content-type", "application/json");
       if (token === "caller") return res.end(JSON.stringify({ active: true, client_id: "api-resource" }));
-      if (token === "short") return res.end(JSON.stringify({ active: true, sub: "user-1", client_id: "app-a", exp: Math.floor(Date.now() / 1000) + 1 }));
+      if (token === "short")
+        return res.end(JSON.stringify({ active: true, sub: "user-1", client_id: "app-a", exp: Math.floor(Date.now() / 1000) + 1 }));
       if (token === "live" && !revoked.includes("live")) {
         const wanted = (form.get("scope") ?? "").split(" ").filter(Boolean);
         if (wanted.some((s) => !["orders.read", "openid"].includes(s))) return res.end(JSON.stringify({ active: false }));
-        return res.end(JSON.stringify({ active: true, sub: "user-1", scope: "openid orders.read", exp: Math.floor(Date.now() / 1000) + 3600 }));
+        return res.end(
+          JSON.stringify({ active: true, sub: "user-1", scope: "openid orders.read", exp: Math.floor(Date.now() / 1000) + 3600 }),
+        );
       }
       res.end(JSON.stringify({ active: false }));
     });
@@ -604,7 +654,10 @@ describe("gateway with the token cache", () => {
     const base = await start({ tokenCache: "off" });
     await introspect(base, "live");
     await introspect(base, "live");
-    assert.deepEqual(introspected.filter((t) => t === "live"), ["live", "live"]);
+    assert.deepEqual(
+      introspected.filter((t) => t === "live"),
+      ["live", "live"],
+    );
   });
 
   it("memory: an active token is answered from the cache, an inactive one never is", async () => {
@@ -613,7 +666,10 @@ describe("gateway with the token cache", () => {
     assert.equal((await introspect(base, "live")).active, true);
     assert.equal((await introspect(base, "nope")).active, false);
     assert.equal((await introspect(base, "nope")).active, false);
-    assert.deepEqual(introspected.filter((t) => t !== "caller"), ["live", "nope", "nope"]);
+    assert.deepEqual(
+      introspected.filter((t) => t !== "caller"),
+      ["live", "nope", "nope"],
+    );
   });
 
   it("serves a scope request from the cache only when the token has that scope", async () => {
@@ -621,7 +677,10 @@ describe("gateway with the token cache", () => {
     await introspect(base, "live");
     assert.equal((await introspect(base, "live", "orders.read")).active, true); // granted: cached
     assert.equal((await introspect(base, "live", "orders.write")).active, false); // not granted: Hydra decides
-    assert.deepEqual(introspected.filter((t) => t !== "caller"), ["live", "live"]);
+    assert.deepEqual(
+      introspected.filter((t) => t !== "caller"),
+      ["live", "live"],
+    );
   });
 
   it("a revocation through the gateway removes the token from the cache", async () => {
@@ -682,7 +741,10 @@ describe("gateway with the token cache", () => {
     const podB = await start(opts);
     assert.equal((await introspect(podA, "live")).active, true);
     assert.equal((await introspect(podB, "live")).active, true);
-    assert.deepEqual(introspected.filter((t) => t === "live"), ["live"]);
+    assert.deepEqual(
+      introspected.filter((t) => t === "live"),
+      ["live"],
+    );
   });
 
   it("store down: answers still come from Hydra", async () => {
@@ -708,15 +770,33 @@ describe("configuration (environment)", () => {
       [c.cacheStoreTtlMs, c.cacheStoreTimeoutMs, c.cacheBreakerWindowMs, c.cacheBreakerMinCalls, c.cacheBreakerFailureRatio],
       [300_000, 100, 10_000, 20, 0.5],
     );
-    const set = configFromEnv({ CACHE_STORE_TTL_SECONDS: "120", CACHE_STORE_TIMEOUT_MS: "250", CACHE_BREAKER_WINDOW_SECONDS: "30", CACHE_BREAKER_MIN_CALLS: "50", CACHE_BREAKER_FAILURE_RATIO: "0.8" });
-    assert.deepEqual([set.cacheStoreTtlMs, set.cacheStoreTimeoutMs, set.cacheBreakerWindowMs, set.cacheBreakerMinCalls, set.cacheBreakerFailureRatio], [120_000, 250, 30_000, 50, 0.8]);
+    const set = configFromEnv({
+      CACHE_STORE_TTL_SECONDS: "120",
+      CACHE_STORE_TIMEOUT_MS: "250",
+      CACHE_BREAKER_WINDOW_SECONDS: "30",
+      CACHE_BREAKER_MIN_CALLS: "50",
+      CACHE_BREAKER_FAILURE_RATIO: "0.8",
+    });
+    assert.deepEqual(
+      [set.cacheStoreTtlMs, set.cacheStoreTimeoutMs, set.cacheBreakerWindowMs, set.cacheBreakerMinCalls, set.cacheBreakerFailureRatio],
+      [120_000, 250, 30_000, 50, 0.8],
+    );
   });
 
   it("empty, invalid or out-of-range numbers fall back to the default (docker-compose passes unset as empty)", () => {
-    const c = configFromEnv({ CACHE_STORE_TIMEOUT_MS: "", CACHE_STORE_TTL_SECONDS: "abc", TOKEN_CACHE_SECONDS: "", UPSTREAM_QUEUE_TIMEOUT_MS: " " });
+    const c = configFromEnv({
+      CACHE_STORE_TIMEOUT_MS: "",
+      CACHE_STORE_TTL_SECONDS: "abc",
+      TOKEN_CACHE_SECONDS: "",
+      UPSTREAM_QUEUE_TIMEOUT_MS: " ",
+    });
     assert.deepEqual([c.cacheStoreTimeoutMs, c.cacheStoreTtlMs, c.tokenCacheMs, c.upstreamQueueTimeoutMs], [100, 300_000, 5_000, 5_000]);
     assert.equal(configFromEnv({ CACHE_STORE_TIMEOUT_MS: "0" }).cacheStoreTimeoutMs, 100, "0 would fail every lookup");
-    assert.equal(configFromEnv({ CACHE_STORE_TTL_SECONDS: "86400" }).cacheStoreTtlMs, 300_000, "above 1 hour: revocation markers live 24 h");
+    assert.equal(
+      configFromEnv({ CACHE_STORE_TTL_SECONDS: "86400" }).cacheStoreTtlMs,
+      300_000,
+      "above 1 hour: revocation markers live 24 h",
+    );
     assert.equal(configFromEnv({ TOKEN_CACHE_SECONDS: "0" }).tokenCacheMs, 0, "0 still turns the cache off");
   });
 
@@ -730,7 +810,16 @@ describe("configuration (environment)", () => {
 
   it("reads off/store and the store settings", () => {
     assert.equal(configFromEnv({ TOKEN_CACHE: "OFF" }).tokenCache, "off");
-    const c = configFromEnv({ TOKEN_CACHE: "store", CACHE_STORE_URL: "rediss://h:6380", CACHE_KEY_SECRET: "x", TOKEN_CACHE_SECONDS: "2", TOKEN_CACHE_USERINFO: "false" });
-    assert.deepEqual([c.tokenCache, c.cacheStoreUrl, c.cacheKeySecret, c.tokenCacheMs, c.tokenCacheUserinfo], ["store", "rediss://h:6380", "x", 2000, false]);
+    const c = configFromEnv({
+      TOKEN_CACHE: "store",
+      CACHE_STORE_URL: "rediss://h:6380",
+      CACHE_KEY_SECRET: "x",
+      TOKEN_CACHE_SECONDS: "2",
+      TOKEN_CACHE_USERINFO: "false",
+    });
+    assert.deepEqual(
+      [c.tokenCache, c.cacheStoreUrl, c.cacheKeySecret, c.tokenCacheMs, c.tokenCacheUserinfo],
+      ["store", "rediss://h:6380", "x", 2000, false],
+    );
   });
 });

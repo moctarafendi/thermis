@@ -41,7 +41,12 @@ export class LocalAccountService {
     const acc = await this.repository
       .create({ email: input.email, displayName: input.displayName, passwordHash: await this.hasher.hash(input.password) })
       .catch(onUniqueViolation(localAccountExistsError));
-    await this.repository.audit(actor, { action: "local_account.created", targetType: "local_account", targetId: acc.id, targetName: acc.email });
+    await this.repository.audit(actor, {
+      action: "local_account.created",
+      targetType: "local_account",
+      targetId: acc.id,
+      targetName: acc.email,
+    });
     return { id: acc.id, email: acc.email, displayName: acc.displayName };
   }
 
@@ -49,13 +54,23 @@ export class LocalAccountService {
   async resetPassword(id: string, password: string, actor: Actor): Promise<void> {
     const acc = await this.repository.setPassword(id, await this.hasher.hash(password), new Date());
     if (!acc) throw AppError.notFound("Local account");
-    await this.repository.audit(actor, { action: "local_account.password_reset", targetType: "local_account", targetId: id, targetName: acc.email });
+    await this.repository.audit(actor, {
+      action: "local_account.password_reset",
+      targetType: "local_account",
+      targetId: id,
+      targetName: acc.email,
+    });
   }
 
   /** Enables or disables the account; either way the failed-attempt lock is cleared. */
   async setStatus(id: string, status: "ACTIVE" | "DISABLED", actor: Actor): Promise<void> {
     const acc = await this.repository.setStatus(id, status);
     if (!acc) throw AppError.notFound("Local account");
-    await this.repository.audit(actor, { action: `local_account.${status === "ACTIVE" ? "enabled" : "disabled"}`, targetType: "local_account", targetId: id, targetName: acc.email });
+    await this.repository.audit(actor, {
+      action: `local_account.${status === "ACTIVE" ? "enabled" : "disabled"}`,
+      targetType: "local_account",
+      targetId: id,
+      targetName: acc.email,
+    });
   }
 }

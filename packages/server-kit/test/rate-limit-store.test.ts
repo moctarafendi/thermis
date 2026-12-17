@@ -78,7 +78,12 @@ describe("shared rate-limit store", () => {
     const redis = fakeRedis();
     redis.setDown(true);
     const errors: Error[] = [];
-    const stores = createRateLimitStores({ url: "redis://redis:6379", service: "auth", createClient: () => redis as never, onError: (e) => errors.push(e) });
+    const stores = createRateLimitStores({
+      url: "redis://redis:6379",
+      service: "auth",
+      createClient: () => redis as never,
+      onError: (e) => errors.push(e),
+    });
     const url = await instance(stores.options("login"));
     const statuses = [];
     for (let i = 0; i < 5; i++) statuses.push((await fetch(url)).status);

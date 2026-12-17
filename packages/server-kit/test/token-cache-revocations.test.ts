@@ -35,7 +35,12 @@ describe("token cache revocation markers", () => {
 
   it("writes the revocation time plus the clock margin, kept for 24 hours", async () => {
     const store = fakeStore();
-    const marks = createTokenCacheRevocations({ url: "redis://redis:6379/0", keySecret: secret, now: () => 1_000_000, createClient: () => store as never });
+    const marks = createTokenCacheRevocations({
+      url: "redis://redis:6379/0",
+      keySecret: secret,
+      now: () => 1_000_000,
+      createClient: () => store as never,
+    });
     expect(await marks.revokeSubject("user-1")).toBe(true);
     expect(await marks.revokeClient("app-a")).toBe(true);
     expect(store.sets).toEqual([
@@ -48,7 +53,12 @@ describe("token cache revocation markers", () => {
   it("never throws when the store is down: reports and returns false", async () => {
     const store = fakeStore();
     const errors: string[] = [];
-    const marks = createTokenCacheRevocations({ url: "redis://redis:6379/0", keySecret: secret, createClient: () => store as never, onError: (e, ctx) => errors.push(`${ctx.kind}:${e.message}`) });
+    const marks = createTokenCacheRevocations({
+      url: "redis://redis:6379/0",
+      keySecret: secret,
+      createClient: () => store as never,
+      onError: (e, ctx) => errors.push(`${ctx.kind}:${e.message}`),
+    });
     store.setDown(true);
     expect(await marks.revokeSubject("user-1")).toBe(false);
     expect(errors).toEqual(["s:Connection is closed."]);

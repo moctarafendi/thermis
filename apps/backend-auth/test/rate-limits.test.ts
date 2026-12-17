@@ -30,7 +30,12 @@ afterAll(() => server.close());
 const statuses = async (path: string, n: number) => {
   const out: number[] = [];
   for (let i = 0; i < n; i++) {
-    const res = await fetch(base + path, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "x=1" });
+    const res = await fetch(base + path, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "x=1",
+    });
     out.push(res.status);
   }
   return out;

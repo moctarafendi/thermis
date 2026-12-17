@@ -53,8 +53,14 @@ describe.skipIf(!integrationEnabled)("reconciliation", () => {
     stale = await register(`IT Recon Stale ${suffix}`);
     await h.ctx.hydra.deleteClient(missing.clientId);
     // an explicit updatedAt overrides @updatedAt; time computed in JS (the column is UTC, the DB session is not)
-    await h.ctx.db.application.update({ where: { id: stale.id }, data: { status: "PROVISIONING", updatedAt: new Date(Date.now() - 11 * 60_000) } });
-    const orphan = await h.ctx.hydra.createClient({ client_name: `IT Orphan ${suffix}`, metadata: { thermis: { managed: true, applicationId: "00000000-0000-4000-8000-000000000000" } } });
+    await h.ctx.db.application.update({
+      where: { id: stale.id },
+      data: { status: "PROVISIONING", updatedAt: new Date(Date.now() - 11 * 60_000) },
+    });
+    const orphan = await h.ctx.hydra.createClient({
+      client_name: `IT Orphan ${suffix}`,
+      metadata: { thermis: { managed: true, applicationId: "00000000-0000-4000-8000-000000000000" } },
+    });
     orphanId = orphan.client_id!;
     hydraClients.push(orphanId);
     const unmanaged = await h.ctx.hydra.createClient({ client_name: `IT Unmanaged ${suffix}` });
@@ -64,12 +70,28 @@ describe.skipIf(!integrationEnabled)("reconciliation", () => {
     const res = await admin.post("/api/reconciliation/run");
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const report = res.body;
-    expect(Object.keys(report).sort()).toEqual(["checkedAt", "drifted", "inSync", "missingInHydra", "orphanedInHydra", "staleProvisioning", "unmanagedInHydra"]);
+    expect(Object.keys(report).sort()).toEqual([
+      "checkedAt",
+      "drifted",
+      "inSync",
+      "missingInHydra",
+      "orphanedInHydra",
+      "staleProvisioning",
+      "unmanagedInHydra",
+    ]);
     expect(Date.parse(report.checkedAt)).toBeGreaterThan(Date.now() - 60_000);
     expect(report.inSync).toBeGreaterThanOrEqual(2);
 
-    expect(report.missingInHydra).toContainEqual({ applicationId: missing.id, name: `IT Recon Missing ${suffix}`, clientId: missing.clientId });
-    expect(report.orphanedInHydra).toContainEqual({ clientId: orphanId, clientName: `IT Orphan ${suffix}`, applicationId: "00000000-0000-4000-8000-000000000000" });
+    expect(report.missingInHydra).toContainEqual({
+      applicationId: missing.id,
+      name: `IT Recon Missing ${suffix}`,
+      clientId: missing.clientId,
+    });
+    expect(report.orphanedInHydra).toContainEqual({
+      clientId: orphanId,
+      clientName: `IT Orphan ${suffix}`,
+      applicationId: "00000000-0000-4000-8000-000000000000",
+    });
     expect(report.unmanagedInHydra).toContainEqual({ clientId: unmanagedId, clientName: `IT Unmanaged ${suffix}` });
     expect(report.staleProvisioning).toContainEqual({ applicationId: stale.id, name: `IT Recon Stale ${suffix}` });
     for (const list of [report.drifted, report.missingInHydra, report.staleProvisioning]) {
@@ -78,9 +100,15 @@ describe.skipIf(!integrationEnabled)("reconciliation", () => {
 
     expect(await syncOf(inSync.id)).toMatchObject({ syncStatus: "IN_SYNC", syncDetail: null, lastSyncedAt: expect.any(Date) });
     expect(await syncOf(missing.id)).toMatchObject({ syncStatus: "MISSING_IN_HYDRA", syncDetail: "Client not found in Hydra" });
-    expect(await h.ctx.db.application.findUniqueOrThrow({ where: { id: stale.id } })).toMatchObject({ status: "FAILED", statusReason: "Provisioning did not complete; re-save to retry" });
+    expect(await h.ctx.db.application.findUniqueOrThrow({ where: { id: stale.id } })).toMatchObject({
+      status: "FAILED",
+      statusReason: "Provisioning did not complete; re-save to retry",
+    });
 
-    const entry = await h.ctx.db.auditLog.findFirstOrThrow({ where: { action: "reconciliation.run", actorEmail: "it-super@thermis.test" }, orderBy: { createdAt: "desc" } });
+    const entry = await h.ctx.db.auditLog.findFirstOrThrow({
+      where: { action: "reconciliation.run", actorEmail: "it-super@thermis.test" },
+      orderBy: { createdAt: "desc" },
+    });
     expect(entry.targetType).toBe("system");
     expect(entry.details).toEqual({
       inSync: report.inSync,
@@ -126,7 +154,9 @@ describe.skipIf(!integrationEnabled)("reconciliation", () => {
 
     const gone = await admin.post(`/api/reconciliation/applications/${missing.id}/restore`);
     expect(gone.status).toBe(409);
-    expect(gone.body.error.message).toBe("The client is missing in Hydra. Delete and re-register the application, or restore Hydra from backup.");
+    expect(gone.body.error.message).toBe(
+      "The client is missing in Hydra. Delete and re-register the application, or restore Hydra from backup.",
+    );
     expect(await h.ctx.db.auditLog.count({ where: { action: "reconciliation.restore", targetId: missing.id } })).toBe(0);
 
     await h.ctx.db.configurationHistory.deleteMany({ where: { entityType: "APPLICATION", entityId: inSync.id } });
@@ -139,7 +169,10 @@ describe.skipIf(!integrationEnabled)("reconciliation", () => {
     // the "stale" app is FAILED now but its Hydra client still exists: change it outside Thermis, then restore
     await h.ctx.hydra.patchClient(stale.clientId, [{ op: "replace", path: "/client_name", value: "changed outside" }]);
     const app = await h.ctx.db.application.findUniqueOrThrow({ where: { id: stale.id } });
-    const versions = await h.ctx.db.configurationHistory.findMany({ where: { entityType: "APPLICATION", entityId: stale.id }, orderBy: { version: "desc" } });
+    const versions = await h.ctx.db.configurationHistory.findMany({
+      where: { entityType: "APPLICATION", entityId: stale.id },
+      orderBy: { version: "desc" },
+    });
     const res = await admin.post(`/api/reconciliation/applications/${stale.id}/restore`);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.id ?? res.body.application?.id).toBe(stale.id);

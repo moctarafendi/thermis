@@ -62,9 +62,11 @@ export class ApplicationProvisioner {
         });
       });
     } catch (err) {
-      await this.clients.deleteClient(clientId).catch((e) =>
-        this.logger.error({ err: e, clientId }, "compensation failed: Hydra client left orphaned; reconciliation will report it"),
-      );
+      await this.clients
+        .deleteClient(clientId)
+        .catch((e) =>
+          this.logger.error({ err: e, clientId }, "compensation failed: Hydra client left orphaned; reconciliation will report it"),
+        );
       await this.markFailed(applicationId, err);
       await this.auditTrail.recordFailure(actor, failure, err);
       throw err;

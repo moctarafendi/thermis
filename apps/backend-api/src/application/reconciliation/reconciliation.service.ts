@@ -59,7 +59,8 @@ export class ReconciliationService {
     for (const c of hydraClients) {
       if (known.has(c.client_id!)) continue;
       const meta = managedMetadataOf(c);
-      if (meta?.managed) report.orphanedInHydra.push({ clientId: c.client_id!, clientName: c.client_name ?? "", applicationId: meta.applicationId ?? null });
+      if (meta?.managed)
+        report.orphanedInHydra.push({ clientId: c.client_id!, clientName: c.client_name ?? "", applicationId: meta.applicationId ?? null });
       else report.unmanagedInHydra.push({ clientId: c.client_id!, clientName: c.client_name ?? "" });
     }
 
@@ -72,7 +73,13 @@ export class ReconciliationService {
       await this.repository.audit(actor, {
         action: "reconciliation.run",
         targetType: "system",
-        details: { inSync: report.inSync, drifted: report.drifted.length, missing: report.missingInHydra.length, orphaned: report.orphanedInHydra.length, stale: report.staleProvisioning.length },
+        details: {
+          inSync: report.inSync,
+          drifted: report.drifted.length,
+          missing: report.missingInHydra.length,
+          orphaned: report.orphanedInHydra.length,
+          stale: report.staleProvisioning.length,
+        },
       });
     }
     return report;
@@ -85,7 +92,13 @@ export class ReconciliationService {
     const restorable = await this.lastRestorable(applicationId);
     if (!restorable) throw nothingToRestoreError();
     if (!(await this.hydra.getClient(app.hydraClientId))) throw clientMissingError();
-    await this.repository.audit(actor, { action: "reconciliation.restore", targetType: "application", targetId: applicationId, targetName: app.name, details: { fromVersion: restorable.version } });
+    await this.repository.audit(actor, {
+      action: "reconciliation.restore",
+      targetType: "application",
+      targetId: applicationId,
+      targetName: app.name,
+      details: { fromVersion: restorable.version },
+    });
     return this.applications.update(applicationId, restorable.data, app.version, actor);
   }
 
@@ -94,7 +107,12 @@ export class ReconciliationService {
     const live = known ? null : await this.hydra.getClient(clientId);
     assertCanDeleteOrphan(known, !!live, live ? managedMetadataOf(live) : undefined);
     await this.hydra.deleteClient(clientId);
-    await this.repository.audit(actor, { action: "reconciliation.orphan_deleted", targetType: "oauth_client", targetId: clientId, targetName: live!.client_name ?? null });
+    await this.repository.audit(actor, {
+      action: "reconciliation.orphan_deleted",
+      targetType: "oauth_client",
+      targetId: clientId,
+      targetName: live!.client_name ?? null,
+    });
   }
 
   /** Newest history version whose `application` part is still a valid input (older formats are skipped). */

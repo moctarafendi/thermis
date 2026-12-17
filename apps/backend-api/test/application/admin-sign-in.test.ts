@@ -10,7 +10,9 @@ const callback = new URL("http://portal/api/auth/callback?code=c&state=s1");
 
 function setup(opts: { claims?: Record<string, unknown> & { sub: string }; oidcFails?: boolean; admins?: SignInCandidate[] } = {}) {
   const events: string[] = [];
-  const txs = new Map<string, LoginTransaction>([["s1", { id: "s1", codeVerifier: "v", nonce: "n", returnTo: "/apps", expiresAt: new Date(Date.now() + 60_000) }]]);
+  const txs = new Map<string, LoginTransaction>([
+    ["s1", { id: "s1", codeVerifier: "v", nonce: "n", returnTo: "/apps", expiresAt: new Date(Date.now() + 60_000) }],
+  ]);
   const admins = [...(opts.admins ?? [])];
   const sessions: object[] = [];
   const audits: { actor: object; entry: Record<string, unknown> }[] = [];
@@ -42,7 +44,15 @@ function setup(opts: { claims?: Record<string, unknown> & { sub: string }; oidcF
     revokeSession: async (id) => void events.push(`revoke:${id}`),
     audit: async (actor, entry) => void audits.push({ actor, entry: entry as unknown as Record<string, unknown> }),
   };
-  const svc = new AdminSignInService(oidc, store, repo, { create: () => ({ token: "tok", hash: "hash-of-tok" }) }, 3600_000, { warn: () => events.push("warn") }, 600_000);
+  const svc = new AdminSignInService(
+    oidc,
+    store,
+    repo,
+    { create: () => ({ token: "tok", hash: "hash-of-tok" }) },
+    3600_000,
+    { warn: () => events.push("warn") },
+    600_000,
+  );
   return { svc, events, txs, admins, sessions, audits };
 }
 
@@ -66,24 +76,47 @@ describe("AdminSignInService", () => {
   });
 
   it("opens a session for an active administrator: hash stored, user agent trimmed, token returned", async () => {
-    const { svc, sessions, audits, events } = setup({ claims: { sub: "sub-1", sid: "sid-1" }, admins: [{ id: "a1", email: "a@x", subject: "sub-1", status: "ACTIVE" }] });
+    const { svc, sessions, audits, events } = setup({
+      claims: { sub: "sub-1", sid: "sid-1" },
+      admins: [{ id: "a1", email: "a@x", subject: "sub-1", status: "ACTIVE" }],
+    });
     expect(await svc.completeLogin({ state: "s1" }, callback, request)).toEqual({ ok: true, returnTo: "/apps", sessionToken: "tok" });
-    expect(sessions).toEqual([{ tokenHash: "hash-of-tok", administratorId: "a1", hydraSid: "sid-1", ipAddress: "10.1.1.1", userAgent: "ua".repeat(150), expiresAt: expect.any(Date) }]);
+    expect(sessions).toEqual([
+      {
+        tokenHash: "hash-of-tok",
+        administratorId: "a1",
+        hydraSid: "sid-1",
+        ipAddress: "10.1.1.1",
+        userAgent: "ua".repeat(150),
+        expiresAt: expect.any(Date),
+      },
+    ]);
     expect(events).toContain("lastLogin");
-    expect(audits).toEqual([{ actor: expect.objectContaining({ id: "a1", email: "a@x", requestId: "r1" }), entry: { action: "admin.login", targetType: "administrator", targetId: "a1", targetName: "a@x" } }]);
+    expect(audits).toEqual([
+      {
+        actor: expect.objectContaining({ id: "a1", email: "a@x", requestId: "r1" }),
+        entry: { action: "admin.login", targetType: "administrator", targetId: "a1", targetName: "a@x" },
+      },
+    ]);
   });
 
   it("refuses a token without e-mail for an unknown subject and audits the subject", async () => {
     const { svc, sessions, audits } = setup({ claims: { sub: "nobody" } });
     expect(await svc.completeLogin({ state: "s1" }, callback, request)).toEqual({ ok: false, reason: "not_authorized" });
     expect(sessions).toEqual([]);
-    expect(audits[0]!.entry).toMatchObject({ outcome: "FAILURE", targetName: null, details: { reason: "not an administrator", subject: "nobody" } });
+    expect(audits[0]!.entry).toMatchObject({
+      outcome: "FAILURE",
+      targetName: null,
+      details: { reason: "not an administrator", subject: "nobody" },
+    });
     expect(audits[0]!.actor).toMatchObject({ id: null, email: null });
   });
 
   it("logs out: revokes the session and audits before returning Hydra's end-session URL", async () => {
     const { svc, events, audits } = setup();
-    expect(await svc.logout({ sessionId: "sess", adminId: "a1", email: "a@x" }, { ipAddress: null, requestId: "r2" })).toBe("https://hydra/logout");
+    expect(await svc.logout({ sessionId: "sess", adminId: "a1", email: "a@x" }, { ipAddress: null, requestId: "r2" })).toBe(
+      "https://hydra/logout",
+    );
     expect(events).toEqual(["revoke:sess"]);
     expect(audits[0]!.entry).toMatchObject({ action: "admin.logout", targetId: "a1" });
     expect(await setup().svc.logout(null, { ipAddress: null, requestId: "r3" })).toBe("https://hydra/logout");

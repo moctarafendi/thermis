@@ -15,7 +15,9 @@ export function administratorsController(admins: AdministratorService, localAcco
 
   r.get("/roles", requirePermission("administrators:read"), (_req, res) => res.json(admins.roles()));
   r.get("/", requirePermission("administrators:read"), async (_req, res) => res.json(await admins.list()));
-  r.post("/", requirePermission("administrators:manage"), async (req, res) => res.status(201).json(await admins.invite(parse(administratorInputSchema, req.body), actorOf(req))));
+  r.post("/", requirePermission("administrators:manage"), async (req, res) =>
+    res.status(201).json(await admins.invite(parse(administratorInputSchema, req.body), actorOf(req))),
+  );
   r.put("/:id", requirePermission("administrators:manage"), async (req, res) => {
     const id = uuidParam(req);
     await admins.update(id, parse(administratorUpdateSchema, req.body), callerOf(req), actorOf(req));

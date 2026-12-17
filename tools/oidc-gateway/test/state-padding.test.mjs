@@ -26,10 +26,12 @@ const fakeHydra = (seen) =>
 
 const call = (base, path) =>
   new Promise((resolve, reject) => {
-    http.get(base + path, (res) => {
-      res.resume();
-      res.on("end", () => resolve({ status: res.statusCode, location: res.headers.location }));
-    }).on("error", reject);
+    http
+      .get(base + path, (res) => {
+        res.resume();
+        res.on("end", () => resolve({ status: res.statusCode, location: res.headers.location }));
+      })
+      .on("error", reject);
   });
 
 describe("padState / restoreState", () => {

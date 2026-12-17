@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { reauthenticationUrl } from "../src/domain/reauth.js";
 
-const base = "http://localhost:4444/oauth2/auth?response_type=code&client_id=portal&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&scope=openid&state=abc12345xyz";
+const base =
+  "http://localhost:4444/oauth2/auth?response_type=code&client_id=portal&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&scope=openid&state=abc12345xyz";
 
 describe("reauthenticationUrl", () => {
   it("adds prompt=login and keeps every other parameter", () => {
@@ -27,6 +28,8 @@ describe("reauthenticationUrl", () => {
     expect(reauthenticationUrl("not a url")).toBeNull();
   });
   it("works when Hydra is served under a path prefix", () => {
-    expect(reauthenticationUrl("https://id.example.com/hydra/oauth2/auth?client_id=a")).toBe("https://id.example.com/hydra/oauth2/auth?client_id=a&prompt=login");
+    expect(reauthenticationUrl("https://id.example.com/hydra/oauth2/auth?client_id=a")).toBe(
+      "https://id.example.com/hydra/oauth2/auth?client_id=a&prompt=login",
+    );
   });
 });

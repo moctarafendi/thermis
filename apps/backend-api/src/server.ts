@@ -2,7 +2,15 @@ import { loadEnv } from "./config/env.js";
 import type { AppContext } from "./context.js";
 import { createApiApp, createInternalApp } from "./app.js";
 import { HydraAdmin } from "./hydra/hydra-admin.js";
-import { createRateLimitStores, createTokenCacheRevocations, MetricsRegistry, proxySettings, registerProcessMetrics, setOutboundTrace, startMetricsServer } from "@thermis/server-kit";
+import {
+  createRateLimitStores,
+  createTokenCacheRevocations,
+  MetricsRegistry,
+  proxySettings,
+  registerProcessMetrics,
+  setOutboundTrace,
+  startMetricsServer,
+} from "@thermis/server-kit";
 import { createServiceLogger } from "./lib/logger.js";
 import { outlastClientKeepAlive } from "./lib/keep-alive.js";
 import { createPrisma } from "./lib/prisma.js";
@@ -14,10 +22,15 @@ const env = loadEnv();
 const logger = createServiceLogger(process.env, env.NODE_ENV === "development");
 
 // Every outbound request (discovery, JWKS, token endpoint probes, directory lookups): host, path, direct or via proxy, status, time.
-setOutboundTrace((e) => (e.error ? logger.warn({ outbound: e }, "outbound request failed") : logger.info({ outbound: e }, "outbound request")));
+setOutboundTrace((e) =>
+  e.error ? logger.warn({ outbound: e }, "outbound request failed") : logger.info({ outbound: e }, "outbound request"),
+);
 try {
   const proxy = proxySettings();
-  logger.info(proxy ? { proxy: new URL(proxy.uri).host, noProxy: proxy.noProxy, allowedHosts: proxy.allowedHosts } : { proxy: null }, "outbound proxy configuration");
+  logger.info(
+    proxy ? { proxy: new URL(proxy.uri).host, noProxy: proxy.noProxy, allowedHosts: proxy.allowedHosts } : { proxy: null },
+    "outbound proxy configuration",
+  );
 } catch (err) {
   logger.error({ err: (err as Error).message }, "invalid outbound proxy configuration");
 }
@@ -43,7 +56,10 @@ const ctx: AppContext = {
     url: env.TOKEN_CACHE_STORE_URL,
     keySecret: env.TOKEN_CACHE_KEY_SECRET,
     onError: (err, { kind }) =>
-      logger.warn({ err: err.message, target: kind === "s" ? "subject" : "client" }, "token cache revocation marker not written: the gateway may serve cached answers until its cache TTL"),
+      logger.warn(
+        { err: err.message, target: kind === "s" ? "subject" : "client" },
+        "token cache revocation marker not written: the gateway may serve cached answers until its cache TTL",
+      ),
   }),
 };
 logger.info({ mode: ctx.rateLimits!.mode }, "rate-limit counters");

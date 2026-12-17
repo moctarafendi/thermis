@@ -25,9 +25,14 @@ export function usesClientSecret(method: string): boolean {
 export function assertCanUpdate(app: Application, data: ApplicationData, expectedVersion: number): void {
   if (app.version !== expectedVersion) throw AppError.versionConflict();
   if (app.type !== data.general.type) {
-    throw AppError.validation([{ path: "general.type", message: "The application type cannot be changed. Register a new application instead." }]);
+    throw AppError.validation([
+      { path: "general.type", message: "The application type cannot be changed. Register a new application instead." },
+    ]);
   }
-  if (app.oauthClient && usesClientSecret(data.oauth.tokenEndpointAuthMethod) !== usesClientSecret(app.oauthClient.tokenEndpointAuthMethod)) {
+  if (
+    app.oauthClient &&
+    usesClientSecret(data.oauth.tokenEndpointAuthMethod) !== usesClientSecret(app.oauthClient.tokenEndpointAuthMethod)
+  ) {
     // Switching between secret-based and key-based authentication would require issuing
     // (or silently orphaning) a secret outside the one-time display flow.
     throw AppError.validation([
@@ -80,7 +85,8 @@ export function resolveReferences(data: ApplicationData, catalog: CatalogReferen
     if (!knownScopes.has(s)) issues.push({ path: `oauth.scopes.${i}`, message: `Scope '${s}' is not defined in the scope catalog` });
   });
   for (const s of scopes) {
-    if (s.apiResource && !s.apiResource.enabled) issues.push({ path: "oauth.scopes", message: `Scope '${s.name}' belongs to disabled API resource '${s.apiResource.name}'` });
+    if (s.apiResource && !s.apiResource.enabled)
+      issues.push({ path: "oauth.scopes", message: `Scope '${s.name}' belongs to disabled API resource '${s.apiResource.name}'` });
   }
   data.oauth.audiences.forEach((a, i) => {
     const r = resources.find((x) => x.id === a);
@@ -96,11 +102,18 @@ export function resolveReferences(data: ApplicationData, catalog: CatalogReferen
   // itself) except local accounts and disabled providers. Shared validation checks it is assigned.
   const fallback = providers.find((x) => x.id === data.identityProviders.unknownDomainProviderId);
   if (fallback?.type === "LOCAL") {
-    issues.push({ path: "identityProviders.unknownDomainProviderId", message: `'${fallback.name}' is the local account provider; unknown e-mail domains cannot go to it` });
+    issues.push({
+      path: "identityProviders.unknownDomainProviderId",
+      message: `'${fallback.name}' is the local account provider; unknown e-mail domains cannot go to it`,
+    });
   } else if (fallback?.status === "DISABLED") {
     issues.push({ path: "identityProviders.unknownDomainProviderId", message: `'${fallback.name}' is disabled` });
   }
-  if (!policy) issues.push({ path: "token.tokenPolicyId", message: data.token.tokenPolicyId ? "Unknown token policy" : "No default token policy exists; run the seed" });
+  if (!policy)
+    issues.push({
+      path: "token.tokenPolicyId",
+      message: data.token.tokenPolicyId ? "Unknown token policy" : "No default token policy exists; run the seed",
+    });
   if (issues.length) throw AppError.validation(issues);
 
   const p = policy!;
@@ -151,5 +164,10 @@ export function needsNewKeyCredential(oc: OAuthClient, data: ApplicationData): b
   if (data.oauth.tokenEndpointAuthMethod !== "private_key_jwt") return false;
   const current = oc.credentials.find((c) => c.status === "ACTIVE");
   const keyIds = (data.oauth.jwks?.keys ?? []).map((k) => k.kid);
-  return !current || current.kind !== "PRIVATE_KEY_JWT" || current.jwksUri !== (data.oauth.jwksUri || null) || current.keyIds.join() !== keyIds.join();
+  return (
+    !current ||
+    current.kind !== "PRIVATE_KEY_JWT" ||
+    current.jwksUri !== (data.oauth.jwksUri || null) ||
+    current.keyIds.join() !== keyIds.join()
+  );
 }

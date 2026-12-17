@@ -97,7 +97,13 @@ export const entraIdSchema = z.object({
   ...relyingParty,
   // `organizations` is the multi-tenant work/school authority. `common` (which also admits
   // personal Microsoft accounts) is intentionally not accepted.
-  tenantId: z.string().trim().refine((v) => GUID_RE.test(v) || DOMAIN_RE.test(v) || v === "organizations", "Tenant ID must be a GUID, a verified domain, or 'organizations' for multi-tenant"),
+  tenantId: z
+    .string()
+    .trim()
+    .refine(
+      (v) => GUID_RE.test(v) || DOMAIN_RE.test(v) || v === "organizations",
+      "Tenant ID must be a GUID, a verified domain, or 'organizations' for multi-tenant",
+    ),
   tenancy: z.enum(ENTRA_TENANCIES).default("SINGLE_TENANT"),
   allowedTenantIds: z.array(z.string().regex(GUID_RE, "Tenant IDs must be GUIDs")).max(100).default([]),
   cloudInstance: z.enum(ENTRA_CLOUD_INSTANCES).default("https://login.microsoftonline.com"),
@@ -109,8 +115,16 @@ export const azureB2cSchema = z.object({
   ...relyingParty,
   tenantName: z.string().trim().regex(LABEL_RE, "Tenant name only, e.g. 'contoso' for contoso.onmicrosoft.com"),
   tenantId: z.string().trim().regex(GUID_RE, "Tenant ID must be a GUID"),
-  policy: z.string().trim().regex(/^B2C_1A?_[A-Za-z0-9_-]{1,100}$/i, "Policy names start with B2C_1_ or B2C_1A_"),
-  customDomain: z.string().trim().optional().default("").refine((v) => v === "" || DOMAIN_RE.test(v), "Invalid domain"),
+  policy: z
+    .string()
+    .trim()
+    .regex(/^B2C_1A?_[A-Za-z0-9_-]{1,100}$/i, "Policy names start with B2C_1_ or B2C_1A_"),
+  customDomain: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine((v) => v === "" || DOMAIN_RE.test(v), "Invalid domain"),
 });
 
 export const entraExternalIdSchema = z.object({
@@ -119,7 +133,12 @@ export const entraExternalIdSchema = z.object({
   ...relyingParty,
   tenantSubdomain: z.string().trim().regex(LABEL_RE, "Subdomain only, e.g. 'contoso' for contoso.ciamlogin.com"),
   tenantId: z.string().trim().regex(GUID_RE, "Tenant ID must be a GUID"),
-  customDomain: z.string().trim().optional().default("").refine((v) => v === "" || DOMAIN_RE.test(v), "Invalid domain"),
+  customDomain: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .refine((v) => v === "" || DOMAIN_RE.test(v), "Invalid domain"),
 });
 
 export const localProviderSchema = z.object({
@@ -152,7 +171,8 @@ export const identityProviderInputSchema = z
     }
     const targets = new Set<string>();
     input.claimMappings.forEach((m, i) => {
-      if (targets.has(m.targetClaim)) ctx.addIssue({ code: "custom", path: ["claimMappings", i, "targetClaim"], message: "Duplicate target claim" });
+      if (targets.has(m.targetClaim))
+        ctx.addIssue({ code: "custom", path: ["claimMappings", i, "targetClaim"], message: "Duplicate target claim" });
       targets.add(m.targetClaim);
     });
   });

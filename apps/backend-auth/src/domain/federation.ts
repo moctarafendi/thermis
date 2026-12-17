@@ -41,10 +41,34 @@ function readPath(obj: Record<string, unknown>, path: string): unknown {
 }
 
 const DEFAULT_MAPPINGS: Record<ProviderRuntime["type"], Record<string, string>> = {
-  ENTRA_ID: { email: "email", name: "name", preferred_username: "preferred_username", given_name: "given_name", family_name: "family_name", groups: "groups", roles: "roles" },
-  ENTRA_EXTERNAL_ID: { email: "email", name: "name", preferred_username: "preferred_username", given_name: "given_name", family_name: "family_name", roles: "roles" },
+  ENTRA_ID: {
+    email: "email",
+    name: "name",
+    preferred_username: "preferred_username",
+    given_name: "given_name",
+    family_name: "family_name",
+    groups: "groups",
+    roles: "roles",
+  },
+  ENTRA_EXTERNAL_ID: {
+    email: "email",
+    name: "name",
+    preferred_username: "preferred_username",
+    given_name: "given_name",
+    family_name: "family_name",
+    roles: "roles",
+  },
   AZURE_AD_B2C: { email: "emails.0", name: "name", given_name: "given_name", family_name: "family_name" },
-  GENERIC_OIDC: { email: "email", email_verified: "email_verified", name: "name", given_name: "given_name", family_name: "family_name", preferred_username: "preferred_username", groups: "groups", roles: "roles" },
+  GENERIC_OIDC: {
+    email: "email",
+    email_verified: "email_verified",
+    name: "name",
+    given_name: "given_name",
+    family_name: "family_name",
+    preferred_username: "preferred_username",
+    groups: "groups",
+    roles: "roles",
+  },
   LOCAL: {},
 };
 
@@ -83,7 +107,8 @@ export function mapProfile(p: ProviderRuntime, claims: Record<string, unknown>):
   for (const m of p.claimMappings) mapping[m.targetClaim] = m.sourceClaim;
   const profile: Profile = {};
   const str = (v: unknown) => (typeof v === "string" && v.length <= 500 ? v : undefined);
-  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 200) : typeof v === "string" ? [v] : undefined);
+  const list = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 200) : typeof v === "string" ? [v] : undefined;
   for (const [target, source] of Object.entries(mapping)) {
     const value = readPath(claims, source);
     if (target === "groups" || target === "roles") {

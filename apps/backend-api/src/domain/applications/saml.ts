@@ -51,11 +51,15 @@ export function parseSpMetadata(xml: string, environment: DeploymentEnvironment)
   const errors: string[] = [];
   let doc: XmlDocument | undefined;
   try {
-    doc = new DOMParser({ onError: (level, msg) => void (level !== "warning" && errors.push(String(msg))) }).parseFromString(xml, "text/xml");
+    doc = new DOMParser({ onError: (level, msg) => void (level !== "warning" && errors.push(String(msg))) }).parseFromString(
+      xml,
+      "text/xml",
+    );
   } catch (err) {
     errors.push(err instanceof Error ? err.message : String(err)); // xmldom throws on fatal errors
   }
-  if (errors.length || !doc?.documentElement) fail(`Not well-formed XML${errors[0] ? `: ${errors[0].split(/\r?\n/)[0]!.slice(0, 200)}` : ""}`);
+  if (errors.length || !doc?.documentElement)
+    fail(`Not well-formed XML${errors[0] ? `: ${errors[0].split(/\r?\n/)[0]!.slice(0, 200)}` : ""}`);
 
   const descriptors = elements(doc!, MD_NS, "EntityDescriptor").filter((e) => children(e, MD_NS, "SPSSODescriptor").length > 0);
   if (descriptors.length === 0) fail("No EntityDescriptor with an SPSSODescriptor (is this service provider metadata?)");
@@ -68,7 +72,11 @@ export function parseSpMetadata(xml: string, environment: DeploymentEnvironment)
 
   const acs = children(sp, MD_NS, "AssertionConsumerService")
     .filter((a) => a.getAttribute("Binding") === HTTP_POST)
-    .map((a) => ({ url: a.getAttribute("Location")?.trim() ?? "", isDefault: a.getAttribute("isDefault") === "true", index: Number(a.getAttribute("index") ?? Number.MAX_SAFE_INTEGER) }));
+    .map((a) => ({
+      url: a.getAttribute("Location")?.trim() ?? "",
+      isDefault: a.getAttribute("isDefault") === "true",
+      index: Number(a.getAttribute("index") ?? Number.MAX_SAFE_INTEGER),
+    }));
   if (acs.length === 0) fail("No AssertionConsumerService with the HTTP-POST binding (the bridge only answers with HTTP-POST)");
   for (const a of acs) {
     const check = checkRedirectUri(a.url, "WEB", environment);
@@ -99,7 +107,8 @@ export function assertValidSamlSettings(data: ApplicationData): SpMetadata {
     throw AppError.validation([
       {
         path: "saml.requireSignedAuthnRequests",
-        message: "The metadata has no signing certificate, so signed requests cannot be verified. Upload metadata with a signing certificate or turn this off.",
+        message:
+          "The metadata has no signing certificate, so signed requests cannot be verified. Upload metadata with a signing certificate or turn this off.",
       },
     ]);
   }
@@ -109,7 +118,12 @@ export function assertValidSamlSettings(data: ApplicationData): SpMetadata {
 /** The bridge's addresses for this deployment. */
 export function samlBridgeEndpoints(bridge: SamlBridgeSettings) {
   const base = bridge.publicUrl.replace(/\/+$/, "");
-  return { entityId: `${base}/saml/metadata`, metadataUrl: `${base}/saml/metadata`, ssoUrl: `${base}/saml/sso`, callbackUrl: `${base}/saml/oidc-callback` };
+  return {
+    entityId: `${base}/saml/metadata`,
+    metadataUrl: `${base}/saml/metadata`,
+    ssoUrl: `${base}/saml/sso`,
+    callbackUrl: `${base}/saml/oidc-callback`,
+  };
 }
 
 /**

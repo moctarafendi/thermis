@@ -27,7 +27,17 @@ before(async () => {
   spPersistent = await startMockSp(keyPair("sp-persistent"));
   spLate = await startMockSp(keyPair("sp-late"));
   api.serviceProviders = [
-    spEntry(sp, { name: "Mock SP", clientId: "client-sp", attributes: [{ name: "email", claim: "email" }, { name: "displayName", claim: "name" }, { name: "firstName", claim: "given_name" }, { name: "groups", claim: "groups" }, { name: "missing", claim: "preferred_username" }] }),
+    spEntry(sp, {
+      name: "Mock SP",
+      clientId: "client-sp",
+      attributes: [
+        { name: "email", claim: "email" },
+        { name: "displayName", claim: "name" },
+        { name: "firstName", claim: "given_name" },
+        { name: "groups", claim: "groups" },
+        { name: "missing", claim: "preferred_username" },
+      ],
+    }),
     spEntry(spUnsignedReq, { name: "Unsigned requests", clientId: "client-unsigned", requireSignedAuthnRequests: false }),
     spEntry(spPersistent, { name: "Persistent", clientId: "client-persistent", nameIdFormat: "persistent" }),
   ];
@@ -50,7 +60,12 @@ before(async () => {
     assertionLifetimeMs: 300_000,
     transactionLifetimeMs: 600_000,
   };
-  const registry = createSpRegistry({ fetchList: internalApiSource({ baseUrl: api.url, serviceToken }), refreshMs: 60_000, missRefreshMs: 0, log: (e) => logs.push(e) });
+  const registry = createSpRegistry({
+    fetchList: internalApiSource({ baseUrl: api.url, serviceToken }),
+    refreshMs: 60_000,
+    missRefreshMs: 0,
+    log: (e) => logs.push(e),
+  });
   bridge = createBridge(config, registry, { log: (e) => logs.push(e), metrics });
   await new Promise((r) => bridge.server.listen(Number(new URL(bridgeUrl).port), "127.0.0.1", r));
   op.clientJwksUri = `${bridgeUrl}/saml/jwks`;
@@ -88,7 +103,13 @@ function browser() {
   };
 }
 const loc = (res) => res.headers.get("location") ?? "";
-const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const unescape = (s) =>
+  s
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
 
 /** SP /login -> bridge -> OP -> bridge callback. Returns the step responses and the auto-POST form. */
 async function signIn(mockSp = sp, query = "", go = browser()) {
@@ -126,7 +147,10 @@ function assertErrorResponse(form, { inResponseTo }) {
   if (inResponseTo) assert.match(xml, new RegExp(`InResponseTo="${inResponseTo}"`));
   // Signed by the IdP key from the metadata.
   const idp = samlify.IdentityProvider({ metadata: bridge.metadataXml });
-  const [verified] = samlify.SamlLib.verifySignature(xml, { metadata: idp.entityMeta, signatureAlgorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" });
+  const [verified] = samlify.SamlLib.verifySignature(xml, {
+    metadata: idp.entityMeta,
+    signatureAlgorithm: "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+  });
   assert.ok(verified, "error response signature");
   return /<samlp:StatusMessage>([^<]*)<\/samlp:StatusMessage>/.exec(xml)[1];
 }
@@ -176,7 +200,10 @@ test("each SAML application signs in with its own OAuth client", async () => {
   op.authorizeRequests.length = 0;
   await signIn(sp);
   await signIn(spPersistent);
-  assert.deepEqual(op.authorizeRequests.map((q) => q.client_id), ["client-sp", "client-persistent"]);
+  assert.deepEqual(
+    op.authorizeRequests.map((q) => q.client_id),
+    ["client-sp", "client-persistent"],
+  );
 });
 
 test("server-to-server calls use OIDC_INTERNAL_URL, the browser the public authorization endpoint", async () => {
@@ -217,9 +244,16 @@ test("SP rejects a replayed, tampered or wrapped Response", async () => {
 
   const r2 = await signIn();
   const xml = xmlOf(r2.form.SAMLResponse);
-  assert.equal((await postAcs(r2.form.action, { SAMLResponse: b64Of(xml.replace(/alice@thermis\.test/g, "admin@thermis.test")) })).status, 400, "tampered");
+  assert.equal(
+    (await postAcs(r2.form.action, { SAMLResponse: b64Of(xml.replace(/alice@thermis\.test/g, "admin@thermis.test")) })).status,
+    400,
+    "tampered",
+  );
   const assertion = /<saml:Assertion[\s\S]*<\/saml:Assertion>/.exec(xml)[0];
-  const evil = assertion.replace(/<ds:Signature[\s\S]*<\/ds:Signature>/, "").replace(/alice@thermis\.test/g, "admin@thermis.test").replace(/ID="_[0-9a-f]+"/, 'ID="_evil"');
+  const evil = assertion
+    .replace(/<ds:Signature[\s\S]*<\/ds:Signature>/, "")
+    .replace(/alice@thermis\.test/g, "admin@thermis.test")
+    .replace(/ID="_[0-9a-f]+"/, 'ID="_evil"');
   for (const doc of [xml.replace(assertion, evil + assertion), xml.replace(assertion, assertion + evil)]) {
     const res = await postAcs(r2.form.action, { SAMLResponse: b64Of(doc) });
     assert.equal(res.status, 400, "wrapped");
@@ -232,7 +266,10 @@ test("AuthnRequest: unsigned or re-signed message is rejected when signatures ar
   const sso = loc(await go(`${sp.base}/login`));
   assert.equal((await fetch(sso.replace(/&Signature=[^&]*/, ""), { redirect: "manual" })).status, 400);
   const u = new URL(sso);
-  const xml = zlib.inflateRawSync(Buffer.from(u.searchParams.get("SAMLRequest"), "base64")).toString().replace("<samlp:AuthnRequest ", '<samlp:AuthnRequest Consent="x" ');
+  const xml = zlib
+    .inflateRawSync(Buffer.from(u.searchParams.get("SAMLRequest"), "base64"))
+    .toString()
+    .replace("<samlp:AuthnRequest ", '<samlp:AuthnRequest Consent="x" ');
   u.searchParams.set("SAMLRequest", zlib.deflateRawSync(xml).toString("base64"));
   assert.equal((await fetch(u, { redirect: "manual" })).status, 400);
 });
@@ -252,7 +289,9 @@ test("AuthnRequest: unknown SP, foreign ACS URL, oversized RelayState are reject
   // The page shows a reference; the log line with the same id says why.
   const ref = unknownPage.match(/Reference: <code>([0-9a-f-]{36})<\/code>/)[1];
   assert.equal(unknown.res.headers.get("x-correlation-id"), ref);
-  assert.ok(logs.some((l) => l.correlationId === ref && l.msg === "AuthnRequest from unknown service provider" && l.issuer === spLate.entityID));
+  assert.ok(
+    logs.some((l) => l.correlationId === ref && l.msg === "AuthnRequest from unknown service provider" && l.issuer === spLate.entityID),
+  );
 
   const acs = await signIn(sp, `?acs=${encodeURIComponent("https://evil.example/acs")}`);
   assert.equal(acs.stoppedAt, "sso");
@@ -285,7 +324,10 @@ test("ForceAuthn -> prompt=login, IsPassive -> prompt=none", async () => {
   await signIn(sp, "?force=1");
   await signIn(sp, "?passive=1");
   await signIn(sp);
-  assert.deepEqual(op.authorizeRequests.map((q) => q.prompt ?? null), ["login", "none", null]);
+  assert.deepEqual(
+    op.authorizeRequests.map((q) => q.prompt ?? null),
+    ["login", "none", null],
+  );
 });
 
 test("callback: needs the browser that started the sign-in, works once, rejects a forged cookie", async () => {
@@ -295,14 +337,20 @@ test("callback: needs the browser that started the sign-in, works once, rejects 
   assert.equal(stranger.status, 400);
   assert.match(await stranger.text(), /expired/);
   const strangerRef = stranger.headers.get("x-correlation-id");
-  assert.ok(logs.some((l) => l.correlationId === strangerRef && l.reason === "no_cookie"), "callback without the cookie is logged");
+  assert.ok(
+    logs.some((l) => l.correlationId === strangerRef && l.reason === "no_cookie"),
+    "callback without the cookie is logged",
+  );
   assert.equal((await go(callback)).status, 200);
   assert.equal((await go(callback)).status, 400, "second use");
 
   const go2 = browser();
   const cb2 = loc(await go2(loc(await go2(loc(await go2(`${sp.base}/login`))))));
   const state = new URL(cb2).searchParams.get("state");
-  const forged = await fetch(cb2, { headers: { cookie: `thermis_saml_tx_${state.slice(0, 16)}=${Buffer.from("x".repeat(64)).toString("base64url")}` }, redirect: "manual" });
+  const forged = await fetch(cb2, {
+    headers: { cookie: `thermis_saml_tx_${state.slice(0, 16)}=${Buffer.from("x".repeat(64)).toString("base64url")}` },
+    redirect: "manual",
+  });
   assert.equal(forged.status, 400);
   assert.ok(logs.some((l) => l.correlationId === forged.headers.get("x-correlation-id") && l.reason === "invalid"));
 });
@@ -310,7 +358,10 @@ test("callback: needs the browser that started the sign-in, works once, rejects 
 test("sign-in cancelled or denied: B2C-style signed error Response to the SP's ACS, RelayState kept", async () => {
   const go = browser();
   const sso = loc(await go(`${sp.base}/login?relay=%2Fhome`));
-  const requestId = zlib.inflateRawSync(Buffer.from(new URL(sso).searchParams.get("SAMLRequest"), "base64")).toString().match(/ID="([^"]+)"/)[1];
+  const requestId = zlib
+    .inflateRawSync(Buffer.from(new URL(sso).searchParams.get("SAMLRequest"), "base64"))
+    .toString()
+    .match(/ID="([^"]+)"/)[1];
   op.nextError = "access_denied";
   const r = await signIn(sp, "?relay=%2Fhome", go);
   assert.ok(r.form, `stopped at ${r.stoppedAt}`);

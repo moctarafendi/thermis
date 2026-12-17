@@ -82,13 +82,19 @@ export function toApplicationSummary(a: ApplicationListItem): ApplicationSummary
  * Detail view of an application. `live` is the client as currently stored in Hydra (null when it
  * is missing); its values win over the local mirror so the portal shows what is really enforced.
  */
-export function toApplicationDetail(app: Application, live: OAuth2Client | null, endpoints: OidcEndpoints, samlBridge: SamlBridgeSettings | null = null): ApplicationDetail {
+export function toApplicationDetail(
+  app: Application,
+  live: OAuth2Client | null,
+  endpoints: OidcEndpoints,
+  samlBridge: SamlBridgeSettings | null = null,
+): ApplicationDetail {
   const oc = app.oauthClient;
   const p = app.tokenPolicy;
   let sync: ApplicationDetail["sync"] = { status: "UNKNOWN", detail: null, lastSyncedAt: oc?.lastSyncedAt?.toISOString() ?? null };
   if (oc) {
     if (!live) sync = { ...sync, status: "MISSING_IN_HYDRA", detail: "The OAuth client was not found in Hydra" };
-    else if (oc.configHash && hashClient(live) !== oc.configHash) sync = { ...sync, status: "DRIFTED", detail: "Hydra configuration differs from the last configuration written by Thermis" };
+    else if (oc.configHash && hashClient(live) !== oc.configHash)
+      sync = { ...sync, status: "DRIFTED", detail: "Hydra configuration differs from the last configuration written by Thermis" };
     else sync = { ...sync, status: "IN_SYNC" };
   }
   const lifespan = (field: keyof OAuth2Client, fallback: number) => parseGoDuration(live?.[field] as string | undefined) ?? fallback;
@@ -118,7 +124,9 @@ export function toApplicationDetail(app: Application, live: OAuth2Client | null,
     oauth: {
       clientId: oc?.hydraClientId ?? null,
       clientType: APPLICATION_PROFILES[app.type].clientType,
-      tokenEndpointAuthMethod: (live?.token_endpoint_auth_method ?? oc?.tokenEndpointAuthMethod ?? APPLICATION_PROFILES[app.type].authMethods[0]) as AuthMethod,
+      tokenEndpointAuthMethod: (live?.token_endpoint_auth_method ??
+        oc?.tokenEndpointAuthMethod ??
+        APPLICATION_PROFILES[app.type].authMethods[0]) as AuthMethod,
       ...(live?.token_endpoint_auth_signing_alg ? { tokenEndpointAuthSigningAlg: live.token_endpoint_auth_signing_alg } : {}),
       jwksUri: live?.jwks_uri ?? "",
       ...(live?.jwks?.keys?.length ? { jwks: { keys: live.jwks.keys as unknown as Record<string, unknown>[] } } : {}),
@@ -150,7 +158,11 @@ export function toApplicationDetail(app: Application, live: OAuth2Client | null,
       effective,
       claims: app.claims.map((c) => ({ claimName: c.claimName, source: c.source, value: c.value, target: c.target })),
     },
-    permissions: app.permissions.map((x) => ({ id: x.permission.id, name: x.permission.name, apiResourceName: x.permission.apiResource.name })),
+    permissions: app.permissions.map((x) => ({
+      id: x.permission.id,
+      name: x.permission.name,
+      apiResourceName: x.permission.apiResource.name,
+    })),
     credentials: (oc?.credentials ?? []).map((c) => ({
       id: c.id,
       kind: c.kind,
@@ -172,7 +184,11 @@ export function toApplicationDetail(app: Application, live: OAuth2Client | null,
 const samlAttributes = (value: unknown): SamlServiceProviderConfig["attributes"] =>
   Array.isArray(value) ? (value as SamlServiceProviderConfig["attributes"]) : [];
 
-function toSamlDetail(s: SamlServiceProvider, environment: Application["environment"], bridge: SamlBridgeSettings | null): SamlApplicationDetail {
+function toSamlDetail(
+  s: SamlServiceProvider,
+  environment: Application["environment"],
+  bridge: SamlBridgeSettings | null,
+): SamlApplicationDetail {
   let md: ReturnType<typeof parseSpMetadata> | null = null;
   try {
     md = parseSpMetadata(s.metadataXml, environment);
@@ -195,7 +211,12 @@ function toSamlDetail(s: SamlServiceProvider, environment: Application["environm
   };
 }
 
-export function toSamlServiceProviderConfig(r: { id: string; name: string; hydraClientId: string; saml: SamlServiceProvider }): SamlServiceProviderConfig {
+export function toSamlServiceProviderConfig(r: {
+  id: string;
+  name: string;
+  hydraClientId: string;
+  saml: SamlServiceProvider;
+}): SamlServiceProviderConfig {
   return {
     applicationId: r.id,
     name: r.name,

@@ -11,7 +11,11 @@ import type { LoginPageService } from "../../application/login-support/login-pag
 import type { SignInService } from "../../application/login-support/sign-in.service.js";
 import type { TokenHookService } from "../../application/login-support/token-hook.service.js";
 import type { SamlServiceProviderConfig } from "@thermis/shared";
-import { recordPasswordChange, type HistoryStore, type PasswordHistoryConfig } from "../../application/password-history/record-password-change.js";
+import {
+  recordPasswordChange,
+  type HistoryStore,
+  type PasswordHistoryConfig,
+} from "../../application/password-history/record-password-change.js";
 import { parse } from "../../http/middleware.js";
 import { AppError } from "../../lib/errors.js";
 
@@ -69,7 +73,16 @@ const hookPayload = z.object({
   session: z
     .object({
       extra: z.record(z.string(), z.unknown()).nullable().optional(),
-      id_token: z.object({ id_token_claims: z.object({ ext: z.record(z.string(), z.unknown()).nullable().optional() }).passthrough().optional() }).passthrough().nullable().optional(),
+      id_token: z
+        .object({
+          id_token_claims: z
+            .object({ ext: z.record(z.string(), z.unknown()).nullable().optional() })
+            .passthrough()
+            .optional(),
+        })
+        .passthrough()
+        .nullable()
+        .optional(),
     })
     .passthrough(),
   request: z
@@ -95,7 +108,9 @@ export function internalController(services: InternalServices, auth: InternalAut
     const body = parse(homeRealmBody, req.body);
     res.json(await loginPage.homeRealm(body.email, { lookup: body.lookup ?? true }));
   });
-  r.get("/v1/consent-context", svc, async (req, res) => res.json(await loginPage.consentContext(parse(clientIdQuery, req.query.client_id))));
+  r.get("/v1/consent-context", svc, async (req, res) =>
+    res.json(await loginPage.consentContext(parse(clientIdQuery, req.query.client_id))),
+  );
   r.get("/v1/providers/by-slug/:slug", svc, async (req, res) => {
     const body = await loginPage.providerBySlug(parse(z.string().regex(/^[a-z0-9-]{1,50}$/), req.params.slug));
     res.setHeader("cache-control", "no-store");
@@ -127,7 +142,9 @@ export function internalController(services: InternalServices, auth: InternalAut
 
   // ───────────────────────── Duende-compatible account endpoints ─────────────────────────
 
-  r.post("/v1/change-password-target", svc, async (req, res) => res.json(await loginPage.changePasswordTarget(parse(emailBody, req.body).email)));
+  r.post("/v1/change-password-target", svc, async (req, res) =>
+    res.json(await loginPage.changePasswordTarget(parse(emailBody, req.body).email)),
+  );
 
   /**
    * /api/PasswordHistory (called by Azure AD B2C through the login app). The body is passed through
@@ -136,7 +153,11 @@ export function internalController(services: InternalServices, auth: InternalAut
    */
   r.post("/v1/password-history", svc, async (req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const result = await recordPasswordChange(passwordHistory.store, passwordHistory.config, { username: b.username, password: b.password, apiKey: b.apiKey });
+    const result = await recordPasswordChange(passwordHistory.store, passwordHistory.config, {
+      username: b.username,
+      password: b.password,
+      apiKey: b.apiKey,
+    });
     const username = typeof b.username === "string" ? b.username.slice(0, 200) : null;
     if (result.outcome === "ok") {
       logger.info({ username, id: result.row.id }, "password history: new password recorded");
@@ -147,7 +168,10 @@ export function internalController(services: InternalServices, auth: InternalAut
       });
     }
     const level = result.outcome === "unauthorized" ? "warn" : "info";
-    logger[level]({ username, outcome: result.outcome, code: "code" in result ? result.code : undefined }, "password history: password not accepted");
+    logger[level](
+      { username, outcome: result.outcome, code: "code" in result ? result.code : undefined },
+      "password history: password not accepted",
+    );
     return res.json(result);
   });
 

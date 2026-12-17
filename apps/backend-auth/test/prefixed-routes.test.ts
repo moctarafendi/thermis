@@ -21,11 +21,23 @@ const env = loadEnv({
 } as NodeJS.ProcessEnv);
 
 const app = { id: "a", name: "Demo", status: "ACTIVE", type: "WEB", requirePkce: false, logoUrl: null };
-const provider = (type: string, slug: string) => ({ id: slug, slug, name: slug, type, label: `Sign in ${slug}`, isDefault: false, hasEmailDomains: false });
+const provider = (type: string, slug: string) => ({
+  id: slug,
+  slug,
+  name: slug,
+  type,
+  label: `Sign in ${slug}`,
+  isDefault: false,
+  hasEmailDomains: false,
+});
 
 let providers = [provider("ENTRA_ID", "astra-ad"), provider("LOCAL", "local")];
 const hydra = {
-  getOAuth2LoginRequest: async () => ({ client: { client_id: "c1" }, request_url: "https://stg-thermis.astra.co.id/oidc/oauth2/auth?x=1", skip: false }),
+  getOAuth2LoginRequest: async () => ({
+    client: { client_id: "c1" },
+    request_url: "https://stg-thermis.astra.co.id/oidc/oauth2/auth?x=1",
+    skip: false,
+  }),
   getOAuth2LogoutRequest: async () => ({ client: { client_name: "Demo" }, subject: "s" }),
 } as never;
 const api = { loginContext: async () => ({ registered: true, application: app, providers }), event: () => {} } as never;
@@ -38,7 +50,8 @@ beforeAll(async () => {
 });
 afterAll(() => server.close());
 
-const get = (path: string) => fetch(base + path, { redirect: "manual", headers: { "x-forwarded-proto": "https", "x-forwarded-host": "stg-thermis.astra.co.id" } });
+const get = (path: string) =>
+  fetch(base + path, { redirect: "manual", headers: { "x-forwarded-proto": "https", "x-forwarded-host": "stg-thermis.astra.co.id" } });
 const CH = "a".repeat(20);
 
 describe("Backend Auth behind the /auth prefix", () => {

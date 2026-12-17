@@ -16,7 +16,19 @@ import { internalController } from "./api/controllers/internal.controller.js";
 import { authController } from "./api/controllers/auth.controller.js";
 import { dashboardController } from "./api/controllers/dashboard.controller.js";
 import { securityController } from "./api/controllers/security.controller.js";
-import { createAdminSignInService, createAdministratorServices, createApplicationServices, createAuditLogQueryService, createCatalogServices, createDashboardQueryService, createEmailDomainService, createIdentityProviderServices, createInternalServices, createReconciliationService, createSecurityServices } from "./composition-root.js";
+import {
+  createAdminSignInService,
+  createAdministratorServices,
+  createApplicationServices,
+  createAuditLogQueryService,
+  createCatalogServices,
+  createDashboardQueryService,
+  createEmailDomainService,
+  createIdentityProviderServices,
+  createInternalServices,
+  createReconciliationService,
+  createSecurityServices,
+} from "./composition-root.js";
 import { emailDomainsController } from "./api/controllers/email-domains.controller.js";
 import { identityProvidersController } from "./api/controllers/identity-providers.controller.js";
 
@@ -30,10 +42,7 @@ function healthRouter(ctx: AppContext): Router {
   const r = Router();
   r.get("/live", (_req, res) => res.json({ status: "ok" }));
   r.get("/ready", async (_req, res) => {
-    const [db, hydra] = await Promise.all([
-      ctx.db.$queryRaw`SELECT 1`.then(() => true).catch(() => false),
-      ctx.hydra.isReady(),
-    ]);
+    const [db, hydra] = await Promise.all([ctx.db.$queryRaw`SELECT 1`.then(() => true).catch(() => false), ctx.hydra.isReady()]);
     res.status(db && hydra ? 200 : 503).json({ status: db && hydra ? "ok" : "degraded", checks: { database: db, hydra } });
   });
   return r;
@@ -46,15 +55,35 @@ export function createApiApp(ctx: AppContext): Express {
   app.set("trust proxy", ctx.env.TRUST_PROXY);
   app.use(requestId());
   if (ctx.metrics) app.use(httpMetrics(ctx.metrics));
-  app.use(pinoHttp({ logger: ctx.logger, genReqId: (req) => (req as express.Request).id, serializers: httpSerializers, autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false } }));
-  app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }, crossOriginResourcePolicy: { policy: "same-origin" } }));
+  app.use(
+    pinoHttp({
+      logger: ctx.logger,
+      genReqId: (req) => (req as express.Request).id,
+      serializers: httpSerializers,
+      autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false },
+    }),
+  );
+  app.use(
+    helmet({
+      contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+      crossOriginResourcePolicy: { policy: "same-origin" },
+    }),
+  );
   // No CORS headers are emitted: the portal calls the API same-origin through its proxy.
   app.use(express.json({ limit: "256kb" }));
   app.use(cookieParser());
   app.use("/health", healthRouter(ctx));
 
   const api = Router();
-  api.use(rateLimit({ ...limitStore(ctx, "api"), windowMs: ctx.env.RATE_LIMIT_WINDOW_MS, limit: ctx.env.RATE_LIMIT_MAX, standardHeaders: "draft-8", legacyHeaders: false }));
+  api.use(
+    rateLimit({
+      ...limitStore(ctx, "api"),
+      windowMs: ctx.env.RATE_LIMIT_WINDOW_MS,
+      limit: ctx.env.RATE_LIMIT_MAX,
+      standardHeaders: "draft-8",
+      legacyHeaders: false,
+    }),
+  );
   api.use((_req, res, next) => {
     res.setHeader("cache-control", "no-store");
     next();
@@ -67,17 +96,39 @@ export function createApiApp(ctx: AppContext): Express {
     ttlMs: ctx.env.SESSION_TTL_MINUTES * 60_000,
     portalOrigin: ctx.env.PORTAL_ORIGIN,
   });
-  api.use("/auth", rateLimit({ ...limitStore(ctx, "admin-auth"), windowMs: ctx.env.ADMIN_AUTH_RATE_LIMIT_WINDOW_SECONDS * 1000, limit: ctx.env.ADMIN_AUTH_RATE_LIMIT_MAX, standardHeaders: "draft-8", legacyHeaders: false }), auth);
+  api.use(
+    "/auth",
+    rateLimit({
+      ...limitStore(ctx, "admin-auth"),
+      windowMs: ctx.env.ADMIN_AUTH_RATE_LIMIT_WINDOW_SECONDS * 1000,
+      limit: ctx.env.ADMIN_AUTH_RATE_LIMIT_MAX,
+      standardHeaders: "draft-8",
+      legacyHeaders: false,
+    }),
+    auth,
+  );
   api.use(requireAdmin);
   api.use("/dashboard", dashboardController(createDashboardQueryService(ctx)));
   api.use("/applications", applicationsController(createApplicationServices(ctx)));
-  api.use("/identity-providers", identityProvidersController(createIdentityProviderServices(ctx), ctx.logger, limitStore(ctx, "provider-outbound"), { limit: ctx.env.PROVIDER_CHECK_RATE_LIMIT_MAX, windowMs: ctx.env.PROVIDER_CHECK_RATE_LIMIT_WINDOW_SECONDS * 1000 }));
+  api.use(
+    "/identity-providers",
+    identityProvidersController(createIdentityProviderServices(ctx), ctx.logger, limitStore(ctx, "provider-outbound"), {
+      limit: ctx.env.PROVIDER_CHECK_RATE_LIMIT_MAX,
+      windowMs: ctx.env.PROVIDER_CHECK_RATE_LIMIT_WINDOW_SECONDS * 1000,
+    }),
+  );
   api.use("/email-domains", emailDomainsController(createEmailDomainService(ctx)));
   const catalog = createCatalogServices(ctx);
   api.use("/scopes", scopesController(catalog.scopes));
   api.use("/api-resources", apiResourcesController(catalog.apiResources));
   api.use("/token-policies", tokenPoliciesController(catalog.tokenPolicies));
-  api.use("/security", securityController(createSecurityServices(ctx), limitStore(ctx, "security"), { limit: ctx.env.SENSITIVE_RATE_LIMIT_MAX, windowMs: ctx.env.SENSITIVE_RATE_LIMIT_WINDOW_SECONDS * 1000 }));
+  api.use(
+    "/security",
+    securityController(createSecurityServices(ctx), limitStore(ctx, "security"), {
+      limit: ctx.env.SENSITIVE_RATE_LIMIT_MAX,
+      windowMs: ctx.env.SENSITIVE_RATE_LIMIT_WINDOW_SECONDS * 1000,
+    }),
+  );
   api.use("/audit-logs", auditLogsController(createAuditLogQueryService(ctx)));
   const admins = createAdministratorServices(ctx);
   api.use("/administrators", administratorsController(admins.administrators, admins.localAccounts));
@@ -96,10 +147,24 @@ export function createInternalApp(ctx: AppContext): Express {
   app.disable("x-powered-by");
   app.use(requestId());
   if (ctx.metrics) app.use(httpMetrics(ctx.metrics));
-  app.use(pinoHttp({ logger: ctx.logger.child({ listener: "internal" }), genReqId: (req) => (req as express.Request).id, serializers: httpSerializers, autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false } }));
+  app.use(
+    pinoHttp({
+      logger: ctx.logger.child({ listener: "internal" }),
+      genReqId: (req) => (req as express.Request).id,
+      serializers: httpSerializers,
+      autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false },
+    }),
+  );
   app.use(express.json({ limit: "512kb" }));
   app.use("/health", healthRouter(ctx));
-  app.use("/internal", internalController(createInternalServices(ctx), { serviceToken: ctx.env.INTERNAL_SERVICE_TOKEN, tokenHookKey: ctx.env.TOKEN_HOOK_KEY }, ctx.logger));
+  app.use(
+    "/internal",
+    internalController(
+      createInternalServices(ctx),
+      { serviceToken: ctx.env.INTERNAL_SERVICE_TOKEN, tokenHookKey: ctx.env.TOKEN_HOOK_KEY },
+      ctx.logger,
+    ),
+  );
   app.use(errorHandler(ctx));
   return app;
 }

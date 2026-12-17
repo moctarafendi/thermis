@@ -91,7 +91,9 @@ export function createOidcClient({ issuer, internalUrl, tokenAudience, clientKey
     const header = JSON.parse(Buffer.from(h, "base64url"));
     const claims = JSON.parse(Buffer.from(p, "base64url"));
     if (header.alg !== "RS256") throw new Error(`id_token alg ${header.alg} not accepted`);
-    const valid = createVerify("RSA-SHA256").update(`${h}.${p}`).verify(await signingKey(header.kid), Buffer.from(s, "base64url"));
+    const valid = createVerify("RSA-SHA256")
+      .update(`${h}.${p}`)
+      .verify(await signingKey(header.kid), Buffer.from(s, "base64url"));
     if (!valid) throw new Error("id_token signature invalid");
     const now = Math.floor(Date.now() / 1000);
     if (claims.iss !== issuer) throw new Error("id_token iss mismatch");

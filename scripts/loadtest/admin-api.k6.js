@@ -29,7 +29,12 @@ const PEAK = {
   domain_write: num("RPS_DOMAIN_WRITE", 20),
   app_write: num("RPS_APP_WRITE", 4),
 };
-const requested = env("SCENARIO", "all") === "all" ? Object.keys(PEAK) : env("SCENARIO", "all").split(",").map((s) => s.trim());
+const requested =
+  env("SCENARIO", "all") === "all"
+    ? Object.keys(PEAK)
+    : env("SCENARIO", "all")
+        .split(",")
+        .map((s) => s.trim());
 for (const n of requested) if (!PEAK[n]) throw new Error(`SCENARIO tidak dikenal: ${n}`);
 const ACTIVE = requested;
 
@@ -84,7 +89,8 @@ const rateLimited = new Counter("rate_limited_429");
 const readHeaders = { cookie: `${SESSION.cookieName}=${SESSION.token}` };
 const writeHeaders = { ...readHeaders, "x-csrf-token": SESSION.csrf, origin: SESSION.origin, "content-type": "application/json" };
 const get = (path, name) => http.get(`${API}${path}`, { headers: readHeaders, tags: { name } });
-const send = (method, path, body, name) => http.request(method, `${API}${path}`, body === null ? null : JSON.stringify(body), { headers: writeHeaders, tags: { name } });
+const send = (method, path, body, name) =>
+  http.request(method, `${API}${path}`, body === null ? null : JSON.stringify(body), { headers: writeHeaders, tags: { name } });
 
 function tagStep() {
   const elapsed = exec.instance.currentTestRunDuration / 1000;
@@ -107,7 +113,8 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 export function setup() {
   const apps = get("/api/applications?page=1&pageSize=50", "setup");
-  if (apps.status !== 200) fail(`GET /api/applications -> ${apps.status} ${apps.body}. Session admin tidak valid? Buat ulang admin-session.json.`);
+  if (apps.status !== 200)
+    fail(`GET /api/applications -> ${apps.status} ${apps.body}. Session admin tidak valid? Buat ulang admin-session.json.`);
   const providers = get("/api/identity-providers", "setup").json();
   const local = providers.find((p) => p.type === "LOCAL");
   const federated = providers.find((p) => p.type !== "LOCAL");
@@ -119,16 +126,21 @@ export function setup() {
   };
   if (!data.appIds.length) fail("Belum ada aplikasi untuk dibaca.");
   if (ACTIVE.includes("app_write") && !data.localProviderId) fail("Provider LOCAL tidak ditemukan (dibutuhkan app_write).");
-  if (ACTIVE.includes("domain_write") && !data.federatedProviderId) fail("Tidak ada provider non-LOCAL untuk email domain (dibutuhkan domain_write).");
-  console.log(`[setup] ${LABEL}: ${API} profile=${PROFILE} skenario=${ACTIVE.join(",")} apps=${data.appIds.length} providers=${data.providerIds.length}`);
+  if (ACTIVE.includes("domain_write") && !data.federatedProviderId)
+    fail("Tidak ada provider non-LOCAL untuk email domain (dibutuhkan domain_write).");
+  console.log(
+    `[setup] ${LABEL}: ${API} profile=${PROFILE} skenario=${ACTIVE.join(",")} apps=${data.appIds.length} providers=${data.providerIds.length}`,
+  );
   return data;
 }
 
 export function teardown() {
   const apps = get("/api/applications?page=1&pageSize=100&q=LT%20", "teardown");
-  for (const a of apps.status === 200 ? apps.json("items") : []) if (a.name.startsWith("LT ")) send("DELETE", `/api/applications/${a.id}`, null, "teardown");
+  for (const a of apps.status === 200 ? apps.json("items") : [])
+    if (a.name.startsWith("LT ")) send("DELETE", `/api/applications/${a.id}`, null, "teardown");
   const domains = get("/api/email-domains", "teardown");
-  for (const d of domains.status === 200 ? domains.json() : []) if (d.domain.startsWith("lt-")) send("DELETE", `/api/email-domains/${d.id}`, null, "teardown");
+  for (const d of domains.status === 200 ? domains.json() : [])
+    if (d.domain.startsWith("lt-")) send("DELETE", `/api/email-domains/${d.id}`, null, "teardown");
 }
 
 // ───────────────────────────── skenario ─────────────────────────────
@@ -151,10 +163,24 @@ export function idp_read(data) {
 export function domain_write(data) {
   tagStep();
   const domain = `lt-${rand()}.example.com`;
-  const created = send("POST", "/api/email-domains", { domain, providerId: data.federatedProviderId, isActive: true }, "POST email-domains");
+  const created = send(
+    "POST",
+    "/api/email-domains",
+    { domain, providerId: data.federatedProviderId, isActive: true },
+    "POST email-domains",
+  );
   if (!ok(created, 201, "create domain")) return;
   const id = created.json("id");
-  ok(send("PUT", `/api/email-domains/${id}`, { domain, providerId: data.federatedProviderId, isActive: false, description: "load test" }, "PUT email-domains/:id"), 200, "update domain");
+  ok(
+    send(
+      "PUT",
+      `/api/email-domains/${id}`,
+      { domain, providerId: data.federatedProviderId, isActive: false, description: "load test" },
+      "PUT email-domains/:id",
+    ),
+    200,
+    "update domain",
+  );
   ok(send("DELETE", `/api/email-domains/${id}`, null, "DELETE email-domains/:id"), 204, "delete domain");
 }
 

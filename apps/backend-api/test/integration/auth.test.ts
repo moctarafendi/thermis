@@ -36,7 +36,9 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
 
   /** Starts at /api/auth/login, signs in at Hydra as `sub` with the given claims, returns the callback response. */
   async function signIn(sub: string, claims: Record<string, unknown>, returnTo = "/applications") {
-    const login = await supertest(h.app).get(`/api/auth/login?returnTo=${encodeURIComponent(returnTo)}`).set("user-agent", "it-agent");
+    const login = await supertest(h.app)
+      .get(`/api/auth/login?returnTo=${encodeURIComponent(returnTo)}`)
+      .set("user-agent", "it-agent");
     expect(login.status).toBe(302);
     const jar = new Map<string, string>();
     const browse = async (url: string) => {
@@ -59,7 +61,10 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
     const toLogin = await browse(login.headers.location!);
     const toConsent = await browse(await accept("login", toLogin.searchParams.get("login_challenge")!, { subject: sub }));
     const toCallback = await browse(
-      await accept("consent", toConsent.searchParams.get("consent_challenge")!, { grant_scope: ["openid", "profile", "email"], session: { id_token: claims } }),
+      await accept("consent", toConsent.searchParams.get("consent_challenge")!, {
+        grant_scope: ["openid", "profile", "email"],
+        session: { id_token: claims },
+      }),
     );
     expect(toCallback.pathname).toBe("/api/auth/callback");
     const state = new URL(login.headers.location!).searchParams.get("state")!;
@@ -67,12 +72,16 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
     return { callback, state };
   }
 
-  const sessionCookie = (res: supertest.Response) => (res.headers["set-cookie"] as unknown as string[] | undefined)?.find((c) => c.startsWith(`${h.env.SESSION_COOKIE_NAME}=`));
-  const lastLoginAudit = (targetName: string) => h.ctx.db.auditLog.findFirstOrThrow({ where: { action: "admin.login", targetName }, orderBy: { createdAt: "desc" } });
+  const sessionCookie = (res: supertest.Response) =>
+    (res.headers["set-cookie"] as unknown as string[] | undefined)?.find((c) => c.startsWith(`${h.env.SESSION_COOKIE_NAME}=`));
+  const lastLoginAudit = (targetName: string) =>
+    h.ctx.db.auditLog.findFirstOrThrow({ where: { action: "admin.login", targetName }, orderBy: { createdAt: "desc" } });
 
   describe("GET /api/auth/login", () => {
     it("redirects to Hydra with PKCE and stores a single-use login transaction", async () => {
-      await h.ctx.db.adminLoginTransaction.create({ data: { id: `it-expired-${suffix}`, codeVerifier: "v", nonce: "n", returnTo: "/", expiresAt: new Date(Date.now() - 1000) } });
+      await h.ctx.db.adminLoginTransaction.create({
+        data: { id: `it-expired-${suffix}`, codeVerifier: "v", nonce: "n", returnTo: "/", expiresAt: new Date(Date.now() - 1000) },
+      });
       const res = await supertest(h.app).get("/api/auth/login?returnTo=/applications?tab=all");
       expect(res.status).toBe(302);
       const url = new URL(res.headers.location!);
@@ -95,11 +104,19 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
     it("only keeps a same-site path as returnTo", async () => {
       for (const unsafe of ["//evil.example.com/x", "https://evil.example.com", "/api/applications", "javascript:alert(1)", "/a b"]) {
         const res = await supertest(h.app).get(`/api/auth/login?returnTo=${encodeURIComponent(unsafe)}`);
-        const tx = await h.ctx.db.adminLoginTransaction.findUniqueOrThrow({ where: { id: new URL(res.headers.location!).searchParams.get("state")! } });
+        const tx = await h.ctx.db.adminLoginTransaction.findUniqueOrThrow({
+          where: { id: new URL(res.headers.location!).searchParams.get("state")! },
+        });
         expect(tx.returnTo, unsafe).toBe("/");
       }
       const none = await supertest(h.app).get("/api/auth/login");
-      expect((await h.ctx.db.adminLoginTransaction.findUniqueOrThrow({ where: { id: new URL(none.headers.location!).searchParams.get("state")! } })).returnTo).toBe("/");
+      expect(
+        (
+          await h.ctx.db.adminLoginTransaction.findUniqueOrThrow({
+            where: { id: new URL(none.headers.location!).searchParams.get("state")! },
+          })
+        ).returnTo,
+      ).toBe("/");
     });
   });
 
@@ -111,7 +128,9 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
       expect(await go("")).toBe("/login?error=expired");
       expect(await go(`?code=x&state=unknown-${suffix}`)).toBe("/login?error=expired");
 
-      await h.ctx.db.adminLoginTransaction.create({ data: { id: `it-old-${suffix}`, codeVerifier: "v", nonce: "n", returnTo: "/", expiresAt: new Date(Date.now() - 1000) } });
+      await h.ctx.db.adminLoginTransaction.create({
+        data: { id: `it-old-${suffix}`, codeVerifier: "v", nonce: "n", returnTo: "/", expiresAt: new Date(Date.now() - 1000) },
+      });
       expect(await go(`?code=x&state=it-old-${suffix}`)).toBe("/login?error=expired");
       // an expired transaction is left for the purge in /login
       expect(await h.ctx.db.adminLoginTransaction.count({ where: { id: `it-old-${suffix}` } })).toBe(1);
@@ -128,7 +147,11 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
     });
 
     it("links an invitation on the first sign-in with a verified e-mail and opens a session", async () => {
-      const { callback, state } = await signIn(subject("invited"), { email: email("Invited").toUpperCase(), email_verified: true }, "/applications");
+      const { callback, state } = await signIn(
+        subject("invited"),
+        { email: email("Invited").toUpperCase(), email_verified: true },
+        "/applications",
+      );
       expect(callback.status).toBe(302);
       expect(callback.headers.location!).toBe("/applications");
       expect(await h.ctx.db.adminLoginTransaction.count({ where: { id: state } })).toBe(0);
@@ -149,14 +172,28 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
       expect(sessions[0]!.expiresAt.getTime() - Date.now()).toBeGreaterThan((h.env.SESSION_TTL_MINUTES - 1) * 60_000);
 
       const entry = await lastLoginAudit(admin.email);
-      expect(entry).toMatchObject({ outcome: "SUCCESS", targetType: "administrator", targetId: admin.id, actorId: admin.id, actorEmail: admin.email, userAgent: "it-agent" });
+      expect(entry).toMatchObject({
+        outcome: "SUCCESS",
+        targetType: "administrator",
+        targetId: admin.id,
+        actorId: admin.id,
+        actorEmail: admin.email,
+        userAgent: "it-agent",
+      });
 
       // the cookie is a working session
       const token = cookie.split(";")[0]!.split("=")[1]!;
       const me = await supertest(h.app).get("/api/auth/me").set("cookie", `${h.env.SESSION_COOKIE_NAME}=${token}`);
       expect(me.status).toBe(200);
       expect(me.headers["cache-control"]).toBe("no-store");
-      expect(me.body).toEqual({ id: admin.id, email: admin.email, displayName: "invited", roles: ["AUDITOR"], permissions: expect.arrayContaining(["audit:read"]), csrfToken: expect.any(String) });
+      expect(me.body).toEqual({
+        id: admin.id,
+        email: admin.email,
+        displayName: "invited",
+        roles: ["AUDITOR"],
+        permissions: expect.arrayContaining(["audit:read"]),
+        csrfToken: expect.any(String),
+      });
     });
 
     it("signs in an active administrator by subject, whatever the e-mail claim", async () => {
@@ -174,19 +211,39 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
       };
 
       await refused(subject("stranger"), { email: email("stranger"), email_verified: true });
-      expect(await lastLoginAudit(email("stranger"))).toMatchObject({ outcome: "FAILURE", targetId: null, actorId: null, details: { reason: "not an administrator", subject: subject("stranger") } });
+      expect(await lastLoginAudit(email("stranger"))).toMatchObject({
+        outcome: "FAILURE",
+        targetId: null,
+        actorId: null,
+        details: { reason: "not an administrator", subject: subject("stranger") },
+      });
 
       const suspended = await h.ctx.db.administrator.findUniqueOrThrow({ where: { email: email("suspended") } });
       await refused(subject("suspended"), {});
       // targetName is the e-mail claim, which this sign-in did not have
-      const entry = await h.ctx.db.auditLog.findFirstOrThrow({ where: { action: "admin.login", targetId: suspended.id }, orderBy: { createdAt: "desc" } });
-      expect(entry).toMatchObject({ outcome: "FAILURE", targetName: null, actorId: suspended.id, actorEmail: suspended.email, details: { reason: "status SUSPENDED", subject: subject("suspended") } });
+      const entry = await h.ctx.db.auditLog.findFirstOrThrow({
+        where: { action: "admin.login", targetId: suspended.id },
+        orderBy: { createdAt: "desc" },
+      });
+      expect(entry).toMatchObject({
+        outcome: "FAILURE",
+        targetName: null,
+        actorId: suspended.id,
+        actorEmail: suspended.email,
+        details: { reason: "status SUSPENDED", subject: subject("suspended") },
+      });
 
       // an invitation is not linked without a verified e-mail, nor when it is suspended
       await refused(subject("unverified"), { email: email("unverified"), email_verified: false });
-      expect(await h.ctx.db.administrator.findUniqueOrThrow({ where: { email: email("unverified") } })).toMatchObject({ subject: null, status: "INVITED" });
+      expect(await h.ctx.db.administrator.findUniqueOrThrow({ where: { email: email("unverified") } })).toMatchObject({
+        subject: null,
+        status: "INVITED",
+      });
       await refused(subject("invited-suspended"), { email: email("invited-suspended"), email_verified: true });
-      expect(await h.ctx.db.administrator.findUniqueOrThrow({ where: { email: email("invited-suspended") } })).toMatchObject({ subject: null, status: "SUSPENDED" });
+      expect(await h.ctx.db.administrator.findUniqueOrThrow({ where: { email: email("invited-suspended") } })).toMatchObject({
+        subject: null,
+        status: "SUSPENDED",
+      });
     });
   });
 
@@ -211,9 +268,15 @@ describe.skipIf(!integrationEnabled)("administrator sign-in", () => {
       const cleared = sessionCookie(res)!;
       expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/);
       expect(cleared).toMatch(/; HttpOnly/i);
-      const session = await h.ctx.db.adminSession.findFirstOrThrow({ where: { administratorId: s.admin.id }, orderBy: { createdAt: "desc" } });
+      const session = await h.ctx.db.adminSession.findFirstOrThrow({
+        where: { administratorId: s.admin.id },
+        orderBy: { createdAt: "desc" },
+      });
       expect(session.revokedAt).not.toBeNull();
-      const entry = await h.ctx.db.auditLog.findFirstOrThrow({ where: { action: "admin.logout", targetId: s.admin.id }, orderBy: { createdAt: "desc" } });
+      const entry = await h.ctx.db.auditLog.findFirstOrThrow({
+        where: { action: "admin.logout", targetId: s.admin.id },
+        orderBy: { createdAt: "desc" },
+      });
       expect(entry).toMatchObject({ actorId: s.admin.id, targetName: email("logout") });
       // the revoked session no longer works
       expect((await s.get("/api/auth/me")).status).toBe(401);

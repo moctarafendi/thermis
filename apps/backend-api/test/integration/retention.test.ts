@@ -59,21 +59,39 @@ describe.skipIf(!integrationEnabled)("data retention statements (PostgreSQL)", (
 
   it("AuditLog, TokenIssuanceStat, ProviderHealthCheck: old rows go, recent rows stay", async () => {
     await db.auditLog.createMany({
-      data: [old, recent].map((createdAt) => ({ actorType: "SYSTEM" as const, action: "retention.test", targetType: "test", targetId: tag, createdAt })),
+      data: [old, recent].map((createdAt) => ({
+        actorType: "SYSTEM" as const,
+        action: "retention.test",
+        targetType: "test",
+        targetId: tag,
+        createdAt,
+      })),
     });
-    await db.tokenIssuanceStat.createMany({ data: [old, recent].map((bucketStart) => ({ clientId: tag, grantType: "refresh_token", bucketStart, count: 1 })) });
-    await db.providerHealthCheck.createMany({ data: [old, recent].map((checkedAt) => ({ providerId, status: "HEALTHY" as const, checks: [], durationMs: 1, checkedAt })) });
+    await db.tokenIssuanceStat.createMany({
+      data: [old, recent].map((bucketStart) => ({ clientId: tag, grantType: "refresh_token", bucketStart, count: 1 })),
+    });
+    await db.providerHealthCheck.createMany({
+      data: [old, recent].map((checkedAt) => ({ providerId, status: "HEALTHY" as const, checks: [], durationMs: 1, checkedAt })),
+    });
 
     expect(await purgeAll("AuditLog")).toBe(1);
     expect(await purgeAll("TokenIssuanceStat")).toBe(1);
     expect(await purgeAll("ProviderHealthCheck")).toBe(1);
     expect(await db.auditLog.findMany({ where: { targetId: tag }, select: { createdAt: true } })).toEqual([{ createdAt: recent }]);
-    expect(await db.tokenIssuanceStat.findMany({ where: { clientId: tag }, select: { bucketStart: true } })).toEqual([{ bucketStart: recent }]);
+    expect(await db.tokenIssuanceStat.findMany({ where: { clientId: tag }, select: { bucketStart: true } })).toEqual([
+      { bucketStart: recent },
+    ]);
     expect(await db.providerHealthCheck.findMany({ where: { providerId }, select: { checkedAt: true } })).toEqual([{ checkedAt: recent }]);
   });
 
   it("ConfigurationHistory: keeps the newest version of every entity, however old", async () => {
-    const history = (entityId: string, version: number, createdAt: Date) => ({ entityType: "APPLICATION" as const, entityId, version, snapshot: { version }, createdAt });
+    const history = (entityId: string, version: number, createdAt: Date) => ({
+      entityType: "APPLICATION" as const,
+      entityId,
+      version,
+      snapshot: { version },
+      createdAt,
+    });
     await db.configurationHistory.createMany({
       data: [
         // Changed long ago, never since: all old, the newest (v3) must stay.
@@ -88,7 +106,11 @@ describe.skipIf(!integrationEnabled)("data retention statements (PostgreSQL)", (
       ],
     });
     expect(await purgeAll("ConfigurationHistory")).toBe(3);
-    const left = await db.configurationHistory.findMany({ where: { entityId: { startsWith: tag } }, select: { entityId: true, version: true }, orderBy: { entityId: "asc" } });
+    const left = await db.configurationHistory.findMany({
+      where: { entityId: { startsWith: tag } },
+      select: { entityId: true, version: true },
+      orderBy: { entityId: "asc" },
+    });
     expect(left).toEqual([
       { entityId: `${tag}-a`, version: 3 },
       { entityId: `${tag}-b`, version: 1 },
@@ -97,7 +119,13 @@ describe.skipIf(!integrationEnabled)("data retention statements (PostgreSQL)", (
   });
 
   it("AdminSession: counted from expiry or revocation; open sessions stay", async () => {
-    const session = (n: number, expiresAt: Date, revokedAt: Date | null) => ({ tokenHash: `${tag}-${n}`, administratorId: adminId, createdAt: old, expiresAt, revokedAt });
+    const session = (n: number, expiresAt: Date, revokedAt: Date | null) => ({
+      tokenHash: `${tag}-${n}`,
+      administratorId: adminId,
+      createdAt: old,
+      expiresAt,
+      revokedAt,
+    });
     await db.adminSession.createMany({
       data: [
         session(1, old, null), // expired long ago
@@ -106,6 +134,8 @@ describe.skipIf(!integrationEnabled)("data retention statements (PostgreSQL)", (
       ],
     });
     expect(await purgeAll("AdminSession")).toBe(2);
-    expect(await db.adminSession.findMany({ where: { administratorId: adminId }, select: { tokenHash: true } })).toEqual([{ tokenHash: `${tag}-3` }]);
+    expect(await db.adminSession.findMany({ where: { administratorId: adminId }, select: { tokenHash: true } })).toEqual([
+      { tokenHash: `${tag}-3` },
+    ]);
   });
 });

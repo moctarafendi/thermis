@@ -52,7 +52,9 @@ export class GatewayOidcEndpointsProvider implements OidcEndpointsProvider {
     if (c && c.issuer === issuer && Date.now() - c.at < GATEWAY_CACHE_MS) return c.value;
     let value: HydraDiscovery | null = null;
     try {
-      const res = await fetch(`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS) });
+      const res = await fetch(`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`, {
+        signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+      });
       if (res.ok) value = (await res.json()) as HydraDiscovery;
     } catch {
       value = null;

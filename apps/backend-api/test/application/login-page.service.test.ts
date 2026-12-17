@@ -38,7 +38,11 @@ describe("LoginPageService.homeRealm", () => {
 
   it("skips the directory when only the domain route is wanted (SSO and callback domain checks)", async () => {
     const { svc, lookups } = service();
-    expect(await svc.homeRealm("budi@affco.co.id", { lookup: false })).toMatchObject({ result: "ok", lookup: "skipped", provider: { id: "b2c" } });
+    expect(await svc.homeRealm("budi@affco.co.id", { lookup: false })).toMatchObject({
+      result: "ok",
+      lookup: "skipped",
+      provider: { id: "b2c" },
+    });
     expect(lookups).toEqual([]);
   });
 });

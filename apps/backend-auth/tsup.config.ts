@@ -7,7 +7,9 @@ import { defineConfig } from "tsup";
 // 'assert' is not supported"). They are installed in the image by
 // `yarn workspaces focus <workspace> --production`.
 const workspaceDeps = ["../../packages/shared", "../../packages/server-kit"].flatMap((dir) =>
-  Object.keys(JSON.parse(readFileSync(new URL(`${dir}/package.json`, import.meta.url), "utf8")).dependencies ?? {}).filter((d) => !d.startsWith("@thermis/")),
+  Object.keys(JSON.parse(readFileSync(new URL(`${dir}/package.json`, import.meta.url), "utf8")).dependencies ?? {}).filter(
+    (d) => !d.startsWith("@thermis/"),
+  ),
 );
 
 export default defineConfig({

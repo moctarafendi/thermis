@@ -24,7 +24,13 @@ export function toEmailDomainDto(d: EmailDomain): EmailDomainDto {
 }
 
 function toColumns(i: EmailDomainData): EmailDomainColumns {
-  return { domain: i.domain, providerId: i.providerId, groupLabel: i.groupLabel || null, isActive: i.isActive, description: i.description || null };
+  return {
+    domain: i.domain,
+    providerId: i.providerId,
+    groupLabel: i.groupLabel || null,
+    isActive: i.isActive,
+    description: i.description || null,
+  };
 }
 
 export class EmailDomainService {
@@ -39,7 +45,13 @@ export class EmailDomainService {
     const row = await this.repository
       .inTransaction(async (uow) => {
         const d = await uow.create(toColumns(input));
-        await uow.audit(actor, { action: "email_domain.created", targetType: "email_domain", targetId: d.id, targetName: d.domain, details: { ...input, provider: d.provider.name } });
+        await uow.audit(actor, {
+          action: "email_domain.created",
+          targetType: "email_domain",
+          targetId: d.id,
+          targetName: d.domain,
+          details: { ...input, provider: d.provider.name },
+        });
         return d;
       })
       .catch(mapConflict(input.domain));
@@ -53,8 +65,20 @@ export class EmailDomainService {
     const row = await this.repository
       .inTransaction(async (uow) => {
         const d = await uow.update(id, toColumns(input));
-        const before = { domain: existing.domain, providerId: existing.providerId, groupLabel: existing.groupLabel ?? "", isActive: existing.isActive, description: existing.description ?? "" };
-        await uow.audit(actor, { action: "email_domain.updated", targetType: "email_domain", targetId: id, targetName: d.domain, details: { changes: diff(before, input) } });
+        const before = {
+          domain: existing.domain,
+          providerId: existing.providerId,
+          groupLabel: existing.groupLabel ?? "",
+          isActive: existing.isActive,
+          description: existing.description ?? "",
+        };
+        await uow.audit(actor, {
+          action: "email_domain.updated",
+          targetType: "email_domain",
+          targetId: id,
+          targetName: d.domain,
+          details: { changes: diff(before, input) },
+        });
         return d;
       })
       .catch(mapConflict(input.domain));
@@ -71,7 +95,9 @@ export class EmailDomainService {
   }
 }
 
-const mapConflict = (domain: string) => (err: unknown): never => {
-  if (err instanceof UniqueConstraintError) throw domainAlreadyMappedError(domain);
-  throw err;
-};
+const mapConflict =
+  (domain: string) =>
+  (err: unknown): never => {
+    if (err instanceof UniqueConstraintError) throw domainAlreadyMappedError(domain);
+    throw err;
+  };

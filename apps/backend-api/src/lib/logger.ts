@@ -10,7 +10,13 @@ const SERVICE = "thermis-api";
 
 /** Fixed level (CLI scripts, tests). "silent" turns logging off. */
 export function createLogger(level: string, pretty = false): Logger {
-  return pino(pinoOptions(SERVICE, { enabled: level !== "silent", level: (level === "silent" ? "info" : level) as LogLevel, format: pretty ? "pretty" : "json" }));
+  return pino(
+    pinoOptions(SERVICE, {
+      enabled: level !== "silent",
+      level: (level === "silent" ? "info" : level) as LogLevel,
+      format: pretty ? "pretty" : "json",
+    }),
+  );
 }
 
 /** The server's logger, configured from the environment; also logs crashes nothing else caught. */

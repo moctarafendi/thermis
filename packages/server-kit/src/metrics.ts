@@ -34,7 +34,11 @@ export class MetricsRegistry {
   counter(name: string, help: string): Counter {
     const values = new Map<string, { labels: Labels; value: number }>();
     this.renderers.push(() =>
-      [`# HELP ${name} ${help}`, `# TYPE ${name} counter`, ...[...values.values()].map((v) => `${name}${fmt({ ...this.defaultLabels, ...v.labels })} ${v.value}`)].join("\n"),
+      [
+        `# HELP ${name} ${help}`,
+        `# TYPE ${name} counter`,
+        ...[...values.values()].map((v) => `${name}${fmt({ ...this.defaultLabels, ...v.labels })} ${v.value}`),
+      ].join("\n"),
     );
     return {
       inc: (labels = {}, by = 1) => {
@@ -50,7 +54,11 @@ export class MetricsRegistry {
     const values = new Map<string, { labels: Labels; value: number }>();
     this.renderers.push(() => {
       if (collect) values.set(key({}), { labels: {}, value: collect() });
-      return [`# HELP ${name} ${help}`, `# TYPE ${name} gauge`, ...[...values.values()].map((v) => `${name}${fmt({ ...this.defaultLabels, ...v.labels })} ${v.value}`)].join("\n");
+      return [
+        `# HELP ${name} ${help}`,
+        `# TYPE ${name} gauge`,
+        ...[...values.values()].map((v) => `${name}${fmt({ ...this.defaultLabels, ...v.labels })} ${v.value}`),
+      ].join("\n");
     });
     return { set: (value, labels = {}) => void values.set(key(labels), { labels, value }) };
   }
@@ -62,7 +70,11 @@ export class MetricsRegistry {
       for (const s of series.values()) {
         const labels = { ...this.defaultLabels, ...s.labels };
         buckets.forEach((b, i) => lines.push(`${name}_bucket${fmt(labels, { le: String(b) })} ${s.counts[i]}`));
-        lines.push(`${name}_bucket${fmt(labels, { le: "+Inf" })} ${s.count}`, `${name}_sum${fmt(labels)} ${s.sum}`, `${name}_count${fmt(labels)} ${s.count}`);
+        lines.push(
+          `${name}_bucket${fmt(labels, { le: "+Inf" })} ${s.count}`,
+          `${name}_sum${fmt(labels)} ${s.sum}`,
+          `${name}_count${fmt(labels)} ${s.count}`,
+        );
       }
       return lines.join("\n");
     });
@@ -111,7 +123,11 @@ export function registerProcessMetrics(registry: MetricsRegistry): void {
 export function httpMetrics(registry: MetricsRegistry) {
   const requests = registry.counter("http_requests_total", "HTTP requests handled.");
   const duration = registry.histogram("http_request_duration_seconds", "HTTP request duration in seconds.");
-  return (req: { method: string; baseUrl?: string; route?: { path?: string } }, res: { statusCode: number; on(event: "finish", fn: () => void): unknown }, next: () => void) => {
+  return (
+    req: { method: string; baseUrl?: string; route?: { path?: string } },
+    res: { statusCode: number; on(event: "finish", fn: () => void): unknown },
+    next: () => void,
+  ) => {
     const start = process.hrtime.bigint();
     res.on("finish", () => {
       const route = req.route?.path ? `${req.baseUrl ?? ""}${String(req.route.path)}` : "unmatched";

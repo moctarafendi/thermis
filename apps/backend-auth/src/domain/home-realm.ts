@@ -52,7 +52,10 @@ export function decideHomeRealm(hr: HomeRealmResult, providers: Providers, actio
       return { kind: "reset", url: passwordResetTarget(fallback.passwordResetUrl, fallback.type, email), providerId: fallback.id };
     }
     // Not a federated domain: fall back to the local account store if this app accepts it.
-    if (local) return action === "forgot" ? { kind: "error", message: MESSAGES.localReset, reason: "local_password_reset" } : { kind: "local", email: typedEmail.trim().toLowerCase() };
+    if (local)
+      return action === "forgot"
+        ? { kind: "error", message: MESSAGES.localReset, reason: "local_password_reset" }
+        : { kind: "local", email: typedEmail.trim().toLowerCase() };
     return { kind: "error", message: MESSAGES.invalidDomain, reason: "unknown_email_domain" };
   }
   const assigned = providers.find((p) => p.id === hr.provider.id);
@@ -76,7 +79,8 @@ export function passwordResetTarget(url: string, providerType: string, email: st
 }
 
 /** B2C returns AADB2C90118 when the user clicks "Forgot your password?" on its own page. */
-export const isB2cForgotPassword = (providerType: string, description: string) => providerType === "AZURE_AD_B2C" && description.includes("AADB2C90118");
+export const isB2cForgotPassword = (providerType: string, description: string) =>
+  providerType === "AZURE_AD_B2C" && description.includes("AADB2C90118");
 
 /** The e-mail-first page is used when any provider of the application owns a domain. */
 export const usesHomeRealmDiscovery = (providers: Providers) => providers.some((p) => p.hasEmailDomains);

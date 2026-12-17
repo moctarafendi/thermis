@@ -19,7 +19,14 @@ import { html, layout } from "./api/views.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: ManagementApi; logger: Logger; metrics?: MetricsRegistry; rateLimits?: RateLimitStores }): Express {
+export function createAuthApp(deps: {
+  env: AuthEnv;
+  hydra: OAuth2Api;
+  api: ManagementApi;
+  logger: Logger;
+  metrics?: MetricsRegistry;
+  rateLimits?: RateLimitStores;
+}): Express {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", deps.env.TRUST_PROXY);
@@ -31,7 +38,10 @@ export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: Manag
       logger: deps.logger,
       genReqId: (req) => (req as unknown as { id: string }).id,
       // Never log query strings: they carry login/consent challenges and authorization codes.
-      serializers: { req: (req: { method: string; url: string }) => ({ method: req.method, path: req.url.split("?")[0] }), res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }) },
+      serializers: {
+        req: (req: { method: string; url: string }) => ({ method: req.method, path: req.url.split("?")[0] }),
+        res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+      },
       autoLogging: { ignore: (req) => req.url?.startsWith("/static") || req.url?.startsWith("/health") || false },
     }),
   );
@@ -67,10 +77,25 @@ export function createAuthApp(deps: { env: AuthEnv; hydra: OAuth2Api; api: Manag
   app.use(federationRoutes(deps, kit));
   app.use(consentRoutes(deps, kit));
   app.use(logoutRoutes(deps, kit));
-  app.use((_req, res) => res.status(404).type("html").send(layout("Not found", html`<h1>Page not found</h1>`, { basePath: deps.env.basePath })));
+  app.use((_req, res) =>
+    res
+      .status(404)
+      .type("html")
+      .send(layout("Not found", html`<h1>Page not found</h1>`, { basePath: deps.env.basePath })),
+  );
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     deps.logger.error({ err }, "unhandled error in login app");
-    res.status(500).type("html").send(layout("Error", html`<h1>Something went wrong</h1><p class="muted">The sign-in service could not complete your request. Return to the application and try again.</p>`, { basePath: deps.env.basePath }));
+    res
+      .status(500)
+      .type("html")
+      .send(
+        layout(
+          "Error",
+          html`<h1>Something went wrong</h1>
+            <p class="muted">The sign-in service could not complete your request. Return to the application and try again.</p>`,
+          { basePath: deps.env.basePath },
+        ),
+      );
   });
   return app;
 }

@@ -1,7 +1,14 @@
 // Security use cases with in-memory fakes for Hydra and the database: no stack needed.
 // Shows the payoff of the ports: rotation and revocation are tested without touching real keys or tokens.
 import { describe, expect, it } from "vitest";
-import type { AuditTrail, ClientOwnerLookup, SessionAuthority, SigningKeyStore, TokenAuthority, TokenCacheInvalidation } from "../../src/application/security/ports.js";
+import type {
+  AuditTrail,
+  ClientOwnerLookup,
+  SessionAuthority,
+  SigningKeyStore,
+  TokenAuthority,
+  TokenCacheInvalidation,
+} from "../../src/application/security/ports.js";
 import { SessionService } from "../../src/application/security/session.service.js";
 import { SigningKeyService } from "../../src/application/security/signing-key.service.js";
 import { TokenService } from "../../src/application/security/token.service.js";
@@ -35,14 +42,23 @@ describe("SigningKeyService", () => {
     const store: SigningKeyStore = {
       getKeySet: async () => [],
       publicJwks: async () => [],
-      discovery: async () => ({ jwks_uri: "https://id.example.com/.well-known/jwks.json" }) as Awaited<ReturnType<SigningKeyStore["discovery"]>>,
+      discovery: async () =>
+        ({ jwks_uri: "https://id.example.com/.well-known/jwks.json" }) as Awaited<ReturnType<SigningKeyStore["discovery"]>>,
       createKey: async (set, alg) => (created.push(`${set}/${alg}`), [jwk({ kid: "k2", kty: "RSA", alg })]),
     };
     const { trail, entries } = recordingAudit();
     const result = await new SigningKeyService(store, trail).rotate("hydra.jwt.access-token", "ES256", actor);
     expect(created).toEqual(["hydra.jwt.access-token/ES256"]);
     expect(result).toEqual({ set: "hydra.jwt.access-token", keys: [{ kid: "k2", kty: "RSA", alg: "ES256" }] });
-    expect(entries).toEqual([{ action: "signing_key.rotated", targetType: "key_set", targetId: "hydra.jwt.access-token", targetName: "hydra.jwt.access-token", details: { alg: "ES256", kids: ["k2"] } }]);
+    expect(entries).toEqual([
+      {
+        action: "signing_key.rotated",
+        targetType: "key_set",
+        targetId: "hydra.jwt.access-token",
+        targetName: "hydra.jwt.access-token",
+        details: { alg: "ES256", kids: ["k2"] },
+      },
+    ]);
   });
 
   it("lists both key sets and the published JWKS location", async () => {
@@ -64,7 +80,9 @@ describe("SigningKeyService", () => {
 });
 
 describe("TokenService", () => {
-  const owners: ClientOwnerLookup = { findByClientId: async (id) => (id === "c1" ? { applicationId: "app1", applicationName: "Billing" } : null) };
+  const owners: ClientOwnerLookup = {
+    findByClientId: async (id) => (id === "c1" ? { applicationId: "app1", applicationName: "Billing" } : null),
+  };
 
   it("revokes only clients of Thermis applications", async () => {
     const deleted: string[] = [];
@@ -80,17 +98,31 @@ describe("TokenService", () => {
 
   it("tells the gateway's token cache after Hydra deleted the client's tokens", async () => {
     const order: unknown[] = [];
-    const tokens: TokenAuthority = { introspect: async () => ({ active: false }), deleteClientTokens: async (id) => void order.push(["hydra", id]) };
+    const tokens: TokenAuthority = {
+      introspect: async () => ({ active: false }),
+      deleteClientTokens: async (id) => void order.push(["hydra", id]),
+    };
     const { cache } = recordingTokenCache(order);
     await new TokenService(tokens, owners, recordingAudit().trail, cache).revokeClientTokens("c1", actor);
-    expect(order).toEqual([["hydra", "c1"], ["cache:client", "c1"]]);
+    expect(order).toEqual([
+      ["hydra", "c1"],
+      ["cache:client", "c1"],
+    ]);
   });
 
   it("audits the introspection outcome but never the token", async () => {
-    const tokens: TokenAuthority = { introspect: async () => ({ active: true, client_id: "c1", token_use: "access_token" }), deleteClientTokens: async () => undefined };
+    const tokens: TokenAuthority = {
+      introspect: async () => ({ active: true, client_id: "c1", token_use: "access_token" }),
+      deleteClientTokens: async () => undefined,
+    };
     const { trail, entries } = recordingAudit();
     await new TokenService(tokens, owners, trail).introspect("secret-token-value", undefined, actor);
-    expect(entries[0]).toEqual({ action: "token.introspected", targetType: "token", targetId: "c1", details: { active: true, clientId: "c1", tokenUse: "access_token" } });
+    expect(entries[0]).toEqual({
+      action: "token.introspected",
+      targetType: "token",
+      targetId: "c1",
+      details: { active: true, clientId: "c1", tokenUse: "access_token" },
+    });
     expect(JSON.stringify(entries)).not.toContain("secret-token-value");
   });
 });

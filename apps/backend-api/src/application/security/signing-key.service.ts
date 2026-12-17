@@ -23,7 +23,13 @@ export class SigningKeyService {
   /** Adds a new key to the set; Hydra signs with it from now on, older keys stay published. */
   async rotate(set: string, alg: string, actor: Actor): Promise<SigningKeySetDto> {
     const keys = await this.keys.createKey(set, alg);
-    await this.auditTrail.record(actor, { action: "signing_key.rotated", targetType: "key_set", targetId: set, targetName: set, details: { alg, kids: keys.map((k) => k.kid) } });
+    await this.auditTrail.record(actor, {
+      action: "signing_key.rotated",
+      targetType: "key_set",
+      targetId: set,
+      targetName: set,
+      details: { alg, kids: keys.map((k) => k.kid) },
+    });
     return { set, keys };
   }
 }

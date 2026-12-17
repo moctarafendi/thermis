@@ -56,7 +56,14 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
     expect(first.body.version).toBe(1);
     expect(first.body.status).toBe("DRAFT");
     expect(first.body.callbackUrl).toMatch(new RegExp(`/federation/callback/it-upstream-${suffix}$`));
-    expect(first.body.oidc).toMatchObject({ issuer: ISSUER, clientId: "it-upstream-client", hasClientSecret: true, tokenEndpointAuthMethod: "client_secret_post", usePkce: true, scopes: ["openid", "profile", "email"] });
+    expect(first.body.oidc).toMatchObject({
+      issuer: ISSUER,
+      clientId: "it-upstream-client",
+      hasClientSecret: true,
+      tokenEndpointAuthMethod: "client_secret_post",
+      usePkce: true,
+      scopes: ["openid", "profile", "email"],
+    });
     expect(first.body.claimMappings).toEqual([{ sourceClaim: "upn", targetClaim: "email" }]);
     expect(JSON.stringify(first.body)).not.toContain("it-upstream-secret");
 
@@ -79,13 +86,21 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
     const res = await admin.get("/api/identity-providers");
     expect(res.status).toBe(200);
     const row = res.body.find((p: { id: string }) => p.id === providers[0]);
-    expect(row).toMatchObject({ type: "GENERIC_OIDC", issuer: ISSUER, applicationCount: 0, healthStatus: "UNKNOWN", lastHealthCheckAt: null });
+    expect(row).toMatchObject({
+      type: "GENERIC_OIDC",
+      issuer: ISSUER,
+      applicationCount: 0,
+      healthStatus: "UNKNOWN",
+      lastHealthCheckAt: null,
+    });
   });
 
   it("rejects invalid creates", async () => {
     const noSecret = await admin.post("/api/identity-providers", generic(`IT NoSecret ${suffix}`, { clientSecret: undefined }));
     expect(noSecret.status).toBe(422);
-    expect(noSecret.body.error.details).toEqual([{ path: "clientSecret", message: "Client secret is required for this authentication method" }]);
+    expect(noSecret.body.error.details).toEqual([
+      { path: "clientSecret", message: "Client secret is required for this authentication method" },
+    ]);
 
     const local = await admin.post("/api/identity-providers", { type: "LOCAL", name: `IT Local ${suffix}` });
     expect(local.status).toBe(409);
@@ -99,7 +114,10 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
   it("updates with optimistic locking, keeps the secret when omitted and summarizes the change", async () => {
     const id = providers[0]!;
     const before = await admin.get(`/api/identity-providers/${id}`);
-    const body = { version: before.body.version, provider: generic(`IT Renamed ${suffix}`, { clientSecret: undefined, slug: before.body.slug, status: "ACTIVE" }) };
+    const body = {
+      version: before.body.version,
+      provider: generic(`IT Renamed ${suffix}`, { clientSecret: undefined, slug: before.body.slug, status: "ACTIVE" }),
+    };
     const upd = await admin.put(`/api/identity-providers/${id}`, body);
     expect(upd.status, JSON.stringify(upd.body)).toBe(200);
     expect(upd.body).toMatchObject({ version: 2, name: `IT Renamed ${suffix}`, status: "ACTIVE", slug: before.body.slug });
@@ -113,7 +131,10 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
     expect(typeChange.status).toBe(422);
     expect(typeChange.body.error.details).toEqual([{ path: "type", message: "The provider type cannot be changed" }]);
 
-    const slugTaken = await admin.put(`/api/identity-providers/${id}`, { version: 2, provider: generic("IT Slug", { slug: `it-upstream-${suffix}-2` }) });
+    const slugTaken = await admin.put(`/api/identity-providers/${id}`, {
+      version: 2,
+      provider: generic("IT Slug", { slug: `it-upstream-${suffix}-2` }),
+    });
     expect(slugTaken.status).toBe(422);
     expect(slugTaken.body.error.details).toEqual([{ path: "slug", message: "Slug already in use" }]);
 
@@ -122,7 +143,10 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
     // Only fields that really changed are listed (unchanged slug, metadata, ... are not).
     expect(history.body[0].changeSummary).toBe("Updated name, status");
 
-    const audit = await h.ctx.db.auditLog.findFirstOrThrow({ where: { targetId: id, action: "identity_provider.updated" }, orderBy: { createdAt: "desc" } });
+    const audit = await h.ctx.db.auditLog.findFirstOrThrow({
+      where: { targetId: id, action: "identity_provider.updated" },
+      orderBy: { createdAt: "desc" },
+    });
     const paths = (audit.details as { changes: { path: string }[] }).changes.map((c) => c.path);
     expect(paths).toEqual(["name", "status"]);
     expect(paths).not.toContain("clientSecret");
@@ -131,7 +155,10 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
   it("replacing the secret is recorded without the value", async () => {
     const id = providers[0]!;
     const cur = await admin.get(`/api/identity-providers/${id}`);
-    const upd = await admin.put(`/api/identity-providers/${id}`, { version: cur.body.version, provider: generic(cur.body.name, { clientSecret: "it-new-secret", slug: cur.body.slug, status: "ACTIVE" }) });
+    const upd = await admin.put(`/api/identity-providers/${id}`, {
+      version: cur.body.version,
+      provider: generic(cur.body.name, { clientSecret: "it-new-secret", slug: cur.body.slug, status: "ACTIVE" }),
+    });
     expect(upd.status, JSON.stringify(upd.body)).toBe(200);
     const history = await admin.get(`/api/identity-providers/${id}/history`);
     expect(history.body[0].changeSummary).toBe("Updated clientSecret");
@@ -164,7 +191,10 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
     );
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.checks[0]).toMatchObject({ id: "discovery", status: "warn" });
-    expect(res.body.checks.find((c: { id: string }) => c.id === "scopes")).toMatchObject({ status: "pass", detail: "openid profile email" });
+    expect(res.body.checks.find((c: { id: string }) => c.id === "scopes")).toMatchObject({
+      status: "pass",
+      detail: "openid profile email",
+    });
     expect(res.body.id).toBeUndefined();
   });
 
@@ -180,7 +210,14 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
     const created = await admin.post("/api/email-domains", { domain, providerId: providers[0], groupLabel: "IT", isActive: true });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     domains.push(created.body.id);
-    expect(created.body).toMatchObject({ domain, providerId: providers[0], providerType: "GENERIC_OIDC", groupLabel: "IT", isActive: true, description: "" });
+    expect(created.body).toMatchObject({
+      domain,
+      providerId: providers[0],
+      providerType: "GENERIC_OIDC",
+      groupLabel: "IT",
+      isActive: true,
+      description: "",
+    });
 
     const dup = await admin.post("/api/email-domains", { domain, providerId: providers[1], isActive: true });
     expect(dup.status).toBe(409);
@@ -190,7 +227,12 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
     const toLocal = await admin.post("/api/email-domains", { domain: `local-${domain}`, providerId: local.id, isActive: true });
     expect(toLocal.status).toBe(422);
 
-    const moved = await admin.put(`/api/email-domains/${created.body.id}`, { domain, providerId: providers[1], isActive: false, description: "moved" });
+    const moved = await admin.put(`/api/email-domains/${created.body.id}`, {
+      domain,
+      providerId: providers[1],
+      isActive: false,
+      description: "moved",
+    });
     expect(moved.status).toBe(200);
     expect(moved.body).toMatchObject({ providerId: providers[1], isActive: false, description: "moved" });
 
@@ -210,7 +252,9 @@ describe.skipIf(!integrationEnabled)("identity providers and e-mail domains", ()
   it("deletes providers and enforces RBAC", async () => {
     expect((await auditor.get("/api/identity-providers")).status).toBe(200);
     expect((await auditor.post("/api/identity-providers", generic(`IT Nope ${suffix}`))).status).toBe(403);
-    expect((await auditor.post("/api/email-domains", { domain: `nope-${suffix}.example.com`, providerId: providers[0], isActive: true })).status).toBe(403);
+    expect(
+      (await auditor.post("/api/email-domains", { domain: `nope-${suffix}.example.com`, providerId: providers[0], isActive: true })).status,
+    ).toBe(403);
 
     const id = providers.pop()!;
     expect((await admin.del(`/api/identity-providers/${id}`)).status).toBe(204);

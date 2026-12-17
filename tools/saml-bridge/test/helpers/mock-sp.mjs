@@ -81,7 +81,15 @@ export async function startMockSp({ privateKey, signingCert, signRequests = true
         const { extract } = await sp.parseLoginResponse(idp, "post", { body: form }, { inResponseTo: [...outstanding] });
         outstanding.delete(extract.response.inResponseTo);
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, nameID: extract.nameID, attributes: extract.attributes, sessionIndex: extract.sessionIndex, relayState: form.RelayState ?? null }));
+        res.end(
+          JSON.stringify({
+            ok: true,
+            nameID: extract.nameID,
+            attributes: extract.attributes,
+            sessionIndex: extract.sessionIndex,
+            relayState: form.RelayState ?? null,
+          }),
+        );
       } catch (err) {
         res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: String(err?.message ?? err) }));
       }

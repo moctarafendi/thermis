@@ -1,7 +1,17 @@
 import { connect as tlsConnect, type ConnectionOptions } from "node:tls";
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { DiscoveredMetadata, ProviderCheck } from "@thermis/shared";
-import { assertFetchableUrl, assertProxiedHost, connectViaProxy, isPublicAddress, proxyFor, safeFetch, safeFetchJson, SafeFetchError, type SafeFetchOptions } from "./safe-fetch";
+import {
+  assertFetchableUrl,
+  assertProxiedHost,
+  connectViaProxy,
+  isPublicAddress,
+  proxyFor,
+  safeFetch,
+  safeFetchJson,
+  SafeFetchError,
+  type SafeFetchOptions,
+} from "./safe-fetch";
 
 /**
  * What the provider adapter expects the discovered metadata to look like.
@@ -41,7 +51,9 @@ export async function discoverMetadata(
     const res = await safeFetchJson<RawMetadata>(discoveryUrl, fetchOpts);
     raw = res.json;
     if (!raw || typeof raw !== "object") throw new SafeFetchError("Discovery document is not a JSON object", "NETWORK");
-    checks.push(pass("discovery", "Discovery metadata", `Fetched ${new URL(discoveryUrl).host} over ${res.tls ? "TLS" : "plain HTTP (dev only)"}`));
+    checks.push(
+      pass("discovery", "Discovery metadata", `Fetched ${new URL(discoveryUrl).host} over ${res.tls ? "TLS" : "plain HTTP (dev only)"}`),
+    );
   } catch (err) {
     checks.push(fail("discovery", "Discovery metadata", describe(err)));
     return { metadata: null, checks };
@@ -103,17 +115,22 @@ export function validateMetadata(
   const endSessionEndpoint = str(raw.end_session_endpoint);
 
   const responseTypes = strArr(raw.response_types_supported);
-  if (!responseTypes.includes("code")) checks.push(fail("response_types", "Authorization code flow", "Provider does not advertise response_type=code"));
+  if (!responseTypes.includes("code"))
+    checks.push(fail("response_types", "Authorization code flow", "Provider does not advertise response_type=code"));
   else checks.push(pass("response_types", "Authorization code flow", "response_type=code supported"));
 
   const algs = strArr(raw.id_token_signing_alg_values_supported);
   const asymmetric = algs.filter((a) => /^(RS|PS|ES)(256|384|512)$/.test(a));
-  if (asymmetric.length === 0) checks.push(fail("signing_algs", "ID token signing", `No asymmetric signing algorithm advertised (${algs.join(", ") || "none"})`));
+  if (asymmetric.length === 0)
+    checks.push(fail("signing_algs", "ID token signing", `No asymmetric signing algorithm advertised (${algs.join(", ") || "none"})`));
   else checks.push(pass("signing_algs", "ID token signing", asymmetric.join(", ")));
 
   const pkce = strArr(raw.code_challenge_methods_supported);
   if (pkce.includes("S256")) checks.push(pass("pkce", "PKCE (S256)", "Supported"));
-  else checks.push(warn("pkce", "PKCE (S256)", "S256 is not advertised in code_challenge_methods_supported; verify the provider honours PKCE"));
+  else
+    checks.push(
+      warn("pkce", "PKCE (S256)", "S256 is not advertised in code_challenge_methods_supported; verify the provider honours PKCE"),
+    );
 
   if (!authorizationEndpoint || !tokenEndpoint || !jwksUri || !responseTypes.includes("code") || asymmetric.length === 0) {
     return { metadata: null, checks };
@@ -199,7 +216,11 @@ export async function checkTls(url: string, fetchOpts: SafeFetchOptions, tlsOpti
         const c = socket.getPeerCertificate();
         socket.end();
         if (!socket.authorized) return reject(new Error(`Certificate not trusted: ${socket.authorizationError}`));
-        resolve({ validTo: new Date(c.valid_to), issuer: c.issuer?.O ?? c.issuer?.CN ?? "unknown", subject: c.subject?.CN ?? target.hostname });
+        resolve({
+          validTo: new Date(c.valid_to),
+          issuer: c.issuer?.O ?? c.issuer?.CN ?? "unknown",
+          subject: c.subject?.CN ?? target.hostname,
+        });
       });
       socket.on("timeout", () => socket.destroy(new Error("TLS handshake timed out")));
       socket.on("error", reject);
@@ -211,7 +232,8 @@ export async function checkTls(url: string, fetchOpts: SafeFetchOptions, tlsOpti
     return pass("tls", label, detail);
   } catch (err) {
     const msg = describe(err);
-    const hint = viaProxy && /certificate|self[- ]signed/i.test(msg) ? " (if the proxy inspects TLS, trust its CA with NODE_EXTRA_CA_CERTS)" : "";
+    const hint =
+      viaProxy && /certificate|self[- ]signed/i.test(msg) ? " (if the proxy inspects TLS, trust its CA with NODE_EXTRA_CA_CERTS)" : "";
     return fail("tls", label, msg + hint);
   }
 }

@@ -18,8 +18,12 @@ describe("public path helpers", () => {
   });
 
   it("builds the federation callback URL registered at the IdP", () => {
-    expect(publicUrl("https://stg-thermis.astra.co.id/auth", "/federation/callback/astra-ad")).toBe("https://stg-thermis.astra.co.id/auth/federation/callback/astra-ad");
-    expect(publicUrl("https://stg-thermis.astra.co.id/auth/", "/federation/callback/x")).toBe("https://stg-thermis.astra.co.id/auth/federation/callback/x");
+    expect(publicUrl("https://stg-thermis.astra.co.id/auth", "/federation/callback/astra-ad")).toBe(
+      "https://stg-thermis.astra.co.id/auth/federation/callback/astra-ad",
+    );
+    expect(publicUrl("https://stg-thermis.astra.co.id/auth/", "/federation/callback/x")).toBe(
+      "https://stg-thermis.astra.co.id/auth/federation/callback/x",
+    );
     expect(publicUrl("http://localhost:3001", "/federation/callback/x")).toBe("http://localhost:3001/federation/callback/x");
   });
 

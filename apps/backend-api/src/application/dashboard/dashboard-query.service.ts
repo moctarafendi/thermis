@@ -52,7 +52,13 @@ export class DashboardQueryService {
       identityProviders: providerFigures(providers),
       authentication: signInFigures(authEvents, buckets),
       tokens: tokenFigures(stats, buckets),
-      providerHealth: providers.map((p) => ({ id: p.id, name: p.name, type: p.type, status: p.healthStatus, lastHealthCheckAt: p.lastHealthCheckAt?.toISOString() ?? null })),
+      providerHealth: providers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        status: p.healthStatus,
+        lastHealthCheckAt: p.lastHealthCheckAt?.toISOString() ?? null,
+      })),
       recentActivity: recent.map(toAuditLogItem),
       hydra: { reachable: hydraVersion !== null, version: hydraVersion, issuer },
     };
@@ -61,10 +67,19 @@ export class DashboardQueryService {
   /** The individual LOGIN_* events of the window, newest first. */
   async signIns(q: SignInQuery): Promise<SignInEventsDto> {
     const types = q.outcome === "all" ? SIGN_IN_TYPES : [OUTCOME_TYPES[q.outcome]];
-    const { countsByType, total, rows } = await this.readModel.signIns({ since: new Date(Date.now() - q.hours * HOUR), q: q.q, types, page: q.page, pageSize: q.pageSize });
+    const { countsByType, total, rows } = await this.readModel.signIns({
+      since: new Date(Date.now() - q.hours * HOUR),
+      q: q.q,
+      types,
+      page: q.page,
+      pageSize: q.pageSize,
+    });
     const clientIds = [...new Set(rows.map((e) => e.clientId).filter((c): c is string => !!c))];
     const providerIds = [...new Set(rows.map((e) => e.providerId).filter((p): p is string => !!p))];
-    const [appByClient, providerById] = await Promise.all([this.readModel.applicationsByClient(clientIds), this.readModel.providerNames(providerIds)]);
+    const [appByClient, providerById] = await Promise.all([
+      this.readModel.applicationsByClient(clientIds),
+      this.readModel.providerNames(providerIds),
+    ]);
     const count = (t: string) => countsByType.find((g) => g.type === t)?.count ?? 0;
     return {
       windowHours: q.hours,

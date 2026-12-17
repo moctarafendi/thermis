@@ -73,7 +73,10 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
   });
 
   it("rejects invalid profiles before touching Hydra", async () => {
-    const res = await admin.post("/api/applications", { ...webApp("Bad"), oauth: { ...webApp("").oauth, redirectUris: ["http://evil.example.com/cb"] } });
+    const res = await admin.post("/api/applications", {
+      ...webApp("Bad"),
+      oauth: { ...webApp("").oauth, redirectUris: ["http://evil.example.com/cb"] },
+    });
     expect(res.status).toBe(422);
     expect(res.body.error.details[0].path).toBe("oauth.redirectUris.0");
   });
@@ -108,7 +111,12 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     const customerApi = await h.ctx.db.apiResource.findFirstOrThrow({ where: { name: "Customer API" } });
     const reg = await admin.post("/api/applications", {
       general: { name: "IT Batch Job", type: "M2M", owner: "QA", businessDomain: "Customer", environment: "DEVELOPMENT" },
-      oauth: { tokenEndpointAuthMethod: "client_secret_post", grantTypes: ["client_credentials"], scopes: ["customer.read"], audiences: [customerApi.id] },
+      oauth: {
+        tokenEndpointAuthMethod: "client_secret_post",
+        grantTypes: ["client_credentials"],
+        scopes: ["customer.read"],
+        audiences: [customerApi.id],
+      },
       token: { accessTokenStrategy: "jwt", claims: [{ claimName: "system", source: "STATIC", value: "batch", target: "ACCESS_TOKEN" }] },
     });
     expect(reg.status, JSON.stringify(reg.body)).toBe(201);
@@ -117,10 +125,13 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     await admin.put(`/api/applications/${id}/permissions`, { permissionIds: [perm.id] }).expect(200);
 
     const token = (secret: string) =>
-      supertest(h.env.HYDRA_PUBLIC_URL)
-        .post("/oauth2/token")
-        .type("form")
-        .send({ grant_type: "client_credentials", client_id: reg.body.clientId, client_secret: secret, scope: "customer.read", audience: customerApi.audience });
+      supertest(h.env.HYDRA_PUBLIC_URL).post("/oauth2/token").type("form").send({
+        grant_type: "client_credentials",
+        client_id: reg.body.clientId,
+        client_secret: secret,
+        scope: "customer.read",
+        audience: customerApi.audience,
+      });
 
     // token hook runs on the separately started API process (port 4001)
     const ok = await token(reg.body.clientSecret);
@@ -149,7 +160,9 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
       for (const id of extra) await h.ctx.db.identityProvider.delete({ where: { id } }).catch(() => undefined);
     });
     const draftProvider = async (name: string) => {
-      const p = await h.ctx.db.identityProvider.create({ data: { name, slug: `it-udp-${name.toLowerCase()}-${Date.now().toString(36)}`, type: "AZURE_AD_B2C", status: "DRAFT" } });
+      const p = await h.ctx.db.identityProvider.create({
+        data: { name, slug: `it-udp-${name.toLowerCase()}-${Date.now().toString(36)}`, type: "AZURE_AD_B2C", status: "DRAFT" },
+      });
       extra.push(p.id);
       return p.id;
     };
@@ -176,7 +189,10 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
 
     it("keeps at most one unknown-domain provider", async () => {
       const detail = await admin.get(`/api/applications/${appId}`);
-      const upd = await admin.put(`/api/applications/${appId}`, { ...withProviders("IT Unknown Domain", [localProviderId, a, b], a), version: detail.body.version });
+      const upd = await admin.put(`/api/applications/${appId}`, {
+        ...withProviders("IT Unknown Domain", [localProviderId, a, b], a),
+        version: detail.body.version,
+      });
       expect(upd.status, JSON.stringify(upd.body)).toBe(200);
       const rows = await h.ctx.db.applicationIdentityProvider.findMany({ where: { applicationId: appId, isUnknownDomainFallback: true } });
       expect(rows.map((r) => r.providerId)).toEqual([a]);

@@ -12,7 +12,11 @@ const port = Number(process.env.MOCK_IDP_PORT ?? 5556);
 const issuer = `http://localhost:${port}`;
 const secret = process.env.MOCK_IDP_CLIENT_SECRET;
 // One upstream client serves several Thermis providers (one callback per provider slug).
-const redirects = (process.env.MOCK_IDP_REDIRECT_URIS ?? process.env.MOCK_IDP_REDIRECT_URI ?? "http://localhost:3001/federation/callback/mock-corp,http://localhost:3001/federation/callback/maya-workforce,http://localhost:3001/federation/callback/external-accounts").split(",");
+const redirects = (
+  process.env.MOCK_IDP_REDIRECT_URIS ??
+  process.env.MOCK_IDP_REDIRECT_URI ??
+  "http://localhost:3001/federation/callback/mock-corp,http://localhost:3001/federation/callback/maya-workforce,http://localhost:3001/federation/callback/external-accounts"
+).split(",");
 if (!secret) throw new Error("MOCK_IDP_CLIENT_SECRET is required");
 
 const provider = new Provider(issuer, {
@@ -28,7 +32,12 @@ const provider = new Provider(issuer, {
   ],
   pkce: { required: () => true },
   scopes: ["openid", "email", "profile", "groups", "roles"],
-  claims: { openid: ["sub"], email: ["email", "email_verified"], profile: ["name", "given_name", "family_name", "preferred_username"], groups: ["groups", "roles"] },
+  claims: {
+    openid: ["sub"],
+    email: ["email", "email_verified"],
+    profile: ["name", "given_name", "family_name", "preferred_username"],
+    groups: ["groups", "roles"],
+  },
   conformIdTokenClaims: false,
   features: { devInteractions: { enabled: false } },
   interactions: { url: (_ctx, interaction) => `/interaction/${interaction.uid}` },
@@ -69,7 +78,11 @@ button{width:100%;padding:10px;border:0;border-radius:8px;background:#2563eb;col
 .err{background:#fef2f2;color:#b91c1c;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:13px}a{display:block;text-align:center;margin-top:12px;font-size:13px;color:#6b7280}</style>
 <main>${body}</main>`);
 };
-const loginForm = (uid, login, error) => `<h1>Sign in</h1><p>Mock directory (dev only)</p>${error ? `<div class="err">${esc(error)}</div>` : ""}
+const loginForm = (
+  uid,
+  login,
+  error,
+) => `<h1>Sign in</h1><p>Mock directory (dev only)</p>${error ? `<div class="err">${esc(error)}</div>` : ""}
 <form method="post" action="/interaction/${esc(uid)}/login"><input name="login" type="email" placeholder="email" value="${esc(login)}" required autofocus>
 <input name="password" type="password" placeholder="password" required><button>Sign in</button></form>
 <form method="post" action="/interaction/${esc(uid)}/abort"><a href="#" onclick="this.closest('form').submit();return false">Cancel</a></form>`;
@@ -88,15 +101,25 @@ async function interaction(req, res) {
     if (details.prompt.name === "login") return page(res, 200, loginForm(uid, details.params.login_hint ?? "", ""));
     // consent: this mock grants whatever Thermis asks for, without a screen
     const { prompt, params, session, grantId } = details;
-    const grant = grantId ? await provider.Grant.find(grantId) : new provider.Grant({ accountId: session.accountId, clientId: params.client_id });
+    const grant = grantId
+      ? await provider.Grant.find(grantId)
+      : new provider.Grant({ accountId: session.accountId, clientId: params.client_id });
     if (prompt.details.missingOIDCScope) grant.addOIDCScope(prompt.details.missingOIDCScope.join(" "));
     if (prompt.details.missingOIDCClaims) grant.addOIDCClaims(prompt.details.missingOIDCClaims);
     return provider.interactionFinished(req, res, { consent: { grantId: await grant.save() } }, { mergeWithLastSubmission: true });
   }
-  if (action === "abort") return provider.interactionFinished(req, res, { error: "access_denied", error_description: "User cancelled the sign-in" }, { mergeWithLastSubmission: false });
+  if (action === "abort")
+    return provider.interactionFinished(
+      req,
+      res,
+      { error: "access_denied", error_description: "User cancelled the sign-in" },
+      { mergeWithLastSubmission: false },
+    );
   if (action === "login") {
     const form = await readForm(req);
-    const login = String(form.login ?? "").trim().toLowerCase();
+    const login = String(form.login ?? "")
+      .trim()
+      .toLowerCase();
     const user = directory.get(login);
     if (!user || user.password !== form.password) return page(res, 401, loginForm(uid, login, "Wrong e-mail or password."));
     return provider.interactionFinished(req, res, { login: { accountId: user.email } }, { mergeWithLastSubmission: false });

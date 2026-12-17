@@ -22,8 +22,10 @@ export const REVOCATION_MARKER_TTL_MS = 24 * 60 * 60 * 1000;
 
 export type RevocationKind = "s" | "c";
 
-export const revocationHash = (secret: string, kind: RevocationKind, id: string) => createHmac("sha256", secret).update(`${kind}:${id}`).digest("base64url");
-export const revocationMarkerKey = (secret: string, kind: RevocationKind, id: string) => `${TOKEN_CACHE_REVOKED_PREFIX}${kind}:${revocationHash(secret, kind, id)}`;
+export const revocationHash = (secret: string, kind: RevocationKind, id: string) =>
+  createHmac("sha256", secret).update(`${kind}:${id}`).digest("base64url");
+export const revocationMarkerKey = (secret: string, kind: RevocationKind, id: string) =>
+  `${TOKEN_CACHE_REVOKED_PREFIX}${kind}:${revocationHash(secret, kind, id)}`;
 
 export interface TokenCacheRevocations {
   /** Every cached answer for the subject's tokens stops being served. Never throws: false = not recorded. */
@@ -66,13 +68,21 @@ export function createTokenCacheRevocations({
   createClient?: (url: string) => MarkerClient;
 }): TokenCacheRevocations {
   if (!url) return noTokenCacheRevocations;
-  if (!keySecret || keySecret.length < 16) throw new Error("TOKEN_CACHE_KEY_SECRET (the gateway's CACHE_KEY_SECRET, at least 16 characters) is required with TOKEN_CACHE_STORE_URL");
+  if (!keySecret || keySecret.length < 16)
+    throw new Error(
+      "TOKEN_CACHE_KEY_SECRET (the gateway's CACHE_KEY_SECRET, at least 16 characters) is required with TOKEN_CACHE_STORE_URL",
+    );
   const client = createClient(url);
   client.on("error", () => undefined); // reported per marker below; ioredis reconnects by itself
 
   const mark = async (kind: RevocationKind, id: string) => {
     try {
-      await client.set(revocationMarkerKey(keySecret, kind, id), String(now() + REVOCATION_CLOCK_MARGIN_MS), "PX", REVOCATION_MARKER_TTL_MS);
+      await client.set(
+        revocationMarkerKey(keySecret, kind, id),
+        String(now() + REVOCATION_CLOCK_MARGIN_MS),
+        "PX",
+        REVOCATION_MARKER_TTL_MS,
+      );
       return true;
     } catch (err) {
       onError(err instanceof Error ? err : new Error(String(err)), { kind });

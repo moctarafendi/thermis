@@ -81,7 +81,16 @@ export function azureProvidersFromEnv(env: Env): AzureProviderFromEnv[] {
     // B2C does not issue the `email` scope; offline/openid are enough for the sign-in user flow.
     out.push({
       slug: c.slug,
-      input: { type: "AZURE_AD_B2C", ...c, scopes: ["openid"], trustEmail: true, tenantId: val(env, "AZURE_B2C_TENANT_ID"), tenantName: val(env, "AZURE_B2C_TENANT_NAME"), policy: val(env, "AZURE_B2C_POLICY"), customDomain: val(env, "AZURE_B2C_CUSTOM_DOMAIN") ?? "" },
+      input: {
+        type: "AZURE_AD_B2C",
+        ...c,
+        scopes: ["openid"],
+        trustEmail: true,
+        tenantId: val(env, "AZURE_B2C_TENANT_ID"),
+        tenantName: val(env, "AZURE_B2C_TENANT_NAME"),
+        policy: val(env, "AZURE_B2C_POLICY"),
+        customDomain: val(env, "AZURE_B2C_CUSTOM_DOMAIN") ?? "",
+      },
       emailDomains: domainsOf(env, "AZURE_B2C", "AFFCO"),
       applications: appsOf(env, "AZURE_B2C"),
     });
@@ -97,10 +106,13 @@ export async function seedAzureProviders(ctx: AppContext, env: Env, log: (...a: 
     const existing = await ctx.db.identityProvider.findUnique({ where: { slug }, select: { id: true, version: true } });
     const parsed = identityProviderInputSchema.safeParse(input);
     if (!parsed.success) {
-      throw new Error(`Azure provider '${slug}' from env is invalid:\n${parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n")}`);
+      throw new Error(
+        `Azure provider '${slug}' from env is invalid:\n${parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n")}`,
+      );
     }
     const data = parsed.data as IdentityProviderData;
-    if (!existing && "clientSecret" in data && !data.clientSecret) throw new Error(`Azure provider '${slug}': *_CLIENT_SECRET is required to create it`);
+    if (!existing && "clientSecret" in data && !data.clientSecret)
+      throw new Error(`Azure provider '${slug}': *_CLIENT_SECRET is required to create it`);
     if (existing) await svc.update(existing.id, data, existing.version, SYSTEM_ACTOR);
     else await svc.create(data, SYSTEM_ACTOR);
     log(`azure provider '${slug}' (${data.type}) ${existing ? "updated" : "created"} from env`);
@@ -112,26 +124,45 @@ export async function seedAzureProviders(ctx: AppContext, env: Env, log: (...a: 
 }
 
 /** Points each e-mail domain at the provider (moving it away from a mock / previous provider). */
-async function routeDomains(ctx: AppContext, providerId: string, slug: string, domains: AzureProviderFromEnv["emailDomains"], log: (...a: unknown[]) => void) {
+async function routeDomains(
+  ctx: AppContext,
+  providerId: string,
+  slug: string,
+  domains: AzureProviderFromEnv["emailDomains"],
+  log: (...a: unknown[]) => void,
+) {
   if (!domains.length) {
     const owned = await ctx.db.emailDomain.count({ where: { providerId } });
-    if (!owned) log(`  ! '${slug}' owns no e-mail domain: set ${slug === "astra-b2c" ? "AZURE_B2C" : "AZURE_AD"}_EMAIL_DOMAINS or add one in the portal (E-mail domains), otherwise the e-mail-first page cannot route users to it`);
+    if (!owned)
+      log(
+        `  ! '${slug}' owns no e-mail domain: set ${slug === "astra-b2c" ? "AZURE_B2C" : "AZURE_AD"}_EMAIL_DOMAINS or add one in the portal (E-mail domains), otherwise the e-mail-first page cannot route users to it`,
+      );
     return;
   }
   for (const { domain, groupLabel } of domains) {
-    if (!/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) throw new Error(`'${slug}': '${domain}' is not a valid e-mail domain`);
+    if (!/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain))
+      throw new Error(`'${slug}': '${domain}' is not a valid e-mail domain`);
     const before = await ctx.db.emailDomain.findUnique({ where: { domain }, include: { provider: { select: { slug: true } } } });
     await ctx.db.emailDomain.upsert({
       where: { domain },
       create: { domain, providerId, groupLabel, isActive: true },
       update: { providerId, groupLabel, isActive: true },
     });
-    log(`  e-mail domain ${domain} (${groupLabel}) -> ${slug}${before && before.providerId !== providerId ? ` (was ${before.provider.slug})` : ""}`);
+    log(
+      `  e-mail domain ${domain} (${groupLabel}) -> ${slug}${before && before.providerId !== providerId ? ` (was ${before.provider.slug})` : ""}`,
+    );
   }
 }
 
 /** Lets the listed applications (or every user-facing one) sign in with the provider. */
-async function assignApplications(ctx: AppContext, providerId: string, slug: string, wanted: AzureProviderFromEnv["applications"], env: Env, log: (...a: unknown[]) => void) {
+async function assignApplications(
+  ctx: AppContext,
+  providerId: string,
+  slug: string,
+  wanted: AzureProviderFromEnv["applications"],
+  env: Env,
+  log: (...a: unknown[]) => void,
+) {
   const adminClientId = env.ADMIN_PORTAL_CLIENT_ID ?? "thermis-admin-portal";
   const apps = await ctx.db.application.findMany({
     where: { type: { not: "M2M" } },
@@ -142,10 +173,15 @@ async function assignApplications(ctx: AppContext, providerId: string, slug: str
       ? apps.filter((a) => a.oauthClient?.hydraClientId !== adminClientId)
       : apps.filter((a) => wanted.some((w) => w === a.oauthClient?.hydraClientId || w.toLowerCase() === a.name.toLowerCase()));
   if (wanted !== "*") {
-    const missing = wanted.filter((w) => !selected.some((a) => w === a.oauthClient?.hydraClientId || w.toLowerCase() === a.name.toLowerCase()));
+    const missing = wanted.filter(
+      (w) => !selected.some((a) => w === a.oauthClient?.hydraClientId || w.toLowerCase() === a.name.toLowerCase()),
+    );
     if (missing.length) log(`  ! '${slug}': no application with client ID / name ${missing.join(", ")}`);
   }
   if (!selected.length) return;
-  const res = await ctx.db.applicationIdentityProvider.createMany({ data: selected.map((a) => ({ applicationId: a.id, providerId })), skipDuplicates: true });
+  const res = await ctx.db.applicationIdentityProvider.createMany({
+    data: selected.map((a) => ({ applicationId: a.id, providerId })),
+    skipDuplicates: true,
+  });
   log(`  '${slug}' allowed for ${selected.map((a) => a.name).join(", ")}${res.count ? ` (${res.count} newly assigned)` : ""}`);
 }

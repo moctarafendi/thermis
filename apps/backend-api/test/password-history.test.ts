@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { aspNetHashPassword, aspNetVerifyHashedPassword } from "../src/security/aspnet-crypto.js";
-import { addMonthsLikeDotnet, passwordContainsUsername, rowsToTrim, usernameParts } from "../src/domain/password-history/password-history.js";
+import {
+  addMonthsLikeDotnet,
+  passwordContainsUsername,
+  rowsToTrim,
+  usernameParts,
+} from "../src/domain/password-history/password-history.js";
 import {
   recordPasswordChange,
   type HistoryRow,
@@ -80,7 +85,11 @@ function memoryStore(rows: HistoryRow[] = []) {
           return r;
         },
         deleteByIds: async (ids) => {
-          for (const id of ids) rows.splice(rows.findIndex((r) => r.id === id), 1);
+          for (const id of ids)
+            rows.splice(
+              rows.findIndex((r) => r.id === id),
+              1,
+            );
         },
       }),
   };
@@ -97,23 +106,34 @@ describe("recordPasswordChange (Duende PasswordHistoryController.Create)", () =>
   it("rejects a wrong, missing or malformed ApiKey and an unset secret", async () => {
     const { store } = memoryStore();
     const input = { username: "budi@x.com", password: "Sunrise#2026" };
-    expect(await recordPasswordChange(store, config, { ...input, apiKey: await aspNetHashPassword("other") })).toEqual({ outcome: "unauthorized" });
+    expect(await recordPasswordChange(store, config, { ...input, apiKey: await aspNetHashPassword("other") })).toEqual({
+      outcome: "unauthorized",
+    });
     expect(await recordPasswordChange(store, config, { ...input, apiKey: undefined })).toEqual({ outcome: "unauthorized" });
     expect(await recordPasswordChange(store, config, { ...input, apiKey: SECRET })).toEqual({ outcome: "unauthorized" }); // plaintext is not accepted
-    expect(await recordPasswordChange(store, { ...config, apiSecret: undefined }, { ...input, apiKey: await aspNetHashPassword("") })).toEqual({ outcome: "unauthorized" });
+    expect(
+      await recordPasswordChange(store, { ...config, apiSecret: undefined }, { ...input, apiKey: await aspNetHashPassword("") }),
+    ).toEqual({ outcome: "unauthorized" });
   });
 
   it("returns invalid (400) instead of a .NET exception for missing or oversized fields", async () => {
     const { store } = memoryStore();
     const apiKey = await aspNetHashPassword(SECRET);
     expect((await recordPasswordChange(store, config, { username: "budi@x.com", password: null, apiKey })).outcome).toBe("invalid");
-    expect((await recordPasswordChange(store, config, { username: "x".repeat(201), password: "Sunrise#2026", apiKey })).outcome).toBe("invalid");
+    expect((await recordPasswordChange(store, config, { username: "x".repeat(201), password: "Sunrise#2026", apiKey })).outcome).toBe(
+      "invalid",
+    );
   });
 
   it("sets expiredDate PASSWORD_HISTORY_VALID_MONTHS after the change", async () => {
     const { store } = memoryStore();
     const apiKey = await aspNetHashPassword(SECRET);
-    const r = await recordPasswordChange(store, { ...config, validMonths: 6 }, { username: "sari@x.com", password: "Monsoon#2026", apiKey }, now);
+    const r = await recordPasswordChange(
+      store,
+      { ...config, validMonths: 6 },
+      { username: "sari@x.com", password: "Monsoon#2026", apiKey },
+      now,
+    );
     if (r.outcome !== "ok") throw new Error(r.outcome);
     expect(r.row.expiredDate?.getTime()).toBe(addMonthsLikeDotnet(r.row.createdDate!, 6).getTime());
   });
@@ -146,18 +166,36 @@ describe("recordPasswordChange (Duende PasswordHistoryController.Create)", () =>
 
   it("checks the username rule before the history", async () => {
     const { store, rows } = memoryStore();
-    const r = await recordPasswordChange(store, config, { username: "budi.santoso@x.com", password: "Santoso#2026", apiKey: await aspNetHashPassword(SECRET) });
+    const r = await recordPasswordChange(store, config, {
+      username: "budi.santoso@x.com",
+      password: "Santoso#2026",
+      apiKey: await aspNetHashPassword(SECRET),
+    });
     expect(r).toEqual({ outcome: "rejected", code: "PASSWORD_CONTAINS_USERNAME", userMessage: "password can't contains username" });
     expect(rows).toHaveLength(0);
   });
 
   it("reads rows migrated from Duende (old hashes, more rows than the limit) and trims them", async () => {
     const old = (id: number, pw: string, day: number) =>
-      aspNetHashPassword(pw + "#salted").then((password) => ({ id, username: "BUDI@x.com", password, createdDate: new Date(Date.UTC(2025, 0, day)), expiredDate: null }));
-    const { store, rows } = memoryStore([await old(1, "Old#1", 1), await old(2, "Old#2", 2), await old(3, "Old#3", 3), await old(4, "Old#4", 4), await old(5, "Old#5", 5)]);
+      aspNetHashPassword(pw + "#salted").then((password) => ({
+        id,
+        username: "BUDI@x.com",
+        password,
+        createdDate: new Date(Date.UTC(2025, 0, day)),
+        expiredDate: null,
+      }));
+    const { store, rows } = memoryStore([
+      await old(1, "Old#1", 1),
+      await old(2, "Old#2", 2),
+      await old(3, "Old#3", 3),
+      await old(4, "Old#4", 4),
+      await old(5, "Old#5", 5),
+    ]);
     const apiKey = await aspNetHashPassword(SECRET);
     // Only the newest 3 (Old#5, Old#4, Old#3) count.
-    expect((await recordPasswordChange(store, config, { username: "budi@x.com", password: "Old#3", apiKey }, now)).outcome).toBe("rejected");
+    expect((await recordPasswordChange(store, config, { username: "budi@x.com", password: "Old#3", apiKey }, now)).outcome).toBe(
+      "rejected",
+    );
     expect((await recordPasswordChange(store, config, { username: "budi@x.com", password: "Old#2", apiKey }, now)).outcome).toBe("ok");
     expect(rows.map((r) => r.id).sort()).toEqual([4, 5, 6]);
   });

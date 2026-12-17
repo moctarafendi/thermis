@@ -24,7 +24,9 @@ export class PrismaLocalAccountRepository implements LocalAccountRepository {
   // KNOWN QUIRK (kept by the refactor): any failed update, not only a missing row, yields null and
   // so a 404. Narrow it to P2025 (record not found) if database errors should surface as 500.
   setPassword(id: string, passwordHash: string, changedAt: Date): Promise<LocalAccount | null> {
-    return this.db.localAccount.update({ where: { id }, data: { passwordHash, passwordChangedAt: changedAt, failedAttempts: 0, lockedUntil: null } }).catch(() => null);
+    return this.db.localAccount
+      .update({ where: { id }, data: { passwordHash, passwordChangedAt: changedAt, failedAttempts: 0, lockedUntil: null } })
+      .catch(() => null);
   }
 
   setStatus(id: string, status: "ACTIVE" | "DISABLED"): Promise<LocalAccount | null> {

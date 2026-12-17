@@ -30,8 +30,14 @@ const schema = z.object({
   METRICS_PORT: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().min(0).max(65535).optional()),
   /** base64, 32 bytes: encrypts the short-lived federation transaction cookie. */
   COOKIE_SECRET: z.string().refine((v) => Buffer.from(v, "base64").length === 32, "COOKIE_SECRET must be 32 bytes, base64"),
-  REMEMBER_LOGIN_SECONDS: z.coerce.number().int().default(8 * 3600),
-  REMEMBER_CONSENT_SECONDS: z.coerce.number().int().default(30 * 86400),
+  REMEMBER_LOGIN_SECONDS: z.coerce
+    .number()
+    .int()
+    .default(8 * 3600),
+  REMEMBER_CONSENT_SECONDS: z.coerce
+    .number()
+    .int()
+    .default(30 * 86400),
   /**
    * How long a sign-in at an upstream provider (Entra ID, B2C ...) may take, from leaving this app to
    * coming back to /federation/callback. Keep it at or below Hydra's ttl.login_consent_request (30m):

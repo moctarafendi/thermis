@@ -67,7 +67,10 @@ export const extractClientId = ({ authorization, contentType, body }) => {
   }
 
   let bodyId = null;
-  const type = String(contentType ?? "").split(";")[0].trim().toLowerCase();
+  const type = String(contentType ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
   if (type === "application/x-www-form-urlencoded") {
     const ids = [...new Set(new URLSearchParams(String(body ?? "")).getAll("client_id").filter(Boolean))];
     if (ids.length > 1) return { ok: false, reason: "duplicate_client_id" };
@@ -90,10 +93,11 @@ export function clientOrigins({ adminUrl, ttlMs = 30_000, log = () => {}, fetchI
     for (let page = 0; next && page < 50; page++) {
       const res = await fetchImpl(next, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5_000) });
       if (res.status !== 200) throw new Error(`admin clients returned ${res.status}`);
-      for (const c of await res.json()) for (const o of c.allowed_cors_origins ?? []) {
-        const n = normaliseOrigin(o);
-        if (n) origins.add(n);
-      }
+      for (const c of await res.json())
+        for (const o of c.allowed_cors_origins ?? []) {
+          const n = normaliseOrigin(o);
+          if (n) origins.add(n);
+        }
       // Hydra paginates with RFC 8288 Link headers (page_token).
       const link = res.headers.get("link") ?? "";
       const m = /<([^>]+)>;\s*rel="next"/.exec(link);
@@ -178,7 +182,8 @@ export const corsHeaders = (headers, origin) => {
  */
 export function createCorsPolicy({ config, adminUrl, log }) {
   const staticOrigins = new Set((config.corsAllowedOrigins ?? []).map(normaliseOrigin).filter(Boolean));
-  const dynamicOrigins = config.dynamicCors === false ? async () => new Set() : clientOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000, log });
+  const dynamicOrigins =
+    config.dynamicCors === false ? async () => new Set() : clientOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000, log });
   const getClientAllowedCorsOrigins = clientCorsOrigins({ adminUrl, ttlMs: config.corsCacheMs ?? 30_000 });
 
   /**
@@ -198,7 +203,14 @@ export function createCorsPolicy({ config, adminUrl, log }) {
    * allowed only when the client is identified, resolved, and lists this exact origin itself.
    */
   const decideTokenCors = async (req, body) => {
-    const deny = (status, error, error_description, reason, clientId) => ({ ok: false, status, error, error_description, reason, clientId });
+    const deny = (status, error, error_description, reason, clientId) => ({
+      ok: false,
+      status,
+      error,
+      error_description,
+      reason,
+      clientId,
+    });
     const origin = parseOrigin(req.headers.origin, { canonical: true });
     if (!origin) return deny(403, "access_denied", "Invalid Origin", "invalid_origin");
     const found = extractClientId({
@@ -215,7 +227,14 @@ export function createCorsPolicy({ config, adminUrl, log }) {
       return deny(503, "temporarily_unavailable", "Client CORS policy unavailable", "lookup_failed", found.clientId);
     }
     // Unknown client and unlisted origin look the same to the caller (no client enumeration).
-    if (!allowed || !allowed.has(origin)) return deny(403, "access_denied", "Origin is not allowed for this client", allowed ? "origin_not_allowed" : "unknown_client", found.clientId);
+    if (!allowed || !allowed.has(origin))
+      return deny(
+        403,
+        "access_denied",
+        "Origin is not allowed for this client",
+        allowed ? "origin_not_allowed" : "unknown_client",
+        found.clientId,
+      );
     return { ok: true, origin };
   };
 
@@ -223,6 +242,17 @@ export function createCorsPolicy({ config, adminUrl, log }) {
   // so token requests keep the legacy behaviour (static list only, otherwise Hydra's own CORS).
   const perClientTokenCors = config.dynamicCors !== false;
 
-  return { allowedOrigin, decideTokenCors, perClientTokenCors, logRejection: (req, decision) =>
-    log({ level: "warn", msg: "token request rejected by CORS policy", reason: decision.reason, origin: trunc(req.headers.origin), client_id: decision.clientId ? trunc(decision.clientId) : undefined }) };
+  return {
+    allowedOrigin,
+    decideTokenCors,
+    perClientTokenCors,
+    logRejection: (req, decision) =>
+      log({
+        level: "warn",
+        msg: "token request rejected by CORS policy",
+        reason: decision.reason,
+        origin: trunc(req.headers.origin),
+        client_id: decision.clientId ? trunc(decision.clientId) : undefined,
+      }),
+  };
 }

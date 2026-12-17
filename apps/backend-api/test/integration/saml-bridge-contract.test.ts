@@ -49,7 +49,10 @@ describe.skipIf(!integrationEnabled)("SAML bridge reads what the API registered 
           ],
         }),
         nameIdFormat: "persistent",
-        attributes: [{ name: "mail", claim: "email" }, { name: "roles", claim: "roles" }],
+        attributes: [
+          { name: "mail", claim: "email" },
+          { name: "roles", claim: "roles" },
+        ],
         requireSignedAuthnRequests: true,
         signResponse: false,
       },
@@ -68,7 +71,10 @@ describe.skipIf(!integrationEnabled)("SAML bridge reads what the API registered 
       entityId,
       acs: acsUrl, // lowest index chosen by the API, accepted by the bridge
       nameIdFormat: "persistent",
-      attributes: [{ name: "mail", claim: "email" }, { name: "roles", claim: "roles" }],
+      attributes: [
+        { name: "mail", claim: "email" },
+        { name: "roles", claim: "roles" },
+      ],
       requireSignedAuthnRequests: true,
     });
     expect(sp!.acsUrls.sort()).toEqual([acsUrl, `https://contract-${suffix}.example.com/other`].sort());

@@ -41,7 +41,14 @@ export class PrismaAdminSessionRepository implements AdminSessionRepository {
     return this.db.administrator.update({ where: { id }, data: { subject, status: "ACTIVE" } });
   }
 
-  async createSession(session: { tokenHash: string; administratorId: string; hydraSid: string | null; ipAddress: string | null; userAgent: string | null; expiresAt: Date }): Promise<void> {
+  async createSession(session: {
+    tokenHash: string;
+    administratorId: string;
+    hydraSid: string | null;
+    ipAddress: string | null;
+    userAgent: string | null;
+    expiresAt: Date;
+  }): Promise<void> {
     await this.db.adminSession.create({ data: session });
   }
 

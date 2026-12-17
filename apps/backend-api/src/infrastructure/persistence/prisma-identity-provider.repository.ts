@@ -39,7 +39,11 @@ export class PrismaIdentityProviderRepository implements IdentityProviderReposit
   }
 
   findHistory(providerId: string) {
-    return this.db.configurationHistory.findMany({ where: { entityType: "IDENTITY_PROVIDER", entityId: providerId }, orderBy: { version: "desc" }, take: 100 });
+    return this.db.configurationHistory.findMany({
+      where: { entityType: "IDENTITY_PROVIDER", entityId: providerId },
+      orderBy: { version: "desc" },
+      take: 100,
+    });
   }
 
   async localProviderExists(): Promise<boolean> {
@@ -76,7 +80,10 @@ class PrismaIdentityProviderUnitOfWork implements IdentityProviderUnitOfWork {
   }
 
   async updateProviderIfVersion(id: string, expectedVersion: number, columns: ProviderColumns & { slug?: string }) {
-    const res = await this.tx.identityProvider.updateMany({ where: { id, version: expectedVersion }, data: { ...columns, version: { increment: 1 } } });
+    const res = await this.tx.identityProvider.updateMany({
+      where: { id, version: expectedVersion },
+      data: { ...columns, version: { increment: 1 } },
+    });
     return res.count > 0;
   }
 
@@ -90,7 +97,8 @@ class PrismaIdentityProviderUnitOfWork implements IdentityProviderUnitOfWork {
   }
 
   async updateOidcConfig(providerId: string, config: OidcColumns, secret: SecretChange) {
-    const secretColumn = secret.kind === "set" ? { clientSecretEnvelope: secret.envelope } : secret.kind === "clear" ? { clientSecretEnvelope: null } : {};
+    const secretColumn =
+      secret.kind === "set" ? { clientSecretEnvelope: secret.envelope } : secret.kind === "clear" ? { clientSecretEnvelope: null } : {};
     await this.tx.oidcProviderConfig.update({ where: { providerId }, data: { ...config, ...secretColumn } });
   }
 
@@ -108,11 +116,24 @@ class PrismaIdentityProviderUnitOfWork implements IdentityProviderUnitOfWork {
     }
   }
 
-  async recordHealthCheck(providerId: string, result: { status: HealthStatus; checks: ProviderCheck[]; durationMs: number }, triggeredBy: string | null) {
+  async recordHealthCheck(
+    providerId: string,
+    result: { status: HealthStatus; checks: ProviderCheck[]; durationMs: number },
+    triggeredBy: string | null,
+  ) {
     const row = await this.tx.providerHealthCheck.create({
-      data: { providerId, status: result.status, checks: result.checks as unknown as Prisma.InputJsonValue, durationMs: result.durationMs, triggeredBy },
+      data: {
+        providerId,
+        status: result.status,
+        checks: result.checks as unknown as Prisma.InputJsonValue,
+        durationMs: result.durationMs,
+        triggeredBy,
+      },
     });
-    await this.tx.identityProvider.update({ where: { id: providerId }, data: { healthStatus: result.status, lastHealthCheckAt: row.checkedAt } });
+    await this.tx.identityProvider.update({
+      where: { id: providerId },
+      data: { healthStatus: result.status, lastHealthCheckAt: row.checkedAt },
+    });
     return { id: row.id, checkedAt: row.checkedAt };
   }
 

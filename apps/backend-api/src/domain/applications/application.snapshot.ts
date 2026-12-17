@@ -16,7 +16,15 @@ export interface BusinessSnapshot {
   tokenPolicyId: string | null;
   requirePkce: boolean;
   /** SAML applications: SP settings (metadata as a hash), so an update reports what changed. */
-  saml?: { entityId: string; acsUrl: string; metadataSha256: string; nameIdFormat: string; attributes: string[]; requireSignedAuthnRequests: boolean; signResponse: boolean };
+  saml?: {
+    entityId: string;
+    acsUrl: string;
+    metadataSha256: string;
+    nameIdFormat: string;
+    attributes: string[];
+    requireSignedAuthnRequests: boolean;
+    signResponse: boolean;
+  };
 }
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -92,5 +100,7 @@ export function summarizeChanges(changes: ConfigChange[]): string {
 
 /** True when the changes affect how tokens are issued (lifetimes, token format or consent). */
 export function changesAuthenticationConfig(changes: ConfigChange[]): boolean {
-  return changes.some((c) => c.path.startsWith("hydra.lifespans") || c.path === "hydra.access_token_strategy" || c.path === "hydra.skip_consent");
+  return changes.some(
+    (c) => c.path.startsWith("hydra.lifespans") || c.path === "hydra.access_token_strategy" || c.path === "hydra.skip_consent",
+  );
 }

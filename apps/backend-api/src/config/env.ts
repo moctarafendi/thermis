@@ -1,8 +1,6 @@
 import { z } from "zod";
 
-const bool = z
-  .enum(["true", "false", "1", "0"])
-  .transform((v) => v === "true" || v === "1");
+const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
 /** http://localhost, http://127.0.0.1 or http://[::1]: a browser on the same machine (local Docker stack, load tests). */
 export function isLoopbackUrl(url: string): boolean {
@@ -68,8 +66,18 @@ const schema = z
     ADMIN_PORTAL_CLIENT_SECRET: z.string().min(32),
 
     SESSION_COOKIE_NAME: z.string().default("thermis_session"),
-    SESSION_TTL_MINUTES: z.coerce.number().int().min(5).max(24 * 60).default(480),
-    SESSION_IDLE_MINUTES: z.coerce.number().int().min(5).max(24 * 60).default(60),
+    SESSION_TTL_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(5)
+      .max(24 * 60)
+      .default(480),
+    SESSION_IDLE_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(5)
+      .max(24 * 60)
+      .default(60),
     COOKIE_SECURE: bool.optional(),
 
     /** Development only: allow http://localhost discovery URLs (e.g. a local mock IdP). */
@@ -91,12 +99,22 @@ const schema = z
 
     /** Local accounts: this many wrong passwords in a row lock the account for LOCKOUT_MINUTES. */
     LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS: z.coerce.number().int().min(1).max(100).default(5),
-    LOCAL_ACCOUNT_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(24 * 60).default(15),
+    LOCAL_ACCOUNT_LOCKOUT_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(24 * 60)
+      .default(15),
 
     /** An administrator has this long to finish signing in to the portal (seconds; Hydra's own limit is 30 minutes). */
     ADMIN_LOGIN_TRANSACTION_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
     /** Drift between Thermis and Hydra is checked this often (minutes). */
-    RECONCILIATION_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(24 * 60).default(10),
+    RECONCILIATION_INTERVAL_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(24 * 60)
+      .default(10),
     /** A Microsoft Graph user lookup (e-mail-first sign-in with user lookup on) gives up after this long (ms). */
     DIRECTORY_LOOKUP_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(5_000),
 
@@ -144,7 +162,11 @@ const schema = z
   })
   .superRefine((e, ctx) => {
     if (e.TOKEN_CACHE_STORE_URL && (e.TOKEN_CACHE_KEY_SECRET ?? "").length < 16) {
-      ctx.addIssue({ code: "custom", path: ["TOKEN_CACHE_KEY_SECRET"], message: "Required with TOKEN_CACHE_STORE_URL: the gateway's CACHE_KEY_SECRET (at least 16 characters)" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["TOKEN_CACHE_KEY_SECRET"],
+        message: "Required with TOKEN_CACHE_STORE_URL: the gateway's CACHE_KEY_SECRET (at least 16 characters)",
+      });
     }
     if (e.NODE_ENV === "production") {
       if (e.ALLOW_INSECURE_DISCOVERY) {

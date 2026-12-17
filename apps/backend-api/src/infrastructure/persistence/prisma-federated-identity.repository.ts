@@ -15,7 +15,13 @@ export class PrismaFederatedIdentityRepository implements FederatedIdentityRepos
   search(q: string | undefined, limit: number): Promise<FederatedIdentityView[]> {
     return this.db.federatedIdentity.findMany({
       where: q
-        ? { OR: [{ email: { contains: q, mode: "insensitive" } }, { displayName: { contains: q, mode: "insensitive" } }, ...(looksLikeSubjectId(q) ? [{ id: q }] : [])] }
+        ? {
+            OR: [
+              { email: { contains: q, mode: "insensitive" } },
+              { displayName: { contains: q, mode: "insensitive" } },
+              ...(looksLikeSubjectId(q) ? [{ id: q }] : []),
+            ],
+          }
         : {},
       include: withProvider,
       orderBy: { lastLoginAt: "desc" },

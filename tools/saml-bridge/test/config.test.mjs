@@ -51,8 +51,18 @@ test("inline PEM with escaped newlines, separate client key, overrides", () => {
 });
 
 test("every missing requirement is reported at once", () => {
-  assert.throws(() => configFromEnv({}), (err) =>
-    ["SAML_PUBLIC_URL", "THERMIS_INTERNAL_API_URL", "INTERNAL_SERVICE_TOKEN", "SAML_TRANSACTION_SECRET", "SAML_SIGNING_KEY", "SAML_SIGNING_CERT"].every((n) => err.message.includes(n)));
+  assert.throws(
+    () => configFromEnv({}),
+    (err) =>
+      [
+        "SAML_PUBLIC_URL",
+        "THERMIS_INTERNAL_API_URL",
+        "INTERNAL_SERVICE_TOKEN",
+        "SAML_TRANSACTION_SECRET",
+        "SAML_SIGNING_KEY",
+        "SAML_SIGNING_CERT",
+      ].every((n) => err.message.includes(n)),
+  );
 });
 
 test("short transaction secret, bad URL and bad lifetime are rejected", () => {

@@ -87,7 +87,7 @@ export function createTokenCache({
     if (String(keySecret).length < 16) throw new Error("TOKEN_CACHE=store needs CACHE_KEY_SECRET (at least 16 characters)");
   }
   const secret = keySecret || randomBytes(32).toString("base64url");
-  const client = mode === "store" ? store ?? createRespClient({ url: storeUrl, timeoutMs: storeTimeoutMs }) : null;
+  const client = mode === "store" ? (store ?? createRespClient({ url: storeUrl, timeoutMs: storeTimeoutMs })) : null;
   const memory = new Map(); // key -> { value, until }
   const flights = createSingleFlight({ onCoalesced });
 
@@ -111,7 +111,8 @@ export function createTokenCache({
   };
   const pause = (err) => {
     const ms = BREAKER_PAUSES_MS[Math.min(pauses, BREAKER_PAUSES_MS.length - 1)];
-    if (state === BREAKER_STATES.closed) log({ level: "warn", msg: "token cache store unavailable, using memory only", error: err?.message, retryInSeconds: ms / 1000 });
+    if (state === BREAKER_STATES.closed)
+      log({ level: "warn", msg: "token cache store unavailable, using memory only", error: err?.message, retryInSeconds: ms / 1000 });
     state = BREAKER_STATES.open;
     openUntil = now() + ms;
     pauses++;

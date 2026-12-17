@@ -59,7 +59,8 @@ export function entraIdAdapter(tenantId: string, tenancy: "SINGLE_TENANT" | "MUL
         }
         const m = issuer.match(new RegExp(`^${escape(cloud)}/([0-9a-f-]{36})/v2\\.0$`, "i"));
         if (!m) return `expected ${cloud}/<tenant-guid>/v2.0`;
-        if (GUID_RE.test(tenantId) && m[1]!.toLowerCase() !== tenantId.toLowerCase()) return `issuer tenant ${m[1]} does not match configured tenant ${tenantId}`;
+        if (GUID_RE.test(tenantId) && m[1]!.toLowerCase() !== tenantId.toLowerCase())
+          return `issuer tenant ${m[1]} does not match configured tenant ${tenantId}`;
         return null;
       },
     },
@@ -124,11 +125,7 @@ export function externalIdAdapter(tenantSubdomain: string, tenantId: string, cus
 export function genericAdapter(discoveryUrl: string, issuer: string, settings: AdapterSettings): ProviderAdapter {
   const url = discoveryUrl || `${trimSlash(issuer)}${WELL_KNOWN}`;
   // OIDC Discovery §4.3: the issuer must equal the URL the configuration was fetched from.
-  const expectedIssuer = issuer
-    ? trimSlash(issuer)
-    : url.endsWith(WELL_KNOWN)
-      ? url.slice(0, -WELL_KNOWN.length)
-      : null;
+  const expectedIssuer = issuer ? trimSlash(issuer) : url.endsWith(WELL_KNOWN) ? url.slice(0, -WELL_KNOWN.length) : null;
   const fetchOptions: SafeFetchOptions = {
     allowLoopbackHttp: settings.allowInsecure,
     ...(settings.genericHostAllowlist.length ? { allowedHostSuffixes: settings.genericHostAllowlist } : {}),
@@ -157,8 +154,10 @@ interface ProviderLike {
 
 export function providerAuthority(p: ProviderLike): string | null {
   if (p.entraId) return entraIdAdapter(p.entraId.tenantId, p.entraId.tenancy, p.entraId.cloudInstance).authority;
-  if (p.azureB2c) return azureB2cAdapter(p.azureB2c.tenantName, p.azureB2c.tenantId, p.azureB2c.policy, p.azureB2c.customDomain ?? "").authority;
-  if (p.externalId) return externalIdAdapter(p.externalId.tenantSubdomain, p.externalId.tenantId, p.externalId.customDomain ?? "").authority;
+  if (p.azureB2c)
+    return azureB2cAdapter(p.azureB2c.tenantName, p.azureB2c.tenantId, p.azureB2c.policy, p.azureB2c.customDomain ?? "").authority;
+  if (p.externalId)
+    return externalIdAdapter(p.externalId.tenantSubdomain, p.externalId.tenantId, p.externalId.customDomain ?? "").authority;
   return p.oidc?.issuer ?? null;
 }
 

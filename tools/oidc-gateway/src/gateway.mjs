@@ -39,14 +39,20 @@ export function createGateway(config) {
   const metrics = config.metrics ?? null;
   const recordRequest = metrics ? httpMetrics(metrics) : null;
   const rejectedTotal = metrics?.counter("gateway_upstream_rejected_total", "Requests rejected because UPSTREAM_MAX_INFLIGHT was reached.");
-  const cacheLookups = metrics?.counter("gateway_token_cache_lookups_total", "Token cache lookups by kind (introspect, userinfo) and result (hit, miss).");
+  const cacheLookups = metrics?.counter(
+    "gateway_token_cache_lookups_total",
+    "Token cache lookups by kind (introspect, userinfo) and result (hit, miss).",
+  );
   const storeDuration = metrics?.histogram(
     "gateway_cache_store_duration_seconds",
     "Token cache store (Redis) calls by operation and outcome (ok, error, timeout).",
     [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1],
   );
   const storeTimeouts = metrics?.counter("gateway_cache_store_timeouts_total", "Token cache store calls that timed out, by operation.");
-  const coalesced = metrics?.counter("gateway_singleflight_coalesced_total", "Lookups that waited for the same lookup already in flight, by kind (store, introspect).");
+  const coalesced = metrics?.counter(
+    "gateway_singleflight_coalesced_total",
+    "Lookups that waited for the same lookup already in flight, by kind (store, introspect).",
+  );
   const reportRejected = rejectionReporter(limiter, log);
   const noteRejected = (what) => {
     rejectedTotal?.inc();
@@ -77,7 +83,11 @@ export function createGateway(config) {
   });
   if (metrics && tokenCache.mode === "store") {
     const STATE_VALUES = { closed: 0, open: 1, probing: 2 };
-    metrics.gauge("gateway_cache_store_breaker_state", "Token cache store circuit breaker: 0 closed (store used), 1 open (memory only), 2 probing.", () => STATE_VALUES[tokenCache.breakerState()] ?? 0);
+    metrics.gauge(
+      "gateway_cache_store_breaker_state",
+      "Token cache store circuit breaker: 0 closed (store used), 1 open (memory only), 2 probing.",
+      () => STATE_VALUES[tokenCache.breakerState()] ?? 0,
+    );
   }
   const cacheUserinfo = tokenCache.enabled && config.tokenCacheUserinfo !== false;
 
@@ -223,7 +233,8 @@ export function createGateway(config) {
 
     const userinfo = USERINFO_PATHS.has(decodedPath.replace(/\/+$/, "")) && (req.method === "GET" || req.method === "POST");
     // Only GET with the token in the Authorization header is cached (a POST may carry it in the body).
-    const bearer = userinfo && cacheUserinfo && req.method === "GET" ? /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] : undefined;
+    const bearer =
+      userinfo && cacheUserinfo && req.method === "GET" ? /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] : undefined;
     if (bearer) {
       const cached = await tokenCache.get("userinfo", bearer);
       if (cached) return json(res, 200, cached);
@@ -268,7 +279,13 @@ function routeLabel(rawUrl) {
     return "other"; // malformed URL
   }
   if (path === "/saml" || path.startsWith("/saml/")) return "/saml";
-  if (path.startsWith("/connect/") || path === "/.well-known/openid-configuration" || path === "/.well-known/openid-configuration/jwks" || path === "/.well-known/jwks.json") return path;
+  if (
+    path.startsWith("/connect/") ||
+    path === "/.well-known/openid-configuration" ||
+    path === "/.well-known/openid-configuration/jwks" ||
+    path === "/.well-known/jwks.json"
+  )
+    return path;
   if (path.startsWith("/oauth2/")) return path.split("/").slice(0, 3).join("/");
   if (path === "/userinfo") return path;
   return "other";

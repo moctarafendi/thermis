@@ -62,7 +62,15 @@ export interface ProviderRuntime {
 export interface ConsentContext {
   registered: boolean;
   application?: { id: string; name: string; status: string; logoUrl: string | null };
-  scopes?: { name: string; displayName: string; description: string | null; kind: string; claims: string[]; showInConsent: boolean; apiResource: string | null }[];
+  scopes?: {
+    name: string;
+    displayName: string;
+    description: string | null;
+    kind: string;
+    claims: string[];
+    showInConsent: boolean;
+    apiResource: string | null;
+  }[];
   claims?: { claimName: string; source: "STATIC" | "USER_CLAIM"; value: string; target: "ID_TOKEN" | "ACCESS_TOKEN" | "BOTH" }[];
 }
 
@@ -84,8 +92,17 @@ export interface ManagementApi {
   /** `lookup: false`: only the domain's provider, no upstream directory (Graph) lookup. */
   homeRealm(email: string, options?: { lookup?: boolean }): Promise<HomeRealmResult>;
   provider(slug: string): Promise<ProviderRuntime>;
-  resolveIdentity(body: { providerId: string; upstreamSubject: string; email: string | null; displayName: string | null; profile?: Record<string, unknown> }): Promise<{ subject: string }>;
-  verifyLocal(email: string, password: string): Promise<{ ok: boolean; reason?: string; account?: { id: string; email: string; displayName: string }; providerId?: string | null }>;
+  resolveIdentity(body: {
+    providerId: string;
+    upstreamSubject: string;
+    email: string | null;
+    displayName: string | null;
+    profile?: Record<string, unknown>;
+  }): Promise<{ subject: string }>;
+  verifyLocal(
+    email: string,
+    password: string,
+  ): Promise<{ ok: boolean; reason?: string; account?: { id: string; email: string; displayName: string }; providerId?: string | null }>;
   /** Provider and last known profile behind a Hydra subject; null when unknown or unreachable. */
   identity(subject: string): Promise<{ providerId: string; providerType: string; profile: Record<string, unknown> } | null>;
   passwordHistory(body: { username: unknown; password: unknown; apiKey: unknown }): Promise<PasswordHistoryResult>;
@@ -94,7 +111,10 @@ export interface ManagementApi {
   /** Marks a federation transaction used; firstUse is false when it was used before (a replay). */
   consumeFederationTransaction(id: string, expiresAt: Date): Promise<{ firstUse: boolean }>;
   /** Fire-and-forget: statistics must never break a login. */
-  event(type: AuthEventType, data: { clientId?: string | null; providerId?: string | null; subject?: string | null; reason?: string | null }): void;
+  event(
+    type: AuthEventType,
+    data: { clientId?: string | null; providerId?: string | null; subject?: string | null; reason?: string | null },
+  ): void;
 }
 
 /** The part of Hydra's admin API the login app uses (login, consent and logout requests). */

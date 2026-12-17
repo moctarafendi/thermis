@@ -15,7 +15,9 @@ const SCHEMA_BASE = "file:///thermis-saml-schemas/";
 const SCHEMA_FILES = ["saml-schema-protocol-2.0.xsd", "saml-schema-assertion-2.0.xsd", "xmldsig-core-schema.xsd", "xenc-schema.xsd"];
 export const MAX_MESSAGE_BYTES = 256 * 1024;
 
-const files = Object.fromEntries(SCHEMA_FILES.map((f) => [`${SCHEMA_BASE}${f}`, readFileSync(new URL(`../schemas/${f}`, import.meta.url))]));
+const files = Object.fromEntries(
+  SCHEMA_FILES.map((f) => [`${SCHEMA_BASE}${f}`, readFileSync(new URL(`../schemas/${f}`, import.meta.url))]),
+);
 xmlRegisterInputProvider(new XmlBufferInputProvider(files));
 const protocolUrl = `${SCHEMA_BASE}saml-schema-protocol-2.0.xsd`;
 const validator = XsdValidator.fromDoc(XmlDocument.fromBuffer(files[protocolUrl], { url: protocolUrl }));

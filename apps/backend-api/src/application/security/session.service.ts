@@ -10,7 +10,14 @@ import type { AuditTrail, FederatedIdentityRepository, SessionAuthority, TokenCa
 const SEARCH_LIMIT = 50;
 
 export function toIdentityRow(i: FederatedIdentityView): IdentityDto {
-  return { subject: i.id, email: i.email, displayName: i.displayName, provider: i.provider.name, providerType: i.provider.type, lastLoginAt: i.lastLoginAt?.toISOString() ?? null };
+  return {
+    subject: i.id,
+    email: i.email,
+    displayName: i.displayName,
+    provider: i.provider.name,
+    providerType: i.provider.type,
+    lastLoginAt: i.lastLoginAt?.toISOString() ?? null,
+  };
 }
 
 export function toConsentSessionRow(s: OAuth2ConsentSession): ConsentSessionDto {
@@ -43,7 +50,14 @@ export class SessionService {
     const identity = looksLikeSubjectId(subject) ? await this.identities.findById(subject) : null;
     return {
       subject,
-      identity: identity ? { email: identity.email, displayName: identity.displayName, provider: identity.provider.name, lastLoginAt: identity.lastLoginAt?.toISOString() ?? null } : null,
+      identity: identity
+        ? {
+            email: identity.email,
+            displayName: identity.displayName,
+            provider: identity.provider.name,
+            lastLoginAt: identity.lastLoginAt?.toISOString() ?? null,
+          }
+        : null,
       sessions: sessions.map(toConsentSessionRow),
     };
   }
@@ -57,6 +71,11 @@ export class SessionService {
     await this.sessions.revokeConsentSessions(clientId ? { subject, client: clientId } : { subject, all: true });
     if (revokeLoginSessions) await this.sessions.revokeLoginSessions({ subject });
     await this.tokenCache.revokeSubject(subject);
-    await this.auditTrail.record(actor, { action: "session.revoked", targetType: "subject", targetId: subject, details: { clientId: clientId ?? "all", revokeLoginSessions } });
+    await this.auditTrail.record(actor, {
+      action: "session.revoked",
+      targetType: "subject",
+      targetId: subject,
+      details: { clientId: clientId ?? "all", revokeLoginSessions },
+    });
   }
 }

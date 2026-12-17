@@ -8,7 +8,13 @@ import { AesGcmVault } from "../security/vault.js";
 
 const env = loadEnv();
 const db = createPrisma(env.DATABASE_URL);
-const ctx = { env, db, hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL), vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS), logger: createLogger("warn") };
+const ctx = {
+  env,
+  db,
+  hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL),
+  vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS),
+  logger: createLogger("warn"),
+};
 try {
   const report = await createReconciliationService(ctx).run({ type: "SYSTEM", id: null, email: "reconcile-cli" });
   console.log(JSON.stringify(report, null, 2));

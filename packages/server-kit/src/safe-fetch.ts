@@ -119,7 +119,10 @@ export interface ProxySettings {
 }
 
 const csv = (v: string | undefined) =>
-  (v ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  (v ?? "")
+    .split(",")
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
 
 /** Proxy configuration from the environment, or null when no proxy is configured. */
 export function proxySettings(env: NodeJS.ProcessEnv = process.env): ProxySettings | null {
@@ -164,7 +167,10 @@ const INTERNAL_SUFFIXES = [".local", ".internal", ".localhost", ".lan", ".home.a
 export function assertProxiedHost(url: URL, opts: SafeFetchOptions, settings: ProxySettings): void {
   const host = url.hostname.toLowerCase();
   if (!host.includes(".") || INTERNAL_SUFFIXES.some((s) => host.endsWith(s))) {
-    throw new SafeFetchError(`Host ${host} looks like an internal name and cannot be reached through the outbound proxy`, "HOST_NOT_ALLOWED");
+    throw new SafeFetchError(
+      `Host ${host} looks like an internal name and cannot be reached through the outbound proxy`,
+      "HOST_NOT_ALLOWED",
+    );
   }
   if (!opts.allowedHostSuffixes?.length && !hostMatches(host, settings.allowedHosts)) {
     throw new SafeFetchError(
@@ -228,7 +234,9 @@ export function connectViaProxy(proxyUri: string, host: string, port: number, ti
   const creds = p.username ? `${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}` : "";
   const auth = creds ? `Proxy-Authorization: Basic ${Buffer.from(creds).toString("base64")}\r\n` : "";
   return new Promise<Socket>((resolve, reject) => {
-    const socket: Socket = secure ? (tlsConnectRaw({ host: p.hostname, port: proxyPort, servername: p.hostname }) as unknown as Socket) : net.connect(proxyPort, p.hostname);
+    const socket: Socket = secure
+      ? (tlsConnectRaw({ host: p.hostname, port: proxyPort, servername: p.hostname }) as unknown as Socket)
+      : net.connect(proxyPort, p.hostname);
     let buf = Buffer.alloc(0);
     const finish = (err?: Error, rest?: Buffer) => {
       socket.removeAllListeners("data");
@@ -243,9 +251,15 @@ export function connectViaProxy(proxyUri: string, host: string, port: number, ti
       if (rest && rest.length) socket.unshift(rest);
       resolve(socket);
     };
-    socket.setTimeout(timeoutMs, () => finish(new Error(`Proxy ${p.host} did not answer the CONNECT to ${host}:${port} within ${timeoutMs} ms`)));
-    socket.once("error", (e: NodeJS.ErrnoException) => finish(new Error(`Cannot reach proxy ${p.host}: ${e.code ?? ""} ${e.message}`.trim())));
-    socket.once(secure ? "secureConnect" : "connect", () => socket.write(`CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}:${port}\r\n${auth}\r\n`));
+    socket.setTimeout(timeoutMs, () =>
+      finish(new Error(`Proxy ${p.host} did not answer the CONNECT to ${host}:${port} within ${timeoutMs} ms`)),
+    );
+    socket.once("error", (e: NodeJS.ErrnoException) =>
+      finish(new Error(`Cannot reach proxy ${p.host}: ${e.code ?? ""} ${e.message}`.trim())),
+    );
+    socket.once(secure ? "secureConnect" : "connect", () =>
+      socket.write(`CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}:${port}\r\n${auth}\r\n`),
+    );
     socket.on("data", (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk]);
       const end = buf.indexOf("\r\n\r\n");
@@ -302,7 +316,12 @@ export async function safeFetch(input: string | URL, init: RequestInit = {}, opt
   const url = assertFetchableUrl(input, opts);
   const proxy = proxyFor(url, opts);
   const t0 = Date.now();
-  const base = { method: (init.method ?? "GET").toUpperCase(), host: url.host, path: url.pathname, via: proxy ? new URL(proxy.uri).host : "direct" };
+  const base = {
+    method: (init.method ?? "GET").toUpperCase(),
+    host: url.host,
+    path: url.pathname,
+    via: proxy ? new URL(proxy.uri).host : "direct",
+  };
   const reject = (e: SafeFetchError): SafeFetchError => {
     trace({ ...base, ms: Date.now() - t0, code: e.code, error: e.message });
     return e;
@@ -315,10 +334,17 @@ export async function safeFetch(input: string | URL, init: RequestInit = {}, opt
     }
   }
   const timeoutMs = opts.timeoutMs ?? requestTimeoutMs();
-  const signal = init.signal ? AbortSignal.any([init.signal as AbortSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  const signal = init.signal
+    ? AbortSignal.any([init.signal as AbortSignal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs);
   let res: Response;
   try {
-    res = await undiciFetch(url, { ...init, redirect: "manual", signal, dispatcher: proxy ? proxyAgentFor(proxy.uri) : agentFor(!!opts.allowLoopbackHttp) });
+    res = await undiciFetch(url, {
+      ...init,
+      redirect: "manual",
+      signal,
+      dispatcher: proxy ? proxyAgentFor(proxy.uri) : agentFor(!!opts.allowLoopbackHttp),
+    });
   } catch (err) {
     const cause = (err as { cause?: unknown }).cause;
     if (cause instanceof SafeFetchError) throw reject(cause);
@@ -365,7 +391,10 @@ async function limitBody(res: Response, maxBytes: number): Promise<Response> {
 }
 
 /** GET JSON with an `application/json` content-type check. */
-export async function safeFetchJson<T = unknown>(url: string | URL, opts: SafeFetchOptions = {}): Promise<{ status: number; json: T; tls: boolean }> {
+export async function safeFetchJson<T = unknown>(
+  url: string | URL,
+  opts: SafeFetchOptions = {},
+): Promise<{ status: number; json: T; tls: boolean }> {
   const res = await safeFetch(url, { headers: { accept: "application/json" } }, opts);
   const type = res.headers.get("content-type") ?? "";
   if (!res.ok) throw new SafeFetchError(`HTTP ${res.status} from ${new URL(url).host}`, "NETWORK");

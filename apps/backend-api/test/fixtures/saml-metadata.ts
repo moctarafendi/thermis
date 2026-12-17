@@ -19,7 +19,10 @@ export function spMetadata({
     ? `<md:KeyDescriptor use="signing"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>${CERT}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>`
     : "";
   const services = acs
-    .map((a, i) => `<md:AssertionConsumerService Binding="${a.binding ?? "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"}" Location="${a.url}" index="${a.index ?? i}"${a.isDefault ? ' isDefault="true"' : ""}/>`)
+    .map(
+      (a, i) =>
+        `<md:AssertionConsumerService Binding="${a.binding ?? "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"}" Location="${a.url}" index="${a.index ?? i}"${a.isDefault ? ' isDefault="true"' : ""}/>`,
+    )
     .join("");
   return (
     `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="${entityId}">` +

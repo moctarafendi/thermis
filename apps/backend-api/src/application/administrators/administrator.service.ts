@@ -1,9 +1,23 @@
 // Use cases for portal administrators: invite, change roles/status, remove.
 // An invited administrator is linked on the first sign-in with a verified e-mail (see auth).
-import { ROLE_DEFINITIONS, type AdministratorDto, type RoleDto, type RoleKey, type administratorInputSchema, type administratorUpdateSchema } from "@thermis/shared";
+import {
+  ROLE_DEFINITIONS,
+  type AdministratorDto,
+  type RoleDto,
+  type RoleKey,
+  type administratorInputSchema,
+  type administratorUpdateSchema,
+} from "@thermis/shared";
 import type { z } from "zod";
 import type { Actor } from "../../context.js";
-import { administratorExistsError, assertCanDelete, assertCanUpdate, type Administrator, type AdministratorWithRoles, type Caller } from "../../domain/administrators/administrator.js";
+import {
+  administratorExistsError,
+  assertCanDelete,
+  assertCanUpdate,
+  type Administrator,
+  type AdministratorWithRoles,
+  type Caller,
+} from "../../domain/administrators/administrator.js";
 import { AppError } from "../../lib/errors.js";
 import { onUniqueViolation } from "../common/unique-violation.js";
 import type { AdministratorRepository } from "./ports.js";
@@ -40,7 +54,13 @@ export class AdministratorService {
     return this.repository
       .inTransaction(async (uow) => {
         const a = await uow.invite(input.email, input.displayName, input.roles);
-        await uow.audit(actor, { action: "administrator.invited", targetType: "administrator", targetId: a.id, targetName: a.email, details: { roles: input.roles } });
+        await uow.audit(actor, {
+          action: "administrator.invited",
+          targetType: "administrator",
+          targetId: a.id,
+          targetName: a.email,
+          details: { roles: input.roles },
+        });
         return a;
       })
       .catch(onUniqueViolation(administratorExistsError));
@@ -52,7 +72,10 @@ export class AdministratorService {
     const existing = await this.repository.findById(id);
     if (!existing) throw AppError.notFound("Administrator");
     await this.repository.inTransaction(async (uow) => {
-      await uow.update(id, { ...(change.displayName ? { displayName: change.displayName } : {}), ...(change.status ? { status: change.status } : {}) });
+      await uow.update(id, {
+        ...(change.displayName ? { displayName: change.displayName } : {}),
+        ...(change.status ? { status: change.status } : {}),
+      });
       if (change.roles) await uow.replaceRoles(id, change.roles);
       if (change.status === "SUSPENDED") await uow.revokeOpenSessions(id, new Date());
       await uow.audit(actor, {

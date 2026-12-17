@@ -32,11 +32,15 @@ describe.skipIf(!integrationEnabled)("SAML applications (SAML bridge service pro
     saml: {
       metadataXml: spMetadata({ entityId, acs: [{ url: `https://ul360-${suffix}.example.com/saml/acs` }] }),
       nameIdFormat: "emailAddress",
-      attributes: [{ name: "email", claim: "email" }, { name: "firstName", claim: "given_name" }],
+      attributes: [
+        { name: "email", claim: "email" },
+        { name: "firstName", claim: "given_name" },
+      ],
       ...saml,
     },
   });
-  const internal = (path: string) => supertest(h.internal).get(`/internal${path}`).set("authorization", `Bearer ${h.env.INTERNAL_SERVICE_TOKEN}`);
+  const internal = (path: string) =>
+    supertest(h.internal).get(`/internal${path}`).set("authorization", `Bearer ${h.env.INTERNAL_SERVICE_TOKEN}`);
 
   it("registers a SAML application: no secret, the bridge's private_key_jwt client in Hydra, SP settings stored", async () => {
     const res = await admin.post("/api/applications", samlApp(`IT UL360 ${suffix}`));
@@ -65,16 +69,27 @@ describe.skipIf(!integrationEnabled)("SAML applications (SAML bridge service pro
       signResponse: true,
       spSignsAuthnRequests: true,
       spSigningCertificates: 1,
-      idp: { entityId: `${h.env.SAML_BRIDGE_PUBLIC_URL}/saml/metadata`, metadataUrl: `${h.env.SAML_BRIDGE_PUBLIC_URL}/saml/metadata`, ssoUrl: `${h.env.SAML_BRIDGE_PUBLIC_URL}/saml/sso` },
+      idp: {
+        entityId: `${h.env.SAML_BRIDGE_PUBLIC_URL}/saml/metadata`,
+        metadataUrl: `${h.env.SAML_BRIDGE_PUBLIC_URL}/saml/metadata`,
+        ssoUrl: `${h.env.SAML_BRIDGE_PUBLIC_URL}/saml/sso`,
+      },
     });
-    expect(detail.saml.attributes).toEqual([{ name: "email", claim: "email" }, { name: "firstName", claim: "given_name" }]);
+    expect(detail.saml.attributes).toEqual([
+      { name: "email", claim: "email" },
+      { name: "firstName", claim: "given_name" },
+    ]);
   });
 
   it("the internal API lists active SAML applications for the bridge (service token required)", async () => {
     const res = await internal("/v1/saml/service-providers");
     expect(res.status).toBe(200);
     const sp = res.body.serviceProviders.find((s: { entityId: string }) => s.entityId === entityId);
-    expect(sp).toMatchObject({ applicationId: created[0], name: `IT UL360 ${suffix}`, acsUrl: `https://ul360-${suffix}.example.com/saml/acs` });
+    expect(sp).toMatchObject({
+      applicationId: created[0],
+      name: `IT UL360 ${suffix}`,
+      acsUrl: `https://ul360-${suffix}.example.com/saml/acs`,
+    });
     expect(sp.clientId).toMatch(/[0-9a-f-]{36}/);
     expect(sp.metadataXml).toContain(entityId);
     expect((await supertest(h.internal).get("/internal/v1/saml/service-providers").set("authorization", "Bearer nope")).status).toBe(401);
@@ -99,18 +114,31 @@ describe.skipIf(!integrationEnabled)("SAML applications (SAML bridge service pro
     const before = (await admin.get(`/api/applications/${id}`)).body;
     const body = {
       ...samlApp(`IT UL360 ${suffix}`, { nameIdFormat: "persistent", attributes: [{ name: "mail", claim: "email" }], signResponse: false }),
-      oauth: { tokenEndpointAuthMethod: "client_secret_basic", grantTypes: ["client_credentials"], redirectUris: ["https://evil.example/cb"], scopes: ["openid"] },
+      oauth: {
+        tokenEndpointAuthMethod: "client_secret_basic",
+        grantTypes: ["client_credentials"],
+        redirectUris: ["https://evil.example/cb"],
+        scopes: ["openid"],
+      },
       version: before.version,
     };
     const res = await admin.put(`/api/applications/${id}`, body);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(res.body.saml).toMatchObject({ nameIdFormat: "persistent", signResponse: false, attributes: [{ name: "mail", claim: "email" }] });
+    expect(res.body.saml).toMatchObject({
+      nameIdFormat: "persistent",
+      signResponse: false,
+      attributes: [{ name: "mail", claim: "email" }],
+    });
     expect(res.body.oauth.redirectUris).toEqual([`${h.env.SAML_BRIDGE_PUBLIC_URL}/saml/oidc-callback`]);
     expect(res.body.oauth.tokenEndpointAuthMethod).toBe("private_key_jwt");
     const history = (await admin.get(`/api/applications/${id}/history`)).body;
     expect(history[0].changeSummary).toMatch(/saml/);
 
-    const asWeb = await admin.put(`/api/applications/${id}`, { ...body, general: { ...body.general, type: "WEB" }, version: res.body.version });
+    const asWeb = await admin.put(`/api/applications/${id}`, {
+      ...body,
+      general: { ...body.general, type: "WEB" },
+      version: res.body.version,
+    });
     expect(asWeb.status).toBe(422);
   });
 

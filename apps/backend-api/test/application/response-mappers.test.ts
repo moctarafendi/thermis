@@ -67,20 +67,50 @@ describe("API read models", () => {
   });
 
   it("maps a federated identity to IdentityDto with an ISO last sign-in", () => {
-    const row = toIdentityRow({ id: "s1", email: null, displayName: "User", lastLoginAt: later, provider: { name: "Entra", type: "ENTRA_ID" } });
-    expect(row).toEqual<IdentityDto>({ subject: "s1", email: null, displayName: "User", provider: "Entra", providerType: "ENTRA_ID", lastLoginAt: later.toISOString() });
+    const row = toIdentityRow({
+      id: "s1",
+      email: null,
+      displayName: "User",
+      lastLoginAt: later,
+      provider: { name: "Entra", type: "ENTRA_ID" },
+    });
+    expect(row).toEqual<IdentityDto>({
+      subject: "s1",
+      email: null,
+      displayName: "User",
+      provider: "Entra",
+      providerType: "ENTRA_ID",
+      lastLoginAt: later.toISOString(),
+    });
   });
 
   it("lists identity provider history as ConfigHistoryDto, without internal columns", async () => {
     const repository = {
       findById: async () => ({ id: "p1" }),
       findHistory: async () => [
-        { id: "h1", entityType: "IDENTITY_PROVIDER", entityId: "p1", version: 2, snapshot: { name: "X" }, changeSummary: "Updated", changedById: "a1", changedByEmail: "admin@thermis.test", createdAt: created },
+        {
+          id: "h1",
+          entityType: "IDENTITY_PROVIDER",
+          entityId: "p1",
+          version: 2,
+          snapshot: { name: "X" },
+          changeSummary: "Updated",
+          changedById: "a1",
+          changedByEmail: "admin@thermis.test",
+          createdAt: created,
+        },
       ],
     } as unknown as IdentityProviderRepository;
     const history = await new IdentityProviderQueryService(repository, { authAppPublicUrl: "https://auth.example.com" }).history("p1");
     expect(history).toEqual<ConfigHistoryDto[]>([
-      { id: "h1", version: 2, changeSummary: "Updated", changedByEmail: "admin@thermis.test", createdAt: created.toISOString(), snapshot: { name: "X" } },
+      {
+        id: "h1",
+        version: 2,
+        changeSummary: "Updated",
+        changedByEmail: "admin@thermis.test",
+        createdAt: created.toISOString(),
+        snapshot: { name: "X" },
+      },
     ]);
   });
 });

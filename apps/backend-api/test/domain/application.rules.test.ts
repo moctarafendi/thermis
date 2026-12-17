@@ -25,9 +25,24 @@ const policy: TokenPolicy = {
   accessTokenStrategy: "opaque",
 };
 
-function input(overrides: { general?: Partial<ApplicationData["general"]>; oauth?: Partial<ApplicationData["oauth"]>; token?: Partial<ApplicationData["token"]> } = {}): ApplicationData {
+function input(
+  overrides: {
+    general?: Partial<ApplicationData["general"]>;
+    oauth?: Partial<ApplicationData["oauth"]>;
+    token?: Partial<ApplicationData["token"]>;
+  } = {},
+): ApplicationData {
   return {
-    general: { name: "App", description: "", type: "WEB", owner: "QA", businessDomain: "Customer", environment: "DEVELOPMENT", logoUrl: "", ...overrides.general },
+    general: {
+      name: "App",
+      description: "",
+      type: "WEB",
+      owner: "QA",
+      businessDomain: "Customer",
+      environment: "DEVELOPMENT",
+      logoUrl: "",
+      ...overrides.general,
+    },
     oauth: {
       tokenEndpointAuthMethod: "client_secret_basic",
       grantTypes: ["authorization_code", "refresh_token"],
@@ -133,29 +148,45 @@ describe("resolveReferences", () => {
   it("reports every invalid reference at once", () => {
     const data = input({ oauth: { scopes: ["openid", "nope"], audiences: ["r-1"] } });
     try {
-      resolveReferences(data, catalog({ apiResources: [{ id: "r-1", name: "Customer API", audience: "aud", enabled: false }], tokenPolicy: null }));
+      resolveReferences(
+        data,
+        catalog({ apiResources: [{ id: "r-1", name: "Customer API", audience: "aud", enabled: false }], tokenPolicy: null }),
+      );
       expect.unreachable();
     } catch (err) {
-      expect((err as { details: { path: string }[] }).details.map((d) => d.path)).toEqual(["oauth.scopes.1", "oauth.audiences.0", "token.tokenPolicyId"]);
+      expect((err as { details: { path: string }[] }).details.map((d) => d.path)).toEqual([
+        "oauth.scopes.1",
+        "oauth.audiences.0",
+        "token.tokenPolicyId",
+      ]);
     }
   });
 });
 
 describe("unknown-domain provider", () => {
-  const prov = (id: string, type: CatalogReferences["providers"][number]["type"], status: CatalogReferences["providers"][number]["status"]) => ({ id, name: id.toUpperCase(), type, status });
-  const data = (ids: string[], fallback: string) => ({ ...input(), identityProviders: { providerIds: ids, unknownDomainProviderId: fallback } }) as ApplicationData;
+  const prov = (
+    id: string,
+    type: CatalogReferences["providers"][number]["type"],
+    status: CatalogReferences["providers"][number]["status"],
+  ) => ({ id, name: id.toUpperCase(), type, status });
+  const data = (ids: string[], fallback: string) =>
+    ({ ...input(), identityProviders: { providerIds: ids, unknownDomainProviderId: fallback } }) as ApplicationData;
   const pathsOf = (fn: () => unknown) => {
     try {
       fn();
       return [];
     } catch (err) {
-      return (err as { details: { path: string; message: string }[] }).details.filter((d) => d.path === "identityProviders.unknownDomainProviderId").map((d) => d.message);
+      return (err as { details: { path: string; message: string }[] }).details
+        .filter((d) => d.path === "identityProviders.unknownDomainProviderId")
+        .map((d) => d.message);
     }
   };
 
   it("refuses the local provider as unknown-domain provider", () => {
     const c = catalog({ providers: [prov("local", "LOCAL", "ACTIVE"), prov("b2c", "AZURE_AD_B2C", "ACTIVE")] });
-    expect(pathsOf(() => resolveReferences(data(["local", "b2c"], "local"), c))).toEqual(["'LOCAL' is the local account provider; unknown e-mail domains cannot go to it"]);
+    expect(pathsOf(() => resolveReferences(data(["local", "b2c"], "local"), c))).toEqual([
+      "'LOCAL' is the local account provider; unknown e-mail domains cannot go to it",
+    ]);
   });
 
   it("refuses a disabled unknown-domain provider", () => {
@@ -172,7 +203,9 @@ describe("unknown-domain provider", () => {
 describe("application lifecycle rules", () => {
   it("rejects stale versions and type changes", () => {
     expect(() => assertCanUpdate(app(), input(), 2)).toThrow(expect.objectContaining({ code: "VERSION_CONFLICT" }));
-    expect(() => assertCanUpdate(app(), input({ general: { type: "SPA" } }), 3)).toThrow(expect.objectContaining({ code: "VALIDATION_FAILED" }));
+    expect(() => assertCanUpdate(app(), input({ general: { type: "SPA" } }), 3)).toThrow(
+      expect.objectContaining({ code: "VALIDATION_FAILED" }),
+    );
   });
 
   it("does not allow switching between secret and private_key_jwt authentication", () => {
@@ -199,7 +232,10 @@ describe("credentials", () => {
   it("describes the credential for each authentication method", () => {
     expect(usesClientSecret("client_secret_post")).toBe(true);
     expect(usesClientSecret("none")).toBe(false);
-    expect(credentialFor(input({ oauth: { tokenEndpointAuthMethod: "none" } }))).toMatchObject({ kind: "CLIENT_SECRET", status: "REVOKED" });
+    expect(credentialFor(input({ oauth: { tokenEndpointAuthMethod: "none" } }))).toMatchObject({
+      kind: "CLIENT_SECRET",
+      status: "REVOKED",
+    });
     expect(credentialFor(input({ oauth: { tokenEndpointAuthMethod: "private_key_jwt", jwksUri: "https://app/jwks" } }))).toEqual({
       kind: "PRIVATE_KEY_JWT",
       jwksUri: "https://app/jwks",
@@ -209,7 +245,15 @@ describe("credentials", () => {
 
   it("records a new key credential only when the key set changed", () => {
     const pkj = input({ oauth: { tokenEndpointAuthMethod: "private_key_jwt", jwksUri: "https://app/jwks" } });
-    const current = { id: "c1", kind: "PRIVATE_KEY_JWT" as const, status: "ACTIVE" as const, jwksUri: "https://app/jwks", keyIds: [], createdAt: new Date(), supersededAt: null };
+    const current = {
+      id: "c1",
+      kind: "PRIVATE_KEY_JWT" as const,
+      status: "ACTIVE" as const,
+      jwksUri: "https://app/jwks",
+      keyIds: [],
+      createdAt: new Date(),
+      supersededAt: null,
+    };
     expect(needsNewKeyCredential(oauthClient({ credentials: [current] }), pkj)).toBe(false);
     expect(needsNewKeyCredential(oauthClient({ credentials: [{ ...current, jwksUri: "https://old/jwks" }] }), pkj)).toBe(true);
     expect(needsNewKeyCredential(oauthClient(), input())).toBe(false);

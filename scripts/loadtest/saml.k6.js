@@ -23,7 +23,16 @@ for (const r of RATES) stages.push({ duration: "5s", target: r }, { duration: ST
 stages.push({ duration: "5s", target: 0 });
 
 export const options = {
-  scenarios: { saml: { executor: "ramping-arrival-rate", startRate: 1, timeUnit: "1s", preAllocatedVUs: 20, maxVUs: Number(env("MAX_VUS", 100)), stages } },
+  scenarios: {
+    saml: {
+      executor: "ramping-arrival-rate",
+      startRate: 1,
+      timeUnit: "1s",
+      preAllocatedVUs: 20,
+      maxVUs: Number(env("MAX_VUS", 100)),
+      stages,
+    },
+  },
   thresholds: Object.fromEntries(
     RATES.flatMap((_, i) => [
       [`flow_duration{step:${i + 1}}`, ["p(95)>=0"]],
@@ -72,15 +81,21 @@ export default function () {
     const authorize = get(location(toAuthorize, STACK.gateway), hop.authorize);
     const challenge = decodeURIComponent(param(location(authorize, STACK.gateway), "login_challenge") ?? "");
     if (!challenge) return;
-    const accepted = http.put(`${HYDRA_ADMIN}/admin/oauth2/auth/requests/login/accept?login_challenge=${encodeURIComponent(challenge)}`,
+    const accepted = http.put(
+      `${HYDRA_ADMIN}/admin/oauth2/auth/requests/login/accept?login_challenge=${encodeURIComponent(challenge)}`,
       // The same login context the login app stores after a local sign-in: its consent step reads the
       // user's claims (email for the NameID) from it.
       JSON.stringify({
         subject: `k6-saml-${exec.vu.idInTest}`,
         remember: false,
-        context: { providerId: STACK.localProviderId, providerType: "LOCAL", profile: { email: `k6-saml-${exec.vu.idInTest}@thermis.test`, name: "K6 SAML" } },
+        context: {
+          providerId: STACK.localProviderId,
+          providerType: "LOCAL",
+          profile: { email: `k6-saml-${exec.vu.idInTest}@thermis.test`, name: "K6 SAML" },
+        },
       }),
-      { headers: { "content-type": "application/json" } });
+      { headers: { "content-type": "application/json" } },
+    );
     hop.accept.add(accepted.timings.duration);
     if (accepted.status !== 200) return;
     let next = get(accepted.json("redirect_to"));
@@ -94,7 +109,12 @@ export default function () {
     const page = get(location(next, base), hop.callback);
     const m = /name="SAMLResponse" value="([^"]+)"/.exec(page.body ?? "");
     if (page.status !== 200 || !m) return;
-    const acs = http.post(`${STACK.mockSp}/acs`, { SAMLResponse: m[1].replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&") });
+    const acs = http.post(`${STACK.mockSp}/acs`, {
+      SAMLResponse: m[1]
+        .replace(/&#39;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&"),
+    });
     hop.acs.add(acs.timings.duration);
     ok = check(acs, { "SP accepted the SAML response": (r) => r.status === 200 && r.json("ok") === true });
   } finally {
@@ -110,10 +130,15 @@ export function handleSummary(data) {
   const lines = ["", "step  target/s  done/s   p95 flow   p99 flow   failed"];
   RATES.forEach((r, i) => {
     const c = pick(`flow_duration{step:${i + 1}}`, "count");
-    lines.push(`${String(i + 1).padStart(4)}  ${String(r).padStart(8)}  ${String(c === null ? "-" : (c / (5 + stepSeconds)).toFixed(1)).padStart(6)}  ${ms(pick(`flow_duration{step:${i + 1}}`, "p(95)")).padStart(9)}  ${ms(pick(`flow_duration{step:${i + 1}}`, "p(99)")).padStart(9)}  ${((pick(`saml_failed{step:${i + 1}}`, "rate") ?? 0) * 100).toFixed(2)}%`);
+    lines.push(
+      `${String(i + 1).padStart(4)}  ${String(r).padStart(8)}  ${String(c === null ? "-" : (c / (5 + stepSeconds)).toFixed(1)).padStart(6)}  ${ms(pick(`flow_duration{step:${i + 1}}`, "p(95)")).padStart(9)}  ${ms(pick(`flow_duration{step:${i + 1}}`, "p(99)")).padStart(9)}  ${((pick(`saml_failed{step:${i + 1}}`, "rate") ?? 0) * 100).toFixed(2)}%`,
+    );
   });
   lines.push("", "hop                        avg      p95      max");
-  for (const t of Object.values(hop)) lines.push(`${t.name.padEnd(24)} ${ms(pick(t.name, "avg")).padStart(7)} ${ms(pick(t.name, "p(95)")).padStart(8)} ${ms(pick(t.name, "max")).padStart(8)}`);
+  for (const t of Object.values(hop))
+    lines.push(
+      `${t.name.padEnd(24)} ${ms(pick(t.name, "avg")).padStart(7)} ${ms(pick(t.name, "p(95)")).padStart(8)} ${ms(pick(t.name, "max")).padStart(8)}`,
+    );
   lines.push(`dropped_iterations: ${pick("dropped_iterations", "count") ?? 0}`, "");
   return { stdout: lines.join("\n") };
 }

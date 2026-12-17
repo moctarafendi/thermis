@@ -12,7 +12,11 @@ import { fillMissingAccessToken } from "./b2c-token-response.js";
  */
 export function relyingParty(p: ProviderRuntime): oidc.Configuration {
   const o = p.oidc!;
-  const hosts = [...new Set([o.issuer, o.authorizationEndpoint, o.tokenEndpoint, o.jwksUri, o.userinfoEndpoint].filter(Boolean).map((u) => new URL(u!).hostname))];
+  const hosts = [
+    ...new Set(
+      [o.issuer, o.authorizationEndpoint, o.tokenEndpoint, o.jwksUri, o.userinfoEndpoint].filter(Boolean).map((u) => new URL(u!).hostname),
+    ),
+  ];
   const fetchOpts: SafeFetchOptions = { allowedHostSuffixes: hosts, allowLoopbackHttp: p.allowInsecure };
   const server: oidc.ServerMetadata = {
     // For Entra multi-tenant this is the `{tenantid}` template; openid-client resolves it
@@ -34,7 +38,16 @@ export function relyingParty(p: ProviderRuntime): oidc.Configuration {
   // B2C answers with an ID token only unless a resource scope is requested; see b2c-token-response.ts.
   const idTokenOnly = p.type === "AZURE_AD_B2C";
   config[oidc.customFetch] = (async (url: string, options: oidc.CustomFetchOptions) => {
-    const res = await safeFetch(url, { method: options.method, headers: options.headers as Record<string, string>, body: options.body as string | undefined, redirect: "manual" }, fetchOpts);
+    const res = await safeFetch(
+      url,
+      {
+        method: options.method,
+        headers: options.headers as Record<string, string>,
+        body: options.body as string | undefined,
+        redirect: "manual",
+      },
+      fetchOpts,
+    );
     // safeFetch returns undici's Response type; at runtime it is the global Response.
     return idTokenOnly && String(url) === o.tokenEndpoint ? fillMissingAccessToken(res as unknown as Response) : res;
   }) as unknown as oidc.CustomFetch;

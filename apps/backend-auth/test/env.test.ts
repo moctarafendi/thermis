@@ -18,7 +18,10 @@ describe("loadEnv: sign-in durations", () => {
   });
 
   it("accepts 1 minute to 1 hour and refuses anything else", () => {
-    expect(loadEnv({ ...required, FEDERATION_TRANSACTION_SECONDS: "900", PASSWORD_RESET_SECONDS: "3600" })).toMatchObject({ FEDERATION_TRANSACTION_SECONDS: 900, PASSWORD_RESET_SECONDS: 3600 });
+    expect(loadEnv({ ...required, FEDERATION_TRANSACTION_SECONDS: "900", PASSWORD_RESET_SECONDS: "3600" })).toMatchObject({
+      FEDERATION_TRANSACTION_SECONDS: 900,
+      PASSWORD_RESET_SECONDS: 3600,
+    });
     expect(() => loadEnv({ ...required, FEDERATION_TRANSACTION_SECONDS: "30" })).toThrow(/FEDERATION_TRANSACTION_SECONDS/);
     expect(() => loadEnv({ ...required, FEDERATION_TRANSACTION_SECONDS: "7200" })).toThrow(/FEDERATION_TRANSACTION_SECONDS/);
     expect(() => loadEnv({ ...required, PASSWORD_RESET_SECONDS: "0" })).toThrow(/PASSWORD_RESET_SECONDS/);
@@ -29,7 +32,10 @@ describe("federation transaction cookie lifetime", () => {
   it("follows FEDERATION_TRANSACTION_SECONDS for the cookie and the encrypted expiry", async () => {
     const store = new TransactionStore(Buffer.alloc(32, 7).toString("base64"), false, 120);
     let cookie: { name: string; value: string; maxAge: number } | undefined;
-    const res = { cookie: (name: string, value: string, o: { maxAge: number }) => (cookie = { name, value, maxAge: o.maxAge }), clearCookie: () => {} } as unknown as Response;
+    const res = {
+      cookie: (name: string, value: string, o: { maxAge: number }) => (cookie = { name, value, maxAge: o.maxAge }),
+      clearCookie: () => {},
+    } as unknown as Response;
     const state = "s".repeat(32);
     await store.save(res, { challenge: "c", provider: "p", state, nonce: "n", verifier: null });
     expect(cookie!.maxAge).toBe(120_000);
@@ -58,7 +64,9 @@ describe("loadEnv: rate limits and timeouts", () => {
   it("refuses 0 (no limit by accident) and absurd windows", () => {
     expect(() => loadEnv({ ...required, IDENTIFY_RATE_LIMIT_MAX: "0" })).toThrow(/IDENTIFY_RATE_LIMIT_MAX/);
     expect(() => loadEnv({ ...required, LOCAL_LOGIN_RATE_LIMIT_WINDOW_SECONDS: "0" })).toThrow(/LOCAL_LOGIN_RATE_LIMIT_WINDOW_SECONDS/);
-    expect(() => loadEnv({ ...required, PASSWORD_HISTORY_RATE_LIMIT_WINDOW_SECONDS: "999999" })).toThrow(/PASSWORD_HISTORY_RATE_LIMIT_WINDOW_SECONDS/);
+    expect(() => loadEnv({ ...required, PASSWORD_HISTORY_RATE_LIMIT_WINDOW_SECONDS: "999999" })).toThrow(
+      /PASSWORD_HISTORY_RATE_LIMIT_WINDOW_SECONDS/,
+    );
     expect(() => loadEnv({ ...required, INTERNAL_API_TIMEOUT_MS: "100" })).toThrow(/INTERNAL_API_TIMEOUT_MS/);
   });
 });

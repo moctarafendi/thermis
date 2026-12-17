@@ -4,7 +4,10 @@ import { failureEntry } from "../../src/domain/audit/audit-entry.js";
 
 describe("failureEntry", () => {
   it("marks the outcome as FAILURE and adds the trimmed error message to the details", () => {
-    const entry = failureEntry({ action: "application.created", targetType: "application", targetId: "a1", details: { step: "hydra" } }, new Error("x".repeat(600)));
+    const entry = failureEntry(
+      { action: "application.created", targetType: "application", targetId: "a1", details: { step: "hydra" } },
+      new Error("x".repeat(600)),
+    );
     expect(entry).toMatchObject({ action: "application.created", targetType: "application", targetId: "a1", outcome: "FAILURE" });
     expect(entry.details).toEqual({ step: "hydra", error: "x".repeat(500) });
   });

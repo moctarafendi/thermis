@@ -3,14 +3,31 @@ import { assertFetchableUrl, isPublicAddress, safeFetch, SafeFetchError } from "
 
 describe("SSRF guard", () => {
   it.each([
-    ["127.0.0.1", false], ["10.1.2.3", false], ["172.16.0.1", false], ["192.168.1.1", false],
-    ["169.254.169.254", false], ["100.64.0.1", false], ["0.0.0.0", false], ["::1", false],
-    ["fd00::1", false], ["fe80::1", false], ["::ffff:127.0.0.1", false], ["224.0.0.1", false],
-    ["20.190.160.1", true], ["2603:1006::1", true],
+    ["127.0.0.1", false],
+    ["10.1.2.3", false],
+    ["172.16.0.1", false],
+    ["192.168.1.1", false],
+    ["169.254.169.254", false],
+    ["100.64.0.1", false],
+    ["0.0.0.0", false],
+    ["::1", false],
+    ["fd00::1", false],
+    ["fe80::1", false],
+    ["::ffff:127.0.0.1", false],
+    ["224.0.0.1", false],
+    ["20.190.160.1", true],
+    ["2603:1006::1", true],
   ])("%s public=%s", (ip, ok) => expect(isPublicAddress(ip)).toBe(ok));
 
   it("rejects non-https, credentials, private IP literals and hosts outside the allow-list", () => {
-    const codes = (u: string, o = {}) => { try { assertFetchableUrl(u, o); return "ok"; } catch (e) { return (e as SafeFetchError).code; } };
+    const codes = (u: string, o = {}) => {
+      try {
+        assertFetchableUrl(u, o);
+        return "ok";
+      } catch (e) {
+        return (e as SafeFetchError).code;
+      }
+    };
     expect(codes("http://example.com")).toBe("SCHEME_NOT_ALLOWED");
     expect(codes("file:///etc/passwd")).toBe("SCHEME_NOT_ALLOWED");
     expect(codes("https://user:pw@example.com")).toBe("INVALID_URL");

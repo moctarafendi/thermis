@@ -80,7 +80,7 @@ beforeAll(async () => {
       return;
     }
     if (requireAuth && req.headers["proxy-authorization"] !== requireAuth) {
-      client.end("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\n\r\n");
+      client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="test"\r\nContent-Length: 0\r\n\r\n');
       return;
     }
     tunnels.push(req.url ?? "");
@@ -96,9 +96,18 @@ beforeAll(async () => {
   await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
   proxyPort = (proxy.address() as AddressInfo).port;
 });
-afterAll(() => { origin.close(); proxy.close(); });
+afterAll(() => {
+  origin.close();
+  proxy.close();
+});
 // Each test gets fresh agents: undici pools tunnels per agent, so an established tunnel would satisfy later requests.
-afterEach(async () => { vi.unstubAllEnvs(); tunnels = []; requireAuth = null; denyWith = null; await closeOutboundAgents(); });
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  tunnels = [];
+  requireAuth = null;
+  denyWith = null;
+  await closeOutboundAgents();
+});
 
 const proxyUrl = (auth = "") => `http://${auth}127.0.0.1:${proxyPort}`;
 const useProxy = (extra: Record<string, string> = {}) => {
@@ -111,8 +120,21 @@ const useProxy = (extra: Record<string, string> = {}) => {
 const trustTestCert = () => vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
 const MS: SafeFetchOptions = { allowedHostSuffixes: ["login.microsoftonline.com"] };
 /** The error of a request that must fail (fails the test if it succeeds). */
-const failure = (p: Promise<unknown>) => p.then(() => { throw new Error("expected the request to fail"); }, (e: unknown) => e as SafeFetchError);
-const code = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return (e as SafeFetchError).code; } };
+const failure = (p: Promise<unknown>) =>
+  p.then(
+    () => {
+      throw new Error("expected the request to fail");
+    },
+    (e: unknown) => e as SafeFetchError,
+  );
+const code = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return "ok";
+  } catch (e) {
+    return (e as SafeFetchError).code;
+  }
+};
 
 describe("outbound proxy: configuration", () => {
   it("is off unless a proxy URL is configured", () => {
@@ -128,12 +150,18 @@ describe("outbound proxy: configuration", () => {
     expect(proxySettings({ OUTBOUND_PROXY_URL: "http://proxyss.astra.co.id:8080" })?.uri).toBe("http://proxyss.astra.co.id:8080");
     expect(proxySettings({ OUTBOUND_PROXY_URL: "http://proxyss.astra.co.id:8080/" })?.uri).toBe("http://proxyss.astra.co.id:8080");
     expect(proxySettings({ OUTBOUND_PROXY_URL: "http://proxyss.astra.co.id:8080/pac?x=1#y" })?.uri).toBe("http://proxyss.astra.co.id:8080");
-    expect(proxySettings({ OUTBOUND_PROXY_URL: "http://svc:p%40ss@proxyss.astra.co.id:8080/" })?.uri).toBe("http://svc:p%40ss@proxyss.astra.co.id:8080");
+    expect(proxySettings({ OUTBOUND_PROXY_URL: "http://svc:p%40ss@proxyss.astra.co.id:8080/" })?.uri).toBe(
+      "http://svc:p%40ss@proxyss.astra.co.id:8080",
+    );
   });
   it("rejects an invalid proxy URL with PROXY_CONFIG", () => {
     expect(() => proxySettings({ OUTBOUND_PROXY_URL: "proxyss.astra.co.id:8080" })).toThrowError(/must start with http/);
     expect(() => proxySettings({ OUTBOUND_PROXY_URL: "not a url" })).toThrowError(/not a valid URL/);
-    try { proxySettings({ OUTBOUND_PROXY_URL: "ftp://x" }); } catch (e) { expect((e as SafeFetchError).code).toBe("PROXY_CONFIG"); }
+    try {
+      proxySettings({ OUTBOUND_PROXY_URL: "ftp://x" });
+    } catch (e) {
+      expect((e as SafeFetchError).code).toBe("PROXY_CONFIG");
+    }
   });
   it("honours NO_PROXY (hosts, suffixes, wildcard prefixes, ports and *)", () => {
     const env = { OUTBOUND_PROXY_URL: "http://p:1", NO_PROXY: "localhost,127.0.0.1,.corp.example,*.intra.example,hydra:4446," };
@@ -154,22 +182,29 @@ describe("outbound proxy: configuration", () => {
 
 describe("outbound proxy: requests", () => {
   it("tunnels an allowed host through the proxy with CONNECT", async () => {
-    useProxy(); trustTestCert();
+    useProxy();
+    trustTestCert();
     const res = await safeFetch("https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration", {}, MS);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ via: "origin", host: "login.microsoftonline.com", path: "/common/v2.0/.well-known/openid-configuration" });
+    expect(await res.json()).toMatchObject({
+      via: "origin",
+      host: "login.microsoftonline.com",
+      path: "/common/v2.0/.well-known/openid-configuration",
+    });
     expect(tunnels).toEqual(["login.microsoftonline.com:443"]);
   });
 
   it("works when the configured proxy URL has a trailing slash", async () => {
-    useProxy({ OUTBOUND_PROXY_URL: proxyUrl() + "/" }); trustTestCert();
+    useProxy({ OUTBOUND_PROXY_URL: proxyUrl() + "/" });
+    trustTestCert();
     expect((await safeFetch("https://login.microsoftonline.com/x", {}, MS)).status).toBe(200);
     expect(tunnels).toEqual(["login.microsoftonline.com:443"]);
   });
 
   it("sends proxy credentials given in the proxy URL (and fails with 407 without them)", async () => {
     requireAuth = "Basic " + Buffer.from("svc:s3cr3t").toString("base64");
-    useProxy({ OUTBOUND_PROXY_URL: proxyUrl("svc:s3cr3t@") }); trustTestCert();
+    useProxy({ OUTBOUND_PROXY_URL: proxyUrl("svc:s3cr3t@") });
+    trustTestCert();
     expect((await safeFetch("https://login.microsoftonline.com/x", {}, MS)).status).toBe(200);
     useProxy();
     const err = await failure(safeFetch("https://login.microsoftonline.com/x", {}, MS));
@@ -189,7 +224,8 @@ describe("outbound proxy: requests", () => {
   });
 
   it("refuses internal-looking names before contacting the proxy", async () => {
-    useProxy(); trustTestCert();
+    useProxy();
+    trustTestCert();
     for (const host of ["intranet", "app.corp.local", "db.internal", "svc.lan", "foo.localhost"]) {
       expect(await code(safeFetch(`https://${host}/`, {}, { allowedHostSuffixes: [host] }))).toBe("HOST_NOT_ALLOWED");
     }
@@ -197,13 +233,15 @@ describe("outbound proxy: requests", () => {
   });
 
   it("denies hosts outside the caller's allow-list before contacting the proxy", async () => {
-    useProxy(); trustTestCert();
+    useProxy();
+    trustTestCert();
     expect(await code(safeFetch("https://evil.example.com/", {}, MS))).toBe("HOST_NOT_ALLOWED");
     expect(tunnels).toEqual([]);
   });
 
   it("without a caller allow-list requires OUTBOUND_PROXY_ALLOWED_HOSTS", async () => {
-    useProxy(); trustTestCert();
+    useProxy();
+    trustTestCert();
     expect(await code(safeFetch("https://idp.example.com/"))).toBe("HOST_NOT_ALLOWED");
     expect(tunnels).toEqual([]);
     useProxy({ OUTBOUND_PROXY_ALLOWED_HOSTS: "example.com" });
@@ -214,14 +252,22 @@ describe("outbound proxy: requests", () => {
   it("does not use the proxy for a NO_PROXY host", async () => {
     // A reserved name (RFC 2606 .invalid) never resolves, so the direct connection fails on any machine,
     // with or without internet access, and must fail without a CONNECT reaching the proxy.
-    useProxy({ NO_PROXY: "idp.thermis-test.invalid" }); trustTestCert();
-    const err = await failure(safeFetch("https://idp.thermis-test.invalid/x", {}, { allowedHostSuffixes: ["idp.thermis-test.invalid"], timeoutMs: 2000 }));
+    useProxy({ NO_PROXY: "idp.thermis-test.invalid" });
+    trustTestCert();
+    const err = await failure(
+      safeFetch("https://idp.thermis-test.invalid/x", {}, { allowedHostSuffixes: ["idp.thermis-test.invalid"], timeoutMs: 2000 }),
+    );
     expect(err.message).not.toMatch(/via proxy/);
     expect(tunnels).toEqual([]);
   });
 
   it("reports an unreachable proxy by name", async () => {
-    const dead = await new Promise<number>((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = (s.address() as AddressInfo).port; s.close(() => r(p)); }); });
+    const dead = await new Promise<number>((r) => {
+      const s = net.createServer().listen(0, "127.0.0.1", () => {
+        const p = (s.address() as AddressInfo).port;
+        s.close(() => r(p));
+      });
+    });
     useProxy({ OUTBOUND_PROXY_URL: `http://127.0.0.1:${dead}` });
     const err = await failure(safeFetch("https://login.microsoftonline.com/x", {}, MS));
     expect(err).toMatchObject({ code: "NETWORK" });

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { applicationInputSchema, type ApplicationData } from "@thermis/shared";
-import { assertValidSamlSettings, parseSpMetadata, samlBridgeEndpoints, withManagedSamlClient } from "../../src/domain/applications/saml.js";
+import {
+  assertValidSamlSettings,
+  parseSpMetadata,
+  samlBridgeEndpoints,
+  withManagedSamlClient,
+} from "../../src/domain/applications/saml.js";
 import { spMetadata } from "../fixtures/saml-metadata.js";
 
 const validationPaths = (fn: () => unknown) => {
@@ -32,31 +37,52 @@ describe("parseSpMetadata", () => {
       { url: "https://sp.example.com/artifact", binding: "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact", index: 0 },
     ];
     expect(parseSpMetadata(spMetadata({ acs }), "PRODUCTION").acsUrl).toBe("https://sp.example.com/b");
-    expect(parseSpMetadata(spMetadata({ acs: [...acs, { url: "https://sp.example.com/c", index: 9, isDefault: true }] }), "PRODUCTION").acsUrl).toBe("https://sp.example.com/c");
+    expect(
+      parseSpMetadata(spMetadata({ acs: [...acs, { url: "https://sp.example.com/c", index: 9, isDefault: true }] }), "PRODUCTION").acsUrl,
+    ).toBe("https://sp.example.com/c");
   });
 
   it("rejects what the bridge cannot serve or should not trust", () => {
-    const bad = (xml: string, env: "PRODUCTION" | "DEVELOPMENT" = "PRODUCTION") => validationPaths(() => parseSpMetadata(xml, env)).join(" | ");
+    const bad = (xml: string, env: "PRODUCTION" | "DEVELOPMENT" = "PRODUCTION") =>
+      validationPaths(() => parseSpMetadata(xml, env)).join(" | ");
     expect(bad("<not-xml")).toMatch(/well-formed/);
     expect(bad(`<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>${spMetadata()}`)).toMatch(/DOCTYPE/);
-    expect(bad('<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="x"><md:IDPSSODescriptor/></md:EntityDescriptor>')).toMatch(/SPSSODescriptor/);
-    expect(bad(`<md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata">${spMetadata()}${spMetadata({ entityId: "https://two" })}</md:EntitiesDescriptor>`)).toMatch(/more than one/);
+    expect(
+      bad('<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="x"><md:IDPSSODescriptor/></md:EntityDescriptor>'),
+    ).toMatch(/SPSSODescriptor/);
+    expect(
+      bad(
+        `<md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata">${spMetadata()}${spMetadata({ entityId: "https://two" })}</md:EntitiesDescriptor>`,
+      ),
+    ).toMatch(/more than one/);
     expect(bad(spMetadata({ entityId: "" }))).toMatch(/no entityID/);
-    expect(bad(spMetadata({ acs: [{ url: "https://sp.example.com/r", binding: "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" }] }))).toMatch(/HTTP-POST/);
+    expect(
+      bad(spMetadata({ acs: [{ url: "https://sp.example.com/r", binding: "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" }] })),
+    ).toMatch(/HTTP-POST/);
     expect(bad(spMetadata({ acs: [{ url: "http://sp.example.com/acs" }] }))).toMatch(/saml.metadataXml: AssertionConsumerService/);
     expect(bad(spMetadata({ acs: [{ url: "http://localhost:8080/acs" }] }))).toMatch(/AssertionConsumerService/);
     expect(bad(spMetadata({ acs: [{ url: "http://localhost:8080/acs" }] }), "DEVELOPMENT")).toBe("");
   });
 
   it("one SP inside EntitiesDescriptor is fine", () => {
-    expect(parseSpMetadata(`<md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata">${spMetadata()}</md:EntitiesDescriptor>`, "PRODUCTION").entityId).toBe("https://sp.example.com/saml");
+    expect(
+      parseSpMetadata(
+        `<md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata">${spMetadata()}</md:EntitiesDescriptor>`,
+        "PRODUCTION",
+      ).entityId,
+    ).toBe("https://sp.example.com/saml");
   });
 });
 
 const samlInput = (saml: Record<string, unknown> = {}): ApplicationData =>
   applicationInputSchema.parse({
     general: { name: "UL360", type: "SAML", owner: "EHS", businessDomain: "Sustainability", environment: "PRODUCTION" },
-    oauth: { tokenEndpointAuthMethod: "client_secret_basic", grantTypes: ["client_credentials"], redirectUris: ["https://evil.example/cb"], scopes: ["openid", "offline_access"] },
+    oauth: {
+      tokenEndpointAuthMethod: "client_secret_basic",
+      grantTypes: ["client_credentials"],
+      redirectUris: ["https://evil.example/cb"],
+      scopes: ["openid", "offline_access"],
+    },
     identityProviders: { providerIds: ["7f9a2f1e-1d1c-4d2b-9a77-1f0c9b2a4b11"] },
     saml: { metadataXml: spMetadata(), ...saml },
   });
@@ -69,12 +95,26 @@ describe("SAML application input", () => {
     expect(noSaml.success).toBe(false);
     const webWithSaml = applicationInputSchema.safeParse({
       general: { name: "Web", type: "WEB", owner: "x1", businessDomain: "xy", environment: "DEVELOPMENT" },
-      oauth: { tokenEndpointAuthMethod: "client_secret_basic", grantTypes: ["authorization_code"], redirectUris: ["https://a.example/cb"], scopes: ["openid"] },
+      oauth: {
+        tokenEndpointAuthMethod: "client_secret_basic",
+        grantTypes: ["authorization_code"],
+        redirectUris: ["https://a.example/cb"],
+        scopes: ["openid"],
+      },
       identityProviders: { providerIds: ["7f9a2f1e-1d1c-4d2b-9a77-1f0c9b2a4b11"] },
       saml: { metadataXml: spMetadata() },
     });
     expect(webWithSaml.success).toBe(false);
-    const dup = applicationInputSchema.safeParse({ ...samlInput(), saml: { metadataXml: spMetadata(), attributes: [{ name: "mail", claim: "email" }, { name: "mail", claim: "name" }] } });
+    const dup = applicationInputSchema.safeParse({
+      ...samlInput(),
+      saml: {
+        metadataXml: spMetadata(),
+        attributes: [
+          { name: "mail", claim: "email" },
+          { name: "mail", claim: "name" },
+        ],
+      },
+    });
     expect(dup.success).toBe(false);
   });
 
@@ -96,7 +136,11 @@ describe("SAML application input", () => {
   });
 
   it("requiring signed requests needs a signing certificate in the metadata", () => {
-    expect(validationPaths(() => assertValidSamlSettings(samlInput({ metadataXml: spMetadata({ signingCert: false }) }))).join()).toMatch(/saml.requireSignedAuthnRequests/);
-    expect(assertValidSamlSettings(samlInput({ metadataXml: spMetadata({ signingCert: false }), requireSignedAuthnRequests: false })).entityId).toBe("https://sp.example.com/saml");
+    expect(validationPaths(() => assertValidSamlSettings(samlInput({ metadataXml: spMetadata({ signingCert: false }) }))).join()).toMatch(
+      /saml.requireSignedAuthnRequests/,
+    );
+    expect(
+      assertValidSamlSettings(samlInput({ metadataXml: spMetadata({ signingCert: false }), requireSignedAuthnRequests: false })).entityId,
+    ).toBe("https://sp.example.com/saml");
   });
 });

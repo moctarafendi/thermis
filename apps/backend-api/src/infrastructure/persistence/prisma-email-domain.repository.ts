@@ -1,5 +1,10 @@
 // Prisma implementation of the e-mail domain repository.
-import type { EmailDomain, EmailDomainColumns, EmailDomainRepository, EmailDomainUnitOfWork } from "../../application/email-domains/ports.js";
+import type {
+  EmailDomain,
+  EmailDomainColumns,
+  EmailDomainRepository,
+  EmailDomainUnitOfWork,
+} from "../../application/email-domains/ports.js";
 import type { Actor } from "../../context.js";
 import { UniqueConstraintError } from "../../lib/errors.js";
 import { Prisma, type Db, type Tx } from "../../lib/prisma.js";
@@ -23,11 +28,13 @@ export class PrismaEmailDomainRepository implements EmailDomainRepository {
   }
 
   inTransaction<T>(work: (uow: EmailDomainUnitOfWork) => Promise<T>): Promise<T> {
-    return this.db.$transaction((tx) => work(new PrismaEmailDomainUnitOfWork(tx))).catch((err: unknown) => {
-      // P2002 = unique constraint (the domain is already mapped)
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw new UniqueConstraintError(err);
-      throw err;
-    });
+    return this.db
+      .$transaction((tx) => work(new PrismaEmailDomainUnitOfWork(tx)))
+      .catch((err: unknown) => {
+        // P2002 = unique constraint (the domain is already mapped)
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw new UniqueConstraintError(err);
+        throw err;
+      });
   }
 }
 

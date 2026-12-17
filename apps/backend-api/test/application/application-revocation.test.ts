@@ -8,7 +8,12 @@ const actor: Actor = { type: "ADMIN", id: "a1", email: "admin@thermis.test" };
 
 function service(order: unknown[], cacheAnswer = true) {
   const app = { id: "app1", name: "Billing", status: "ACTIVE", oauthClient: { hydraClientId: "client-1" } };
-  const uow = { setStatus: async () => undefined, audit: async () => undefined, recordHistory: async () => undefined, deleteApplication: async () => undefined };
+  const uow = {
+    setStatus: async () => undefined,
+    audit: async () => undefined,
+    recordHistory: async () => undefined,
+    deleteApplication: async () => undefined,
+  };
   const repository = { inTransaction: async (fn: (u: typeof uow) => Promise<void>) => fn(uow) };
   const clients = {
     deleteClientTokens: async (id: string) => void order.push(["hydra:tokens", id]),
@@ -21,14 +26,27 @@ function service(order: unknown[], cacheAnswer = true) {
     revokeClient: async (id) => (order.push(["cache:client", id]), cacheAnswer),
   };
   const audit = { record: async () => undefined, recordFailure: async () => undefined };
-  return new ApplicationCommandService(repository as never, clients as never, audit, {} as never, queries as never, { error: () => undefined }, null, cache);
+  return new ApplicationCommandService(
+    repository as never,
+    clients as never,
+    audit,
+    {} as never,
+    queries as never,
+    { error: () => undefined },
+    null,
+    cache,
+  );
 }
 
 describe("application revocation and the gateway's token cache", () => {
   it("disable: Hydra first, then the cache marker", async () => {
     const order: unknown[] = [];
     const { warnings } = await service(order).disable("app1", "incident", actor);
-    expect(order).toEqual([["hydra:tokens", "client-1"], ["hydra:consent", { client: "client-1", all: true }], ["cache:client", "client-1"]]);
+    expect(order).toEqual([
+      ["hydra:tokens", "client-1"],
+      ["hydra:consent", { client: "client-1", all: true }],
+      ["cache:client", "client-1"],
+    ]);
     expect(warnings).toEqual([]);
   });
 
@@ -40,6 +58,9 @@ describe("application revocation and the gateway's token cache", () => {
   it("delete: the client is deleted in Hydra, then the cache marker", async () => {
     const order: unknown[] = [];
     await service(order).delete("app1", actor);
-    expect(order).toEqual([["hydra:delete", "client-1"], ["cache:client", "client-1"]]);
+    expect(order).toEqual([
+      ["hydra:delete", "client-1"],
+      ["cache:client", "client-1"],
+    ]);
   });
 });

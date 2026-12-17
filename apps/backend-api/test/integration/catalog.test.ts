@@ -33,8 +33,7 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
 
   const lastAudit = (targetId: string, action: string) =>
     h.ctx.db.auditLog.findFirstOrThrow({ where: { targetId, action }, orderBy: { createdAt: "desc" } });
-  const history = (entityId: string) =>
-    h.ctx.db.configurationHistory.findMany({ where: { entityId }, orderBy: { version: "asc" } });
+  const history = (entityId: string) => h.ctx.db.configurationHistory.findMany({ where: { entityId }, orderBy: { version: "asc" } });
 
   // Shared state built up by the tests below (they run in order).
   let resource: { id: string; audience: string };
@@ -99,7 +98,12 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
   });
 
   it("creates scopes: validates the resource, rejects duplicates, stores empty description as null", async () => {
-    const unknownResource = await admin.post("/api/scopes", { name: `it.${suffix}.read`, displayName: "Read", kind: "RESOURCE", apiResourceId: "00000000-0000-4000-8000-000000000000" });
+    const unknownResource = await admin.post("/api/scopes", {
+      name: `it.${suffix}.read`,
+      displayName: "Read",
+      kind: "RESOURCE",
+      apiResourceId: "00000000-0000-4000-8000-000000000000",
+    });
     expect(unknownResource.status).toBe(422);
     expect(unknownResource.body.error.details).toEqual([{ path: "apiResourceId", message: "Unknown API resource" }]);
 
@@ -109,12 +113,32 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
     scopes.push(res.body.id);
     scope = res.body;
     expect(res.body).toMatchObject({ ...body, description: null, claims: [], system: false, showInConsent: true });
-    expect(Object.keys(res.body).sort()).toEqual(["apiResourceId", "claims", "createdAt", "description", "displayName", "id", "kind", "name", "showInConsent", "system", "updatedAt"]);
+    expect(Object.keys(res.body).sort()).toEqual([
+      "apiResourceId",
+      "claims",
+      "createdAt",
+      "description",
+      "displayName",
+      "id",
+      "kind",
+      "name",
+      "showInConsent",
+      "system",
+      "updatedAt",
+    ]);
     const full = { ...body, description: "", claims: [], showInConsent: true };
-    expect((await history(res.body.id)).map((x) => [x.entityType, x.version, x.changeSummary, x.snapshot])).toEqual([["SCOPE", 1, "Scope created", full]]);
+    expect((await history(res.body.id)).map((x) => [x.entityType, x.version, x.changeSummary, x.snapshot])).toEqual([
+      ["SCOPE", 1, "Scope created", full],
+    ]);
     expect((await lastAudit(res.body.id, "scope.created")).details).toEqual(full);
 
-    const identity = await admin.post("/api/scopes", { name: `it.${suffix}.profile`, displayName: "Profile extra", description: "Extra", kind: "IDENTITY", claims: ["email"] });
+    const identity = await admin.post("/api/scopes", {
+      name: `it.${suffix}.profile`,
+      displayName: "Profile extra",
+      description: "Extra",
+      kind: "IDENTITY",
+      claims: ["email"],
+    });
     expect(identity.status).toBe(201);
     scopes.push(identity.body.id);
     expect(identity.body).toMatchObject({ apiResourceId: null, description: "Extra", claims: ["email"] });
@@ -169,7 +193,9 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
     policy = res.body;
     expect(res.body).toMatchObject({ ...body, description: null, issueRefreshToken: true, accessTokenStrategy: "opaque", system: false });
     const full = { ...body, description: "", issueRefreshToken: true, accessTokenStrategy: "opaque" };
-    expect((await history(res.body.id)).map((x) => [x.entityType, x.changeSummary, x.snapshot])).toEqual([["TOKEN_POLICY", "Token policy created", full]]);
+    expect((await history(res.body.id)).map((x) => [x.entityType, x.changeSummary, x.snapshot])).toEqual([
+      ["TOKEN_POLICY", "Token policy created", full],
+    ]);
     expect((await lastAudit(res.body.id, "token_policy.created")).details).toEqual(full);
 
     const dup = await admin.post("/api/token-policies", body);
@@ -179,20 +205,35 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
     const list = await admin.get("/api/token-policies");
     expect(list.status).toBe(200);
     expect(list.body[0].system).toBe(true);
-    expect(list.body.find((p: { id: string }) => p.id === policy.id)).toEqual({ id: policy.id, ...full, system: false, applicationCount: 0 });
+    expect(list.body.find((p: { id: string }) => p.id === policy.id)).toEqual({
+      id: policy.id,
+      ...full,
+      system: false,
+      applicationCount: 0,
+    });
   });
 
   it("guards catalog entries that an application uses", async () => {
     const reg = await admin.post("/api/applications", {
       general: { name: `IT Catalog App ${suffix}`, type: "M2M", owner: "QA", businessDomain: "Orders", environment: "DEVELOPMENT" },
-      oauth: { tokenEndpointAuthMethod: "client_secret_post", grantTypes: ["client_credentials"], scopes: [scope.name], audiences: [resource.id] },
+      oauth: {
+        tokenEndpointAuthMethod: "client_secret_post",
+        grantTypes: ["client_credentials"],
+        scopes: [scope.name],
+        audiences: [resource.id],
+      },
       token: { tokenPolicyId: policy.id },
     });
     expect(reg.status, JSON.stringify(reg.body)).toBe(201);
     app = reg.body.application.id;
     apps.push(app);
 
-    const rename = await admin.put(`/api/scopes/${scope.id}`, { name: `it.${suffix}.renamed`, displayName: "Read orders", kind: "RESOURCE", apiResourceId: resource.id });
+    const rename = await admin.put(`/api/scopes/${scope.id}`, {
+      name: `it.${suffix}.renamed`,
+      displayName: "Read orders",
+      kind: "RESOURCE",
+      apiResourceId: resource.id,
+    });
     expect(rename.status).toBe(409);
     expect(rename.body.error.message).toBe("A scope that is assigned to applications cannot be renamed (clients reference it by name)");
 
@@ -200,9 +241,14 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
     expect(delScope.status).toBe(409);
     expect(delScope.body.error.message).toBe("Scope is allowed for 1 application(s); remove it from them first");
 
-    const audience = await admin.put(`/api/api-resources/${resource.id}`, { name: `IT Orders ${suffix}`, audience: `https://changed-${suffix}.thermis.test` });
+    const audience = await admin.put(`/api/api-resources/${resource.id}`, {
+      name: `IT Orders ${suffix}`,
+      audience: `https://changed-${suffix}.thermis.test`,
+    });
     expect(audience.status).toBe(409);
-    expect(audience.body.error.message).toBe("The audience of a resource assigned to applications cannot change (it is part of their Hydra configuration)");
+    expect(audience.body.error.message).toBe(
+      "The audience of a resource assigned to applications cannot change (it is part of their Hydra configuration)",
+    );
 
     const delResource = await admin.del(`/api/api-resources/${resource.id}`);
     expect(delResource.status).toBe(409);
@@ -214,7 +260,15 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
   });
 
   it("updates a policy and reports the affected applications", async () => {
-    const body = { name: `IT Policy ${suffix}`, description: "Shorter", accessTokenTtl: 600, idTokenTtl: 900, refreshTokenTtl: 86400, clientCredentialsTtl: 600, accessTokenStrategy: "jwt" };
+    const body = {
+      name: `IT Policy ${suffix}`,
+      description: "Shorter",
+      accessTokenTtl: 600,
+      idTokenTtl: 900,
+      refreshTokenTtl: 86400,
+      clientCredentialsTtl: 600,
+      accessTokenStrategy: "jwt",
+    };
     const res = await admin.put(`/api/token-policies/${policy.id}`, body);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(Object.keys(res.body).sort()).toEqual(["affectedApplications", "policy"]);
@@ -228,7 +282,10 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
       { path: "accessTokenTtl", from: 900, to: 600 },
       { path: "accessTokenStrategy", from: "opaque", to: "jwt" },
     ]);
-    expect((await history(policy.id)).map((x) => [x.version, x.changeSummary])).toEqual([[1, "Token policy created"], [2, "Token policy updated"]]);
+    expect((await history(policy.id)).map((x) => [x.version, x.changeSummary])).toEqual([
+      [1, "Token policy created"],
+      [2, "Token policy updated"],
+    ]);
 
     const missing = await admin.put(`/api/token-policies/00000000-0000-4000-8000-000000000000`, body);
     expect(missing.status).toBe(404);
@@ -236,7 +293,14 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
   });
 
   it("updates a scope and a resource with a field-level audit diff", async () => {
-    const res = await admin.put(`/api/scopes/${scope.id}`, { name: scope.name, displayName: "Read all orders", description: "All", kind: "RESOURCE", apiResourceId: resource.id, showInConsent: false });
+    const res = await admin.put(`/api/scopes/${scope.id}`, {
+      name: scope.name,
+      displayName: "Read all orders",
+      description: "All",
+      kind: "RESOURCE",
+      apiResourceId: resource.id,
+      showInConsent: false,
+    });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body).toMatchObject({ id: scope.id, displayName: "Read all orders", description: "All", showInConsent: false });
     expect((await lastAudit(scope.id, "scope.updated")).details).toEqual({
@@ -248,7 +312,12 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
     });
     expect((await history(scope.id)).map((x) => x.changeSummary)).toEqual(["Scope created", "Scope updated"]);
 
-    const r = await admin.put(`/api/api-resources/${resource.id}`, { name: `IT Orders ${suffix}`, audience: resource.audience, description: "Orders API", enabled: false });
+    const r = await admin.put(`/api/api-resources/${resource.id}`, {
+      name: `IT Orders ${suffix}`,
+      audience: resource.audience,
+      description: "Orders API",
+      enabled: false,
+    });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toMatchObject({ description: "Orders API", enabled: false });
     expect((await lastAudit(resource.id, "api_resource.updated")).details).toEqual({
@@ -259,10 +328,17 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
     });
     expect((await history(resource.id)).map((x) => x.changeSummary)).toEqual(["API resource created", "API resource updated"]);
 
-    const missingScope = await admin.put(`/api/scopes/00000000-0000-4000-8000-000000000000`, { name: "x.y", displayName: "XY", kind: "IDENTITY" });
+    const missingScope = await admin.put(`/api/scopes/00000000-0000-4000-8000-000000000000`, {
+      name: "x.y",
+      displayName: "XY",
+      kind: "IDENTITY",
+    });
     expect(missingScope.status).toBe(404);
     expect(missingScope.body.error.message).toBe("Scope not found");
-    const missingResource = await admin.put(`/api/api-resources/00000000-0000-4000-8000-000000000000`, { name: "Nope", audience: "https://nope.thermis.test" });
+    const missingResource = await admin.put(`/api/api-resources/00000000-0000-4000-8000-000000000000`, {
+      name: "Nope",
+      audience: "https://nope.thermis.test",
+    });
     expect(missingResource.status).toBe(404);
     expect(missingResource.body.error.message).toBe("API resource not found");
 
@@ -273,7 +349,12 @@ describe.skipIf(!integrationEnabled)("catalog: scopes, API resources, permission
 
   it("protects built-in entries", async () => {
     const openid = await h.ctx.db.scope.findUniqueOrThrow({ where: { name: "openid" } });
-    const kind = await admin.put(`/api/scopes/${openid.id}`, { name: "openid", displayName: openid.displayName, kind: "RESOURCE", apiResourceId: resource.id });
+    const kind = await admin.put(`/api/scopes/${openid.id}`, {
+      name: "openid",
+      displayName: openid.displayName,
+      kind: "RESOURCE",
+      apiResourceId: resource.id,
+    });
     expect(kind.status).toBe(409);
     expect(kind.body.error.message).toBe("Built-in OpenID Connect scopes cannot be renamed or change kind");
     const delOpenid = await admin.del(`/api/scopes/${openid.id}`);

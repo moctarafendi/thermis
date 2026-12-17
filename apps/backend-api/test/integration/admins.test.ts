@@ -44,15 +44,38 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
   });
 
   it("invites an administrator (raw row), assigns roles and rejects duplicates", async () => {
-    const res = await su.post("/api/administrators", { email: email("Invitee").toUpperCase(), displayName: "Invitee", roles: ["APPLICATION_ADMIN", "AUDITOR"] });
+    const res = await su.post("/api/administrators", {
+      email: email("Invitee").toUpperCase(),
+      displayName: "Invitee",
+      roles: ["APPLICATION_ADMIN", "AUDITOR"],
+    });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     invited = res.body;
-    expect(res.body).toMatchObject({ email: email("invitee"), displayName: "Invitee", status: "INVITED", subject: null, lastLoginAt: null });
-    expect(Object.keys(res.body).sort()).toEqual(["createdAt", "displayName", "email", "id", "lastLoginAt", "status", "subject", "updatedAt"]);
+    expect(res.body).toMatchObject({
+      email: email("invitee"),
+      displayName: "Invitee",
+      status: "INVITED",
+      subject: null,
+      lastLoginAt: null,
+    });
+    expect(Object.keys(res.body).sort()).toEqual([
+      "createdAt",
+      "displayName",
+      "email",
+      "id",
+      "lastLoginAt",
+      "status",
+      "subject",
+      "updatedAt",
+    ]);
     const roles = await h.ctx.db.administratorRole.findMany({ where: { administratorId: invited.id }, include: { role: true } });
     expect(roles.map((r) => r.role.key).sort()).toEqual(["APPLICATION_ADMIN", "AUDITOR"]);
     const entry = await lastAudit(invited.id, "administrator.invited");
-    expect(entry).toMatchObject({ targetType: "administrator", targetName: email("invitee"), details: { roles: ["APPLICATION_ADMIN", "AUDITOR"] } });
+    expect(entry).toMatchObject({
+      targetType: "administrator",
+      targetName: email("invitee"),
+      details: { roles: ["APPLICATION_ADMIN", "AUDITOR"] },
+    });
 
     const dup = await su.post("/api/administrators", { email: email("invitee"), displayName: "Again", roles: ["AUDITOR"] });
     expect(dup.status).toBe(409);
@@ -64,7 +87,16 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
     const res = await auditor.get("/api/administrators");
     expect(res.status).toBe(200);
     const mine = res.body.find((a: { id: string }) => a.id === invited.id);
-    expect(mine).toEqual({ id: invited.id, email: email("invitee"), displayName: "Invitee", status: "INVITED", roles: expect.arrayContaining(["APPLICATION_ADMIN", "AUDITOR"]), linked: false, lastLoginAt: null, createdAt: expect.any(String) });
+    expect(mine).toEqual({
+      id: invited.id,
+      email: email("invitee"),
+      displayName: "Invitee",
+      status: "INVITED",
+      roles: expect.arrayContaining(["APPLICATION_ADMIN", "AUDITOR"]),
+      linked: false,
+      lastLoginAt: null,
+      createdAt: expect.any(String),
+    });
     expect(mine.roles).toHaveLength(2);
     const self = res.body.find((a: { id: string }) => a.id === su.admin.id);
     expect(self).toMatchObject({ linked: true, status: "ACTIVE", roles: ["SUPER_ADMIN"] });
@@ -76,7 +108,10 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
     const res = await su.put(`/api/administrators/${invited.id}`, { displayName: "Invitee Renamed", roles: ["IDENTITY_ADMIN"] });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body).toEqual({ ok: true });
-    const a = await h.ctx.db.administrator.findUniqueOrThrow({ where: { id: invited.id }, include: { roles: { include: { role: true } } } });
+    const a = await h.ctx.db.administrator.findUniqueOrThrow({
+      where: { id: invited.id },
+      include: { roles: { include: { role: true } } },
+    });
     expect(a.displayName).toBe("Invitee Renamed");
     expect(a.status).toBe("INVITED");
     expect(a.roles.map((r) => r.role.key)).toEqual(["IDENTITY_ADMIN"]);
@@ -93,15 +128,27 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
   });
 
   it("suspending revokes the administrator's open sessions", async () => {
-    const open = await h.ctx.db.adminSession.create({ data: { tokenHash: `it-${suffix}-open`, administratorId: invited.id, expiresAt: new Date(Date.now() + 3600_000) } });
+    const open = await h.ctx.db.adminSession.create({
+      data: { tokenHash: `it-${suffix}-open`, administratorId: invited.id, expiresAt: new Date(Date.now() + 3600_000) },
+    });
     const revokedEarlier = new Date(Date.now() - 60_000);
-    const old = await h.ctx.db.adminSession.create({ data: { tokenHash: `it-${suffix}-old`, administratorId: invited.id, expiresAt: new Date(Date.now() + 3600_000), revokedAt: revokedEarlier } });
+    const old = await h.ctx.db.adminSession.create({
+      data: {
+        tokenHash: `it-${suffix}-old`,
+        administratorId: invited.id,
+        expiresAt: new Date(Date.now() + 3600_000),
+        revokedAt: revokedEarlier,
+      },
+    });
     const res = await su.put(`/api/administrators/${invited.id}`, { status: "SUSPENDED" });
     expect(res.status).toBe(200);
     expect((await h.ctx.db.administrator.findUniqueOrThrow({ where: { id: invited.id } })).status).toBe("SUSPENDED");
     expect((await h.ctx.db.adminSession.findUniqueOrThrow({ where: { id: open.id } })).revokedAt).not.toBeNull();
     expect((await h.ctx.db.adminSession.findUniqueOrThrow({ where: { id: old.id } })).revokedAt).toEqual(revokedEarlier);
-    expect(((await lastAudit(invited.id, "administrator.updated")).details as { status: unknown }).status).toEqual({ from: "INVITED", to: "SUSPENDED" });
+    expect(((await lastAudit(invited.id, "administrator.updated")).details as { status: unknown }).status).toEqual({
+      from: "INVITED",
+      to: "SUSPENDED",
+    });
 
     const reactivate = await su.put(`/api/administrators/${invited.id}`, { status: "ACTIVE" });
     expect(reactivate.status).toBe(200);
@@ -138,7 +185,11 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
   let account: { id: string };
 
   it("creates a local account with a hashed password and rejects duplicates and weak passwords", async () => {
-    const res = await identityAdmin.post("/api/administrators/local-accounts", { email: email("Local").toUpperCase(), displayName: "Local User", password: PASSWORD });
+    const res = await identityAdmin.post("/api/administrators/local-accounts", {
+      email: email("Local").toUpperCase(),
+      displayName: "Local User",
+      password: PASSWORD,
+    });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     account = res.body;
     expect(res.body).toEqual({ id: expect.any(String), email: email("local"), displayName: "Local User" });
@@ -147,19 +198,41 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
     expect(await verifyPassword(PASSWORD, row.passwordHash)).toBe(true);
     expect((await lastAudit(account.id, "local_account.created")).targetName).toBe(email("local"));
 
-    const dup = await identityAdmin.post("/api/administrators/local-accounts", { email: email("local"), displayName: "Again", password: PASSWORD });
+    const dup = await identityAdmin.post("/api/administrators/local-accounts", {
+      email: email("local"),
+      displayName: "Again",
+      password: PASSWORD,
+    });
     expect(dup.status).toBe(409);
     expect(dup.body.error.message).toBe("An account with this e-mail already exists");
-    const weak = await identityAdmin.post("/api/administrators/local-accounts", { email: email("weak"), displayName: "Weak", password: "short" });
+    const weak = await identityAdmin.post("/api/administrators/local-accounts", {
+      email: email("weak"),
+      displayName: "Weak",
+      password: "short",
+    });
     expect(weak.status).toBe(422);
   });
 
   it("lists local accounts without the hash, with a computed lock flag", async () => {
-    await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { failedAttempts: 5, lockedUntil: new Date(Date.now() + 600_000) } });
+    await h.ctx.db.localAccount.update({
+      where: { id: account.id },
+      data: { failedAttempts: 5, lockedUntil: new Date(Date.now() + 600_000) },
+    });
     const res = await auditor.get("/api/administrators/local-accounts");
     expect(res.status).toBe(200);
     const mine = res.body.find((a: { id: string }) => a.id === account.id);
-    expect(Object.keys(mine).sort()).toEqual(["createdAt", "displayName", "email", "failedAttempts", "id", "locked", "lockedUntil", "passwordChangedAt", "status", "updatedAt"]);
+    expect(Object.keys(mine).sort()).toEqual([
+      "createdAt",
+      "displayName",
+      "email",
+      "failedAttempts",
+      "id",
+      "locked",
+      "lockedUntil",
+      "passwordChangedAt",
+      "status",
+      "updatedAt",
+    ]);
     expect(mine).toMatchObject({ locked: true, failedAttempts: 5, status: "ACTIVE" });
     expect(JSON.stringify(res.body)).not.toContain("scrypt$");
     await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { lockedUntil: new Date(Date.now() - 1000) } });
@@ -171,7 +244,9 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
 
   it("resets the password and unlocks the account", async () => {
     const before = await h.ctx.db.localAccount.findUniqueOrThrow({ where: { id: account.id } });
-    const res = await identityAdmin.post(`/api/administrators/local-accounts/${account.id}/reset-password`, { password: "Another-Strong-Pass-42" });
+    const res = await identityAdmin.post(`/api/administrators/local-accounts/${account.id}/reset-password`, {
+      password: "Another-Strong-Pass-42",
+    });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body).toEqual({ ok: true });
     const after = await h.ctx.db.localAccount.findUniqueOrThrow({ where: { id: account.id } });
@@ -180,18 +255,29 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
     expect(after.passwordChangedAt.getTime()).toBeGreaterThan(before.passwordChangedAt.getTime());
     expect((await lastAudit(account.id, "local_account.password_reset")).targetName).toBe(email("local"));
 
-    const missing = await identityAdmin.post(`/api/administrators/local-accounts/00000000-0000-4000-8000-000000000000/reset-password`, { password: "Another-Strong-Pass-42" });
+    const missing = await identityAdmin.post(`/api/administrators/local-accounts/00000000-0000-4000-8000-000000000000/reset-password`, {
+      password: "Another-Strong-Pass-42",
+    });
     expect(missing.status).toBe(404);
     expect(missing.body.error.message).toBe("Local account not found");
-    expect((await identityAdmin.post(`/api/administrators/local-accounts/${account.id}/reset-password`, { password: "weak" })).status).toBe(422);
+    expect((await identityAdmin.post(`/api/administrators/local-accounts/${account.id}/reset-password`, { password: "weak" })).status).toBe(
+      422,
+    );
   });
 
   it("disables and enables a local account", async () => {
-    await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { failedAttempts: 3, lockedUntil: new Date(Date.now() + 600_000) } });
+    await h.ctx.db.localAccount.update({
+      where: { id: account.id },
+      data: { failedAttempts: 3, lockedUntil: new Date(Date.now() + 600_000) },
+    });
     const off = await identityAdmin.post(`/api/administrators/local-accounts/${account.id}/status`, { status: "DISABLED" });
     expect(off.status).toBe(200);
     expect(off.body).toEqual({ ok: true });
-    expect(await h.ctx.db.localAccount.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({ status: "DISABLED", failedAttempts: 0, lockedUntil: null });
+    expect(await h.ctx.db.localAccount.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({
+      status: "DISABLED",
+      failedAttempts: 0,
+      lockedUntil: null,
+    });
     expect(await h.ctx.db.auditLog.count({ where: { targetId: account.id, action: "local_account.disabled" } })).toBe(1);
 
     const on = await identityAdmin.post(`/api/administrators/local-accounts/${account.id}/status`, { status: "ACTIVE" });
@@ -200,19 +286,27 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
     expect((await lastAudit(account.id, "local_account.enabled")).targetName).toBe(email("local"));
 
     expect((await identityAdmin.post(`/api/administrators/local-accounts/${account.id}/status`, { status: "LOCKED" })).status).toBe(422);
-    const missing = await identityAdmin.post(`/api/administrators/local-accounts/00000000-0000-4000-8000-000000000000/status`, { status: "ACTIVE" });
+    const missing = await identityAdmin.post(`/api/administrators/local-accounts/00000000-0000-4000-8000-000000000000/status`, {
+      status: "ACTIVE",
+    });
     expect(missing.status).toBe(404);
     expect(missing.body.error.message).toBe("Local account not found");
   });
 
   it("enforces permissions", async () => {
     // administrators:manage only for SUPER_ADMIN
-    expect((await identityAdmin.post("/api/administrators", { email: email("nope"), displayName: "Nope", roles: ["AUDITOR"] })).status).toBe(403);
+    expect(
+      (await identityAdmin.post("/api/administrators", { email: email("nope"), displayName: "Nope", roles: ["AUDITOR"] })).status,
+    ).toBe(403);
     expect((await identityAdmin.put(`/api/administrators/${su.admin.id}`, { displayName: "Nope" })).status).toBe(403);
     expect((await identityAdmin.del(`/api/administrators/${su.admin.id}`)).status).toBe(403);
     // local accounts follow the identity-provider permissions
-    expect((await auditor.post("/api/administrators/local-accounts", { email: email("nope"), displayName: "Nope", password: PASSWORD })).status).toBe(403);
+    expect(
+      (await auditor.post("/api/administrators/local-accounts", { email: email("nope"), displayName: "Nope", password: PASSWORD })).status,
+    ).toBe(403);
     expect((await auditor.post(`/api/administrators/local-accounts/${account.id}/status`, { status: "DISABLED" })).status).toBe(403);
-    expect((await auditor.post(`/api/administrators/local-accounts/${account.id}/reset-password`, { password: PASSWORD })).status).toBe(403);
+    expect((await auditor.post(`/api/administrators/local-accounts/${account.id}/reset-password`, { password: PASSWORD })).status).toBe(
+      403,
+    );
   });
 });

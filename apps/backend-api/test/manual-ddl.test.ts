@@ -25,6 +25,9 @@ describe("manual DDL for DBA-managed environments", () => {
   const later = migrations.filter((m) => m > LAST_INITIAL_MIGRATION);
   it.each(later)("%s has a file in prisma/manual that records it as applied", (migration) => {
     const match = manual.filter((m) => m.sql.includes(`migrate resolve --applied ${migration}`));
-    expect(match.map((m) => m.file), `add prisma/manual/<date>_<name>.sql for ${migration}`).toHaveLength(1);
+    expect(
+      match.map((m) => m.file),
+      `add prisma/manual/<date>_<name>.sql for ${migration}`,
+    ).toHaveLength(1);
   });
 });

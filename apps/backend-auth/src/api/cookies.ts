@@ -32,7 +32,11 @@ export class TransactionStore {
   private readonly key: Uint8Array;
 
   /** `ttlSeconds`: FEDERATION_TRANSACTION_SECONDS. */
-  constructor(secretB64: string, private readonly secure: boolean, private readonly ttlSeconds: number) {
+  constructor(
+    secretB64: string,
+    private readonly secure: boolean,
+    private readonly ttlSeconds: number,
+  ) {
     this.key = new Uint8Array(Buffer.from(secretB64, "base64"));
   }
 
@@ -46,7 +50,13 @@ export class TransactionStore {
       .setIssuedAt()
       .setExpirationTime(`${this.ttlSeconds}s`)
       .encrypt(this.key);
-    res.cookie(this.name(tx.state), jwe, { httpOnly: true, secure: this.secure, sameSite: "lax", path: "/", maxAge: this.ttlSeconds * 1000 });
+    res.cookie(this.name(tx.state), jwe, {
+      httpOnly: true,
+      secure: this.secure,
+      sameSite: "lax",
+      path: "/",
+      maxAge: this.ttlSeconds * 1000,
+    });
   }
 
   /** The transaction of `state` (and when it expires), clearing its cookie; null if absent or invalid. */

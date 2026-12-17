@@ -75,20 +75,33 @@ export class IdentityProviderCommandService {
     try {
       metadata = input.type === "LOCAL" ? null : await this.metadata.resolve(input);
     } catch (err) {
-      await this.auditTrail.recordFailure(actor, { action: "identity_provider.updated", targetType: "identity_provider", targetId: id, targetName: existing.name }, err);
+      await this.auditTrail.recordFailure(
+        actor,
+        { action: "identity_provider.updated", targetType: "identity_provider", targetId: id, targetName: existing.name },
+        err,
+      );
       throw err;
     }
 
     const before = settingsOf(existing);
     await this.repository.inTransaction(async (uow) => {
-      const updated = await uow.updateProviderIfVersion(id, expectedVersion, { ...toProviderColumns(input), ...(input.slug ? { slug: input.slug } : {}) });
+      const updated = await uow.updateProviderIfVersion(id, expectedVersion, {
+        ...toProviderColumns(input),
+        ...(input.slug ? { slug: input.slug } : {}),
+      });
       if (!updated) throw AppError.versionConflict();
       await this.writeConfiguration(uow, id, input, metadata, false);
       const after = configSnapshot(input, metadata);
       const changes: { path: string; from: unknown; to: unknown }[] = diff(before, settingsFromInput(input, metadata, existing.slug));
       if ("clientSecret" in input && input.clientSecret) changes.push({ ...SECRET_REPLACED_CHANGE });
       await uow.recordHistory(actor, id, after, summarizeProviderChanges(changes));
-      await uow.audit(actor, { action: "identity_provider.updated", targetType: "identity_provider", targetId: id, targetName: input.name, details: { changes } });
+      await uow.audit(actor, {
+        action: "identity_provider.updated",
+        targetType: "identity_provider",
+        targetId: id,
+        targetName: input.name,
+        details: { changes },
+      });
     });
     return this.queries.get(id);
   }
@@ -99,14 +112,26 @@ export class IdentityProviderCommandService {
     await this.repository.inTransaction(async (uow) => {
       await uow.recordHistory(actor, id, { deleted: true, name: p.name, type: p.type }, "Identity provider deleted");
       await uow.deleteProvider(id);
-      await uow.audit(actor, { action: "identity_provider.deleted", targetType: "identity_provider", targetId: id, targetName: p.name, details: { type: p.type } });
+      await uow.audit(actor, {
+        action: "identity_provider.deleted",
+        targetType: "identity_provider",
+        targetId: id,
+        targetName: p.name,
+        details: { type: p.type },
+      });
     });
   }
 
   // ─────────────────────────────── helpers ───────────────────────────────
 
   /** Claim mappings, OIDC settings (with the encrypted secret) and Microsoft-specific settings. */
-  private async writeConfiguration(uow: IdentityProviderUnitOfWork, id: string, input: IdentityProviderData, md: DiscoveredMetadata | null, isCreate: boolean) {
+  private async writeConfiguration(
+    uow: IdentityProviderUnitOfWork,
+    id: string,
+    input: IdentityProviderData,
+    md: DiscoveredMetadata | null,
+    isCreate: boolean,
+  ) {
     await uow.replaceClaimMappings(id, input.claimMappings);
     if (input.type === "LOCAL" || !md) return;
 
@@ -115,7 +140,11 @@ export class IdentityProviderCommandService {
     if (isCreate) {
       await uow.createOidcConfig(id, oidc, envelope ?? null);
     } else {
-      const secret: SecretChange = envelope ? { kind: "set", envelope } : authMethodOf(input) === "none" ? { kind: "clear" } : { kind: "keep" };
+      const secret: SecretChange = envelope
+        ? { kind: "set", envelope }
+        : authMethodOf(input) === "none"
+          ? { kind: "clear" }
+          : { kind: "keep" };
       await uow.updateOidcConfig(id, oidc, secret);
     }
     const typeConfig = toTypeConfig(input);

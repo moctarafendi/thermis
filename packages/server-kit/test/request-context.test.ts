@@ -5,7 +5,8 @@ import { currentRequestId, requestIdFrom, requestIdMiddleware, runWithRequestId,
 describe("request context", () => {
   it("accepts a safe incoming id, replaces anything else", () => {
     expect(requestIdFrom("abc-123_XYZ.9")).toBe("abc-123_XYZ.9");
-    for (const bad of [undefined, "", "short", "x".repeat(65), "a b c d e f", "<script>alert</script>"]) expect(requestIdFrom(bad)).toMatch(/^[0-9a-f-]{36}$/);
+    for (const bad of [undefined, "", "short", "x".repeat(65), "a b c d e f", "<script>alert</script>"])
+      expect(requestIdFrom(bad)).toMatch(/^[0-9a-f-]{36}$/);
     expect(requestIdFrom(["first-id-1", "second"])).toBe("first-id-1");
   });
 

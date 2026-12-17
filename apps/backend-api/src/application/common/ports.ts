@@ -28,7 +28,14 @@ export interface ConfigurationHistoryEntry {
 
 /** The API shape of a history entry (ConfigHistoryDto). */
 export function toConfigHistoryDto(r: ConfigurationHistoryEntry): ConfigHistoryDto {
-  return { id: r.id, version: r.version, changeSummary: r.changeSummary, changedByEmail: r.changedByEmail, createdAt: r.createdAt.toISOString(), snapshot: r.snapshot };
+  return {
+    id: r.id,
+    version: r.version,
+    changeSummary: r.changeSummary,
+    changedByEmail: r.changedByEmail,
+    createdAt: r.createdAt.toISOString(),
+    snapshot: r.snapshot,
+  };
 }
 
 /**

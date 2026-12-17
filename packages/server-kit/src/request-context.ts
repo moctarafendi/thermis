@@ -51,7 +51,10 @@ export function requestIdMiddleware() {
  * fetch for calls to Hydra and other Thermis services: gives up after `timeoutMs` (a hung upstream must
  * not hold a request forever) and sends the current request id.
  */
-export function serviceFetch({ timeoutMs = 10_000, fetchImpl = fetch }: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}): typeof fetch {
+export function serviceFetch({
+  timeoutMs = 10_000,
+  fetchImpl = fetch,
+}: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}): typeof fetch {
   return (input, init = {}) => {
     const headers = new Headers(init.headers);
     const requestId = currentRequestId();

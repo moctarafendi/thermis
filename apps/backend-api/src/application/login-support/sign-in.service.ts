@@ -37,7 +37,13 @@ export class SignInService {
   }
 
   /** The stable Hydra subject of an upstream account (created on first sign-in). */
-  async resolveIdentity(i: { providerId: string; upstreamSubject: string; email?: string | null; displayName?: string | null; profile?: Record<string, unknown> }): Promise<{ subject: string }> {
+  async resolveIdentity(i: {
+    providerId: string;
+    upstreamSubject: string;
+    email?: string | null;
+    displayName?: string | null;
+    profile?: Record<string, unknown>;
+  }): Promise<{ subject: string }> {
     const subject = await this.repository.upsertFederatedIdentity({
       providerId: i.providerId,
       upstreamSubject: i.upstreamSubject,
@@ -75,14 +81,35 @@ export class SignInService {
     if (account.lockedUntil && account.lockedUntil > new Date()) return { ok: false, reason: "locked" };
     if (!(await this.passwords.verify(password, account.passwordHash))) {
       const next = afterFailedSignIn(account.failedAttempts, new Date(), this.lockout);
-      await this.repository.setSignInState(account.id, next.locked ? { failedAttempts: next.failedAttempts, lockedUntil: next.lockedUntil } : { failedAttempts: next.failedAttempts, lockedUntil: account.lockedUntil });
+      await this.repository.setSignInState(
+        account.id,
+        next.locked
+          ? { failedAttempts: next.failedAttempts, lockedUntil: next.lockedUntil }
+          : { failedAttempts: next.failedAttempts, lockedUntil: account.lockedUntil },
+      );
       return { ok: false, reason: next.locked ? "locked" : "invalid_credentials" };
     }
     await this.repository.setSignInState(account.id, { failedAttempts: 0, lockedUntil: null });
-    return { ok: true, account: { id: account.id, email: account.email, displayName: account.displayName }, providerId: await this.repository.findLocalProviderId() };
+    return {
+      ok: true,
+      account: { id: account.id, email: account.email, displayName: account.displayName },
+      providerId: await this.repository.findLocalProviderId(),
+    };
   }
 
-  recordEvent(e: { type: AuthEventType; clientId?: string | null; providerId?: string | null; subject?: string | null; reason?: string | null }): Promise<void> {
-    return this.repository.recordAuthEvent({ type: e.type, clientId: e.clientId ?? null, providerId: e.providerId ?? null, subject: e.subject ?? null, reason: e.reason ?? null });
+  recordEvent(e: {
+    type: AuthEventType;
+    clientId?: string | null;
+    providerId?: string | null;
+    subject?: string | null;
+    reason?: string | null;
+  }): Promise<void> {
+    return this.repository.recordAuthEvent({
+      type: e.type,
+      clientId: e.clientId ?? null,
+      providerId: e.providerId ?? null,
+      subject: e.subject ?? null,
+      reason: e.reason ?? null,
+    });
   }
 }

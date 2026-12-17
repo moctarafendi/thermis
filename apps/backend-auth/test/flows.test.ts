@@ -28,7 +28,16 @@ const calls: Call[] = [];
 const events: [string, unknown][] = [];
 
 const app = { id: "app-1", name: "Demo App", status: "ACTIVE", type: "WEB", requirePkce: false, logoUrl: null };
-const P = (type: string, slug: string, extra: object = {}) => ({ id: `id-${slug}`, slug, name: slug, type, label: `Sign in ${slug}`, isDefault: false, hasEmailDomains: false, ...extra });
+const P = (type: string, slug: string, extra: object = {}) => ({
+  id: `id-${slug}`,
+  slug,
+  name: slug,
+  type,
+  label: `Sign in ${slug}`,
+  isDefault: false,
+  hasEmailDomains: false,
+  ...extra,
+});
 
 const state = {
   loginRequest: null as unknown,
@@ -59,7 +68,10 @@ const hydra = {
     return state.consentRequest;
   },
   acceptOAuth2ConsentRequest: async (a: unknown) => (calls.push(["acceptConsent", a]), { redirect_to: "https://hydra.test/after-consent" }),
-  rejectOAuth2ConsentRequest: async (a: unknown) => (calls.push(["rejectConsent", a]), { redirect_to: "https://hydra.test/consent-rejected" }),
+  rejectOAuth2ConsentRequest: async (a: unknown) => (
+    calls.push(["rejectConsent", a]),
+    { redirect_to: "https://hydra.test/consent-rejected" }
+  ),
   getOAuth2LogoutRequest: async (a: unknown) => (calls.push(["getLogout", a]), state.logoutRequest),
   acceptOAuth2LogoutRequest: async (a: unknown) => (calls.push(["acceptLogout", a]), { redirect_to: "https://hydra.test/after-logout" }),
   rejectOAuth2LogoutRequest: async (a: unknown) => (calls.push(["rejectLogout", a]), undefined),
@@ -101,7 +113,13 @@ beforeEach(() => {
   calls.length = 0;
   events.length = 0;
   Object.assign(state, {
-    loginRequest: { client: { client_id: "client-1" }, request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256", skip: false, subject: "", oidc_context: {} },
+    loginRequest: {
+      client: { client_id: "client-1" },
+      request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256",
+      skip: false,
+      subject: "",
+      oidc_context: {},
+    },
     loginGone: false,
     loginContext: { registered: true, application: app, providers: [P("ENTRA_ID", "corp"), P("LOCAL", "local")] },
     identity: null,
@@ -118,13 +136,20 @@ beforeEach(() => {
 
 const get = (path: string, cookie = "") => fetch(base + path, { redirect: "manual", headers: cookie ? { cookie } : {} });
 const post = (path: string, form: Record<string, string>, cookie = "") =>
-  fetch(base + path, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", ...(cookie ? { cookie } : {}) }, body: new URLSearchParams(form) });
+  fetch(base + path, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...(cookie ? { cookie } : {}) },
+    body: new URLSearchParams(form),
+  });
 const setCookies = (res: Response) => res.headers.getSetCookie();
 /** GETs a form page and returns its CSRF cookie + token, as a browser would. */
 async function csrfFrom(path: string) {
   const res = await get(path);
   const html = await res.text();
-  const cookie = setCookies(res).find((c) => c.startsWith("thermis_csrf="))!.split(";")[0]!;
+  const cookie = setCookies(res)
+    .find((c) => c.startsWith("thermis_csrf="))!
+    .split(";")[0]!;
   const token = /name="_csrf" value="([^"]+)"/.exec(html)![1]!;
   return { cookie, token, html, res };
 }
@@ -149,7 +174,9 @@ describe("GET /login", () => {
     let res = await get(`/login?login_challenge=${CH}`);
     expect(res.status).toBe(403);
     expect(await res.text()).toContain('href="https://hydra.test/login-rejected"');
-    expect(named("rejectLogin")).toEqual([{ loginChallenge: CH, rejectOAuth2Request: { error: "access_denied", error_description: "application_not_registered" } }]);
+    expect(named("rejectLogin")).toEqual([
+      { loginChallenge: CH, rejectOAuth2Request: { error: "access_denied", error_description: "application_not_registered" } },
+    ]);
     expect(events).toEqual([["LOGIN_REJECTED", { clientId: "client-1", reason: "application_not_registered" }]]);
 
     state.loginContext = { registered: true, application: { ...app, status: "DISABLED" }, providers: [] };
@@ -184,7 +211,11 @@ describe("GET /login", () => {
   });
 
   it("asks for the e-mail first when a provider owns an e-mail domain", async () => {
-    state.loginContext = { registered: true, application: app, providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("GENERIC_OIDC", "other"), P("LOCAL", "local")] };
+    state.loginContext = {
+      registered: true,
+      application: app,
+      providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("GENERIC_OIDC", "other"), P("LOCAL", "local")],
+    };
     const html = await (await get(`/login?login_challenge=${CH}`)).text();
     expect(html).toContain('action="/login/identify"');
     expect(html).toContain("Use your company e-mail address.");
@@ -212,7 +243,11 @@ describe("GET /login", () => {
     });
 
     it("no local-account link without an unknown-domain provider", async () => {
-      state.loginContext = { registered: true, application: app, providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("LOCAL", "local")] };
+      state.loginContext = {
+        registered: true,
+        application: app,
+        providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("LOCAL", "local")],
+      };
       const html = await (await get(`/login?login_challenge=${CH}`)).text();
       expect(html).not.toContain("Sign in with a local account");
       state.loginContext = withFallback(false);
@@ -235,7 +270,11 @@ describe("GET /login", () => {
       state.loginContext = withFallback();
       const { cookie, token, html } = await csrfFrom(`/login?login_challenge=${CH}&local=1`);
       expect(html).toContain('name="local" value="1"');
-      const res = await post("/login/local", { _csrf: token, login_challenge: CH, email: "admin@thermis.local", password: "nope", local: "1" }, cookie);
+      const res = await post(
+        "/login/local",
+        { _csrf: token, login_challenge: CH, email: "admin@thermis.local", password: "nope", local: "1" },
+        cookie,
+      );
       expect(res.status).toBe(401);
       const again = await res.text();
       expect(again).toContain("Incorrect e-mail or password.");
@@ -265,7 +304,15 @@ describe("GET /login", () => {
     const res = await get(`/login?login_challenge=${CH}`);
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
-    expect(named("acceptLogin")).toEqual([{ loginChallenge: CH, acceptOAuth2LoginRequest: { subject: "sub-1", context: { providerId: "id-corp", providerType: "ENTRA_ID", profile: { email: "a@corp" } } } }]);
+    expect(named("acceptLogin")).toEqual([
+      {
+        loginChallenge: CH,
+        acceptOAuth2LoginRequest: {
+          subject: "sub-1",
+          context: { providerId: "id-corp", providerType: "ENTRA_ID", profile: { email: "a@corp" } },
+        },
+      },
+    ]);
     expect(events).toEqual([["LOGIN_SUCCESS", { clientId: "client-1", subject: "sub-1", reason: "sso_session" }]]);
   });
 
@@ -277,7 +324,11 @@ describe("GET /login", () => {
       state.loginContext = {
         registered: true,
         application: app,
-        providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("AZURE_AD_B2C", "b2c", { hasEmailDomains: true, unknownDomainFallback: fallback }), P("LOCAL", "local")],
+        providers: [
+          P("ENTRA_ID", "corp", { hasEmailDomains: true }),
+          P("AZURE_AD_B2C", "b2c", { hasEmailDomains: true, unknownDomainFallback: fallback }),
+          P("LOCAL", "local"),
+        ],
       };
     };
 
@@ -286,10 +337,15 @@ describe("GET /login", () => {
       const res = await get(`/login?login_challenge=${CH}`);
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toContain("prompt=login");
-      expect(events).toEqual([["LOGIN_REJECTED", { clientId: "client-1", providerId: "id-b2c", reason: "session_domain_not_allowed_reauth" }]]);
+      expect(events).toEqual([
+        ["LOGIN_REJECTED", { clientId: "client-1", providerId: "id-b2c", reason: "session_domain_not_allowed_reauth" }],
+      ]);
       expect(named("acceptLogin")).toEqual([]);
 
-      state.loginRequest = { ...(state.loginRequest as object), request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256&prompt=login" };
+      state.loginRequest = {
+        ...(state.loginRequest as object),
+        request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256&prompt=login",
+      };
       const denied = await get(`/login?login_challenge=${CH}`);
       expect(denied.status).toBe(403);
       expect(await denied.text()).toContain("Invalid e-mail domain. Use your company e-mail address.");
@@ -313,9 +369,22 @@ describe("GET /login", () => {
 
     it("accepts an SSO session whose user name is on a domain of its provider", async () => {
       sso("budi@mail.vendorx.com", false);
-      state.identity = { providerId: "id-b2c", providerType: "AZURE_AD_B2C", profile: { email: "budi@mail.vendorx.com", preferred_username: "budi@affco.co.id" } };
+      state.identity = {
+        providerId: "id-b2c",
+        providerType: "AZURE_AD_B2C",
+        profile: { email: "budi@mail.vendorx.com", preferred_username: "budi@affco.co.id" },
+      };
       state.homeRealm = (e: string) =>
-        e.endsWith("@affco.co.id") ? { result: "ok", email: e, provider: { id: "id-b2c", slug: "b2c", type: "AZURE_AD_B2C", name: "b2c" }, lookup: "skipped", passwordResetUrl: null, groupLabel: null } : { result: "unknown_domain" };
+        e.endsWith("@affco.co.id")
+          ? {
+              result: "ok",
+              email: e,
+              provider: { id: "id-b2c", slug: "b2c", type: "AZURE_AD_B2C", name: "b2c" },
+              lookup: "skipped",
+              passwordResetUrl: null,
+              groupLabel: null,
+            }
+          : { result: "unknown_domain" };
       const res = await get(`/login?login_challenge=${CH}`);
       expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
     });
@@ -342,12 +411,19 @@ describe("GET /login", () => {
     const res = await get(`/login?login_challenge=${CH}`);
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toContain("prompt=login");
-    expect(events).toEqual([["LOGIN_REJECTED", { clientId: "client-1", providerId: "id-elsewhere", reason: "session_provider_not_allowed_reauth" }]]);
+    expect(events).toEqual([
+      ["LOGIN_REJECTED", { clientId: "client-1", providerId: "id-elsewhere", reason: "session_provider_not_allowed_reauth" }],
+    ]);
 
-    state.loginRequest = { ...(state.loginRequest as object), request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256&prompt=login" };
+    state.loginRequest = {
+      ...(state.loginRequest as object),
+      request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256&prompt=login",
+    };
     const denied = await get(`/login?login_challenge=${CH}`);
     expect(denied.status).toBe(403);
-    expect(await denied.text()).toContain("Your current session was established with a sign-in method that this application does not accept.");
+    expect(await denied.text()).toContain(
+      "Your current session was established with a sign-in method that this application does not accept.",
+    );
   });
 });
 
@@ -390,7 +466,11 @@ describe("POST /login/local", () => {
           remember: true,
           remember_for: env.REMEMBER_LOGIN_SECONDS,
           amr: ["pwd"],
-          context: { providerId: "id-local", providerType: "LOCAL", profile: { email: "a@b.c", email_verified: true, name: "Ana", preferred_username: "a@b.c" } },
+          context: {
+            providerId: "id-local",
+            providerType: "LOCAL",
+            profile: { email: "a@b.c", email_verified: true, name: "Ana", preferred_username: "a@b.c" },
+          },
         },
       },
     ]);
@@ -407,11 +487,22 @@ describe("POST /login/local", () => {
 });
 
 describe("POST /login/identify (e-mail first)", () => {
-  const hrd = () => ({ registered: true, application: app, providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("LOCAL", "local")] });
+  const hrd = () => ({
+    registered: true,
+    application: app,
+    providers: [P("ENTRA_ID", "corp", { hasEmailDomains: true }), P("LOCAL", "local")],
+  });
 
   it("federates to the provider of the domain with the typed address as login hint", async () => {
     state.loginContext = hrd();
-    state.homeRealm = { result: "ok", email: "ana@corp.test", provider: { id: "id-corp", slug: "corp", type: "ENTRA_ID", name: "corp" }, lookup: "skipped", passwordResetUrl: null, groupLabel: null };
+    state.homeRealm = {
+      result: "ok",
+      email: "ana@corp.test",
+      provider: { id: "id-corp", slug: "corp", type: "ENTRA_ID", name: "corp" },
+      lookup: "skipped",
+      passwordResetUrl: null,
+      groupLabel: null,
+    };
     const { cookie, token } = await csrfFrom(`/login?login_challenge=${CH}`);
     const res = await post("/login/identify", { _csrf: token, login_challenge: CH, email: "Ana@Corp.test", action: "login" }, cookie);
     expect(res.status).toBe(303);
@@ -436,7 +527,14 @@ describe("POST /login/identify (e-mail first)", () => {
 
   it("starts a password reset and resumes the sign-in afterwards", async () => {
     state.loginContext = hrd();
-    state.homeRealm = { result: "ok", email: "ana@corp.test", provider: { id: "id-corp", slug: "corp", type: "ENTRA_ID", name: "corp" }, lookup: "skipped", passwordResetUrl: "https://reset.test/sspr", groupLabel: null };
+    state.homeRealm = {
+      result: "ok",
+      email: "ana@corp.test",
+      provider: { id: "id-corp", slug: "corp", type: "ENTRA_ID", name: "corp" },
+      lookup: "skipped",
+      passwordResetUrl: "https://reset.test/sspr",
+      groupLabel: null,
+    };
     const { cookie, token } = await csrfFrom(`/login?login_challenge=${CH}`);
     const res = await post("/login/identify", { _csrf: token, login_challenge: CH, email: "ana@corp.test", action: "forgot" }, cookie);
     expect(res.status).toBe(303);
@@ -499,7 +597,14 @@ describe("federation", () => {
       await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
       issuer = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
       sign = (claims) =>
-        new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuer(issuer).setAudience("thermis").setSubject("vendor-1").setIssuedAt().setExpirationTime("5m").sign(privateKey);
+        new SignJWT(claims)
+          .setProtectedHeader({ alg: "RS256", kid: "k1" })
+          .setIssuer(issuer)
+          .setAudience("thermis")
+          .setSubject("vendor-1")
+          .setIssuedAt()
+          .setExpirationTime("5m")
+          .sign(privateKey);
     });
     afterAll(() => void upstream.close());
 
@@ -507,14 +612,28 @@ describe("federation", () => {
       const type = opts.type ?? "GENERIC_OIDC";
       state.provider = runtime({
         type,
-        oidc: { ...runtime().oidc, issuer, authorizationEndpoint: `${issuer}/authorize`, tokenEndpoint: `${issuer}/token`, jwksUri: `${issuer}/jwks` },
+        oidc: {
+          ...runtime().oidc,
+          issuer,
+          authorizationEndpoint: `${issuer}/authorize`,
+          tokenEndpoint: `${issuer}/token`,
+          jwksUri: `${issuer}/jwks`,
+        },
       });
-      state.loginContext = { registered: true, application: app, providers: [P(type, "corp", { hasEmailDomains: true, unknownDomainFallback: fallback }), P("LOCAL", "local")] };
+      state.loginContext = {
+        registered: true,
+        application: app,
+        providers: [P(type, "corp", { hasEmailDomains: true, unknownDomainFallback: fallback }), P("LOCAL", "local")],
+      };
       if (typeof state.homeRealm !== "function") state.homeRealm = { result: "unknown_domain" };
-      const start = await get(`/login/federate?login_challenge=${CH}&provider=corp${opts.hint ? `&login_hint=${encodeURIComponent(opts.hint)}` : ""}`);
+      const start = await get(
+        `/login/federate?login_challenge=${CH}&provider=corp${opts.hint ? `&login_hint=${encodeURIComponent(opts.hint)}` : ""}`,
+      );
       const q = new URL(start.headers.get("location")!).searchParams;
       idToken = await sign({ nonce: q.get("nonce"), ...(opts.claims ?? { email: "budi@vendorx.com" }) });
-      const cookie = setCookies(start).find((c) => c.startsWith("thermis_fed_"))!.split(";")[0]!;
+      const cookie = setCookies(start)
+        .find((c) => c.startsWith("thermis_fed_"))!
+        .split(";")[0]!;
       return get(`/federation/callback/corp?state=${q.get("state")}&code=abc`, cookie);
     };
 
@@ -538,8 +657,21 @@ describe("federation", () => {
 
     it("judges the callback by the typed address when the account answers to it", async () => {
       state.homeRealm = (e: string) =>
-        e.endsWith("@affco.co.id") ? { result: "ok", email: e, provider: { id: "id-corp", slug: "corp", type: "ENTRA_ID", name: "corp" }, lookup: "skipped", passwordResetUrl: null, groupLabel: null } : { result: "unknown_domain" };
-      const res = await signIn(false, { type: "ENTRA_ID", hint: "budi@affco.co.id", claims: { email: "budi@mail.vendorx.com", upn: "budi@affco.co.id" } });
+        e.endsWith("@affco.co.id")
+          ? {
+              result: "ok",
+              email: e,
+              provider: { id: "id-corp", slug: "corp", type: "ENTRA_ID", name: "corp" },
+              lookup: "skipped",
+              passwordResetUrl: null,
+              groupLabel: null,
+            }
+          : { result: "unknown_domain" };
+      const res = await signIn(false, {
+        type: "ENTRA_ID",
+        hint: "budi@affco.co.id",
+        claims: { email: "budi@mail.vendorx.com", upn: "budi@affco.co.id" },
+      });
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
     });
@@ -561,13 +693,25 @@ describe("federation", () => {
 
   it("redirects to the upstream authorization endpoint and keeps the transaction in a cookie", async () => {
     state.provider = runtime();
-    state.loginRequest = { ...(state.loginRequest as object), request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256&prompt=login&max_age=60" };
+    state.loginRequest = {
+      ...(state.loginRequest as object),
+      request_url: "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256&prompt=login&max_age=60",
+    };
     const res = await get(`/login/federate?login_challenge=${CH}&provider=corp&login_hint=Ana@Corp.test`);
     expect(res.status).toBe(303);
     const url = new URL(res.headers.get("location")!);
     expect(url.origin + url.pathname).toBe("http://127.0.0.1:9/authorize");
     const q = Object.fromEntries(url.searchParams);
-    expect(q).toMatchObject({ client_id: "thermis", redirect_uri: "http://login.test/federation/callback/corp", scope: "openid email", response_type: "code", code_challenge_method: "S256", prompt: "login", max_age: "60", login_hint: "ana@corp.test" });
+    expect(q).toMatchObject({
+      client_id: "thermis",
+      redirect_uri: "http://login.test/federation/callback/corp",
+      scope: "openid email",
+      response_type: "code",
+      code_challenge_method: "S256",
+      prompt: "login",
+      max_age: "60",
+      login_hint: "ana@corp.test",
+    });
     expect(q.state).toMatch(/^[A-Za-z0-9_-]{32}$/);
     const tx = setCookies(res).find((c) => c.startsWith(`thermis_fed_${q.state!.slice(0, 12)}=`));
     expect(tx).toBeDefined();
@@ -584,7 +728,12 @@ describe("federation", () => {
       state.provider = provider;
       const res = await get(`/login/federate?login_challenge=${CH}&provider=corp`);
       const st = new URL(res.headers.get("location")!).searchParams.get("state")!;
-      return { st, cookie: setCookies(res).find((c) => c.startsWith("thermis_fed_"))!.split(";")[0]! };
+      return {
+        st,
+        cookie: setCookies(res)
+          .find((c) => c.startsWith("thermis_fed_"))!
+          .split(";")[0]!,
+      };
     };
 
     let tx = await start(runtime());
@@ -606,7 +755,10 @@ describe("federation", () => {
     expect(events.at(-1)).toEqual(["LOGIN_REJECTED", { reason: "transaction_replayed" }]);
 
     tx = await start(runtime({ type: "AZURE_AD_B2C", passwordResetUrl: "https://b2c.test/reset" }));
-    const forgot = await get(`/federation/callback/corp?state=${tx.st}&error=access_denied&error_description=AADB2C90118%3A+forgot`, tx.cookie);
+    const forgot = await get(
+      `/federation/callback/corp?state=${tx.st}&error=access_denied&error_description=AADB2C90118%3A+forgot`,
+      tx.cookie,
+    );
     expect(forgot.status).toBe(303);
     expect(forgot.headers.get("location")).toBe("https://b2c.test/reset");
 
@@ -631,9 +783,33 @@ describe("consent", () => {
     registered: true,
     application: { id: "app-1", name: "Demo App", status: "ACTIVE", logoUrl: null },
     scopes: [
-      { name: "openid", displayName: "Sign you in", description: null, kind: "IDENTITY", claims: [], showInConsent: false, apiResource: null },
-      { name: "email", displayName: "Your e-mail", description: "Read it", kind: "IDENTITY", claims: ["email", "email_verified"], showInConsent: true, apiResource: null },
-      { name: "orders.read", displayName: "Read orders", description: "Orders", kind: "RESOURCE", claims: [], showInConsent: true, apiResource: "Orders API" },
+      {
+        name: "openid",
+        displayName: "Sign you in",
+        description: null,
+        kind: "IDENTITY",
+        claims: [],
+        showInConsent: false,
+        apiResource: null,
+      },
+      {
+        name: "email",
+        displayName: "Your e-mail",
+        description: "Read it",
+        kind: "IDENTITY",
+        claims: ["email", "email_verified"],
+        showInConsent: true,
+        apiResource: null,
+      },
+      {
+        name: "orders.read",
+        displayName: "Read orders",
+        description: "Orders",
+        kind: "RESOURCE",
+        claims: [],
+        showInConsent: true,
+        apiResource: "Orders API",
+      },
     ],
     claims: [
       { claimName: "tenant", source: "STATIC", value: "acme", target: "BOTH" },
@@ -666,7 +842,9 @@ describe("consent", () => {
     const res = await get(`/consent?consent_challenge=${CH}`);
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://hydra.test/consent-rejected");
-    expect(named("rejectConsent")).toEqual([{ consentChallenge: CH, rejectOAuth2Request: { error: "access_denied", error_description: "application_disabled" } }]);
+    expect(named("rejectConsent")).toEqual([
+      { consentChallenge: CH, rejectOAuth2Request: { error: "access_denied", error_description: "application_disabled" } },
+    ]);
   });
 
   it("accepts a remembered consent at once, with the claims of the granted identity scopes", async () => {
@@ -675,7 +853,15 @@ describe("consent", () => {
     const res = await get(`/consent?consent_challenge=${CH}`);
     expect(res.status).toBe(303);
     expect(named("acceptConsent")).toEqual([
-      { consentChallenge: CH, acceptOAuth2ConsentRequest: { grant_scope: ["openid", "email", "orders.read", "mystery"], grant_access_token_audience: ["https://orders.test"], remember: false, session } },
+      {
+        consentChallenge: CH,
+        acceptOAuth2ConsentRequest: {
+          grant_scope: ["openid", "email", "orders.read", "mystery"],
+          grant_access_token_audience: ["https://orders.test"],
+          remember: false,
+          session,
+        },
+      },
     ]);
     expect(events).toEqual([["CONSENT_GRANTED", { clientId: "client-1", subject: "sub-1", reason: "remembered" }]]);
   });
@@ -698,7 +884,13 @@ describe("consent", () => {
     expect(named("acceptConsent")).toEqual([
       {
         consentChallenge: CH,
-        acceptOAuth2ConsentRequest: { grant_scope: ["openid", "email", "orders.read", "mystery"], grant_access_token_audience: ["https://orders.test"], remember: true, remember_for: env.REMEMBER_CONSENT_SECONDS, session },
+        acceptOAuth2ConsentRequest: {
+          grant_scope: ["openid", "email", "orders.read", "mystery"],
+          grant_access_token_audience: ["https://orders.test"],
+          remember: true,
+          remember_for: env.REMEMBER_CONSENT_SECONDS,
+          session,
+        },
       },
     ]);
     expect(events.at(-1)).toEqual(["CONSENT_GRANTED", { clientId: "client-1", subject: "sub-1" }]);

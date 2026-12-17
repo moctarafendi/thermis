@@ -88,7 +88,14 @@ export function parseStoreUrl(url) {
  * AUTH/SELECT) counts against a command's own timeout, and an error before the connection was
  * established carries `connectFailed: true`: the store cannot be reached at all.
  */
-export function createRespClient({ url, timeoutMs = 100, hardTimeoutMs = 2_000, maxAbandoned = 1_000, connectTimeoutMs = 1_000, tlsOptions = {} }) {
+export function createRespClient({
+  url,
+  timeoutMs = 100,
+  hardTimeoutMs = 2_000,
+  maxAbandoned = 1_000,
+  connectTimeoutMs = 1_000,
+  tlsOptions = {},
+}) {
   const settings = parseStoreUrl(url);
   let socket = null;
   let buffer = Buffer.alloc(0);
@@ -157,7 +164,10 @@ export function createRespClient({ url, timeoutMs = 100, hardTimeoutMs = 2_000, 
           abandoned++;
           reject(Object.assign(new Error(`cache store timed out after ${timeout} ms`), { timeout: true }));
           if (abandoned > maxAbandoned) return drop(new Error(`cache store not answering (${abandoned} commands without reply)`));
-          p.hardTimer = setTimeout(() => drop(new Error(`cache store did not answer within ${hardTimeoutMs} ms`)), Math.max(0, hardTimeoutMs - timeout));
+          p.hardTimer = setTimeout(
+            () => drop(new Error(`cache store did not answer within ${hardTimeoutMs} ms`)),
+            Math.max(0, hardTimeoutMs - timeout),
+          );
         });
       }, timeout);
       pending.push(p);
@@ -181,7 +191,8 @@ export function createRespClient({ url, timeoutMs = 100, hardTimeoutMs = 2_000, 
     socket = s;
     // Queued first, so they run before any command of the caller.
     const setup = [];
-    if (settings.password) setup.push(send(settings.username ? ["AUTH", settings.username, settings.password] : ["AUTH", settings.password], connectTimeoutMs));
+    if (settings.password)
+      setup.push(send(settings.username ? ["AUTH", settings.username, settings.password] : ["AUTH", settings.password], connectTimeoutMs));
     if (settings.db) setup.push(send(["SELECT", settings.db], connectTimeoutMs));
     // A refused AUTH must not leave an unauthenticated connection behind for the next command.
     return Promise.all(setup).catch((err) => {
@@ -211,7 +222,10 @@ export function createRespClient({ url, timeoutMs = 100, hardTimeoutMs = 2_000, 
           await Promise.race([
             ensure(),
             new Promise((_, reject) => {
-              timer = setTimeout(() => reject(Object.assign(new Error(`cache store timed out after ${timeoutMs} ms (connecting)`), { timeout: true })), timeoutMs);
+              timer = setTimeout(
+                () => reject(Object.assign(new Error(`cache store timed out after ${timeoutMs} ms (connecting)`), { timeout: true })),
+                timeoutMs,
+              );
             }),
           ]);
         } finally {

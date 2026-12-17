@@ -21,7 +21,10 @@ export class AesGcmVault implements SecretVault {
   private readonly activeKeyId: string;
 
   constructor(keyRing: string) {
-    const entries = keyRing.split(",").map((s) => s.trim()).filter(Boolean);
+    const entries = keyRing
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     if (entries.length === 0) throw new Error("THERMIS_ENCRYPTION_KEYS is empty");
     for (const entry of entries) {
       const idx = entry.indexOf(":");

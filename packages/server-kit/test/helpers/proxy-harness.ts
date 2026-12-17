@@ -101,7 +101,9 @@ export async function startHarness(): Promise<Harness> {
     if (h.silent) return;
     if (h.denyWith) return void client.end(`HTTP/1.1 ${h.denyWith} Denied\r\nContent-Length: 0\r\n\r\n`);
     if (h.requireAuth && req.headers["proxy-authorization"] !== h.requireAuth) {
-      return void client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="test"\r\nContent-Length: 0\r\n\r\n');
+      return void client.end(
+        'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="test"\r\nContent-Length: 0\r\n\r\n',
+      );
     }
     h.tunnels.push(req.url ?? "");
     const upstream = net.connect(originPort, "127.0.0.1", () => {

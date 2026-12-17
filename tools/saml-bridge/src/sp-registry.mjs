@@ -80,7 +80,8 @@ export function createSpRegistry({ fetchList, refreshMs = 30_000, missRefreshMs 
   function refresh() {
     loading ??= load()
       .catch((err) => {
-        if (healthy || loadedAt === -Infinity) log({ level: "error", msg: "service providers could not be loaded; keeping the last list", error: err.message });
+        if (healthy || loadedAt === -Infinity)
+          log({ level: "error", msg: "service providers could not be loaded; keeping the last list", error: err.message });
         healthy = false;
         loadedAt = now(); // retry after refreshMs, not on every request
       })

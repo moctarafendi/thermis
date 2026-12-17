@@ -25,7 +25,10 @@ export interface PoolSettings {
   statement_timeout?: number;
 }
 
-export function poolConfig(databaseUrl: string, { poolMax = 10, connectTimeoutMs = 5_000, statementTimeoutMs }: PoolOptions = {}): PoolSettings {
+export function poolConfig(
+  databaseUrl: string,
+  { poolMax = 10, connectTimeoutMs = 5_000, statementTimeoutMs }: PoolOptions = {},
+): PoolSettings {
   return {
     connectionString: databaseUrl,
     max: poolMax,

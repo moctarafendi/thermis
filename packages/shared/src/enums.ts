@@ -28,12 +28,7 @@ export const GRANT_TYPE_LABELS: Record<GrantType, string> = {
 };
 
 /** Hydra `token_endpoint_auth_method` values supported by Thermis. */
-export const AUTH_METHODS = [
-  "client_secret_basic",
-  "client_secret_post",
-  "private_key_jwt",
-  "none",
-] as const;
+export const AUTH_METHODS = ["client_secret_basic", "client_secret_post", "private_key_jwt", "none"] as const;
 export type AuthMethod = (typeof AUTH_METHODS)[number];
 
 export const AUTH_METHOD_LABELS: Record<AuthMethod, string> = {
@@ -48,13 +43,7 @@ export const JWT_SIGNING_ALGS = ["RS256", "PS256", "ES256"] as const;
 export const ACCESS_TOKEN_STRATEGIES = ["opaque", "jwt"] as const;
 export type AccessTokenStrategy = (typeof ACCESS_TOKEN_STRATEGIES)[number];
 
-export const PROVIDER_TYPES = [
-  "ENTRA_ID",
-  "AZURE_AD_B2C",
-  "ENTRA_EXTERNAL_ID",
-  "GENERIC_OIDC",
-  "LOCAL",
-] as const;
+export const PROVIDER_TYPES = ["ENTRA_ID", "AZURE_AD_B2C", "ENTRA_EXTERNAL_ID", "GENERIC_OIDC", "LOCAL"] as const;
 export type IdentityProviderType = (typeof PROVIDER_TYPES)[number];
 
 export const PROVIDER_TYPE_LABELS: Record<IdentityProviderType, string> = {
@@ -82,8 +71,27 @@ export const CLAIM_TARGETS = ["ID_TOKEN", "ACCESS_TOKEN", "BOTH"] as const;
 
 /** Claims a custom claim definition may never overwrite. */
 export const RESERVED_CLAIMS = new Set([
-  "iss", "sub", "aud", "exp", "nbf", "iat", "jti", "azp", "nonce", "auth_time", "acr", "amr",
-  "at_hash", "c_hash", "sid", "client_id", "scp", "scope", "ext", "token_use", "permissions",
+  "iss",
+  "sub",
+  "aud",
+  "exp",
+  "nbf",
+  "iat",
+  "jti",
+  "azp",
+  "nonce",
+  "auth_time",
+  "acr",
+  "amr",
+  "at_hash",
+  "c_hash",
+  "sid",
+  "client_id",
+  "scp",
+  "scope",
+  "ext",
+  "token_use",
+  "permissions",
 ]);
 
 /** Standard user-profile claims produced by provider claim mapping. */
@@ -145,12 +153,7 @@ export const ROLE_DEFINITIONS: Record<RoleKey, { name: string; description: stri
   IDENTITY_ADMIN: {
     name: "Identity Administrator",
     description: "Manages identity providers, scopes, API resources and token security.",
-    permissions: [
-      ...READ_ALL,
-      "identity-providers:write",
-      "scopes:write",
-      "tokens:manage",
-    ],
+    permissions: [...READ_ALL, "identity-providers:write", "scopes:write", "tokens:manage"],
   },
   APPLICATION_ADMIN: {
     name: "Application Administrator",

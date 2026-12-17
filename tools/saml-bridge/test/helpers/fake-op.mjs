@@ -31,8 +31,19 @@ export async function startFakeOp({ clients = new Set() } = {}) {
     const { keys } = await (await fetch(op.clientJwksUri)).json();
     const jwk = keys.find((k) => k.kid === header.kid);
     if (!jwk || header.alg !== "RS256") return null;
-    if (!createVerify("RSA-SHA256").update(`${h}.${p}`).verify(createPublicKey({ key: jwk, format: "jwk" }), Buffer.from(sig, "base64url"))) return null;
-    if (claims.iss !== claims.sub || claims.aud !== `${op.issuer}/oauth2/token` || claims.exp < Date.now() / 1000 || usedJti.has(claims.jti)) return null;
+    if (
+      !createVerify("RSA-SHA256")
+        .update(`${h}.${p}`)
+        .verify(createPublicKey({ key: jwk, format: "jwk" }), Buffer.from(sig, "base64url"))
+    )
+      return null;
+    if (
+      claims.iss !== claims.sub ||
+      claims.aud !== `${op.issuer}/oauth2/token` ||
+      claims.exp < Date.now() / 1000 ||
+      usedJti.has(claims.jti)
+    )
+      return null;
     usedJti.add(claims.jti);
     return clients.has(claims.iss) ? claims.iss : null;
   }
@@ -87,15 +98,27 @@ export async function startFakeOp({ clients = new Set() } = {}) {
       const grant = codes.get(form.code);
       codes.delete(form.code);
       if (grant && grant.client_id !== clientId) return send(res, 400, { error: "invalid_grant" });
-      const challenge = createHash("sha256").update(form.code_verifier ?? "").digest("base64url");
-      if (!grant || grant.redirect_uri !== form.redirect_uri || grant.code_challenge !== challenge) return send(res, 400, { error: "invalid_grant" });
+      const challenge = createHash("sha256")
+        .update(form.code_verifier ?? "")
+        .digest("base64url");
+      if (!grant || grant.redirect_uri !== form.redirect_uri || grant.code_challenge !== challenge)
+        return send(res, 400, { error: "invalid_grant" });
       const now = Math.floor(Date.now() / 1000);
       const at = `at-${randomBytes(16).toString("hex")}`;
       codes.set(at, grant); // access token -> user
       return send(res, 200, {
         access_token: at,
         token_type: "bearer",
-        id_token: sign({ iss: op.issuer, aud: [clientId], sub: grant.user.sub, nonce: grant.nonce, iat: now, exp: now + 300, auth_time: now - 5, sid: "session-1" }),
+        id_token: sign({
+          iss: op.issuer,
+          aud: [clientId],
+          sub: grant.user.sub,
+          nonce: grant.nonce,
+          iat: now,
+          exp: now + 300,
+          auth_time: now - 5,
+          sid: "session-1",
+        }),
       });
     }
     if (url.pathname === "/connect/userinfo") {

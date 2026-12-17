@@ -7,7 +7,15 @@ import { AppError } from "../../lib/errors.js";
 export type ReconciliationReport = ReconciliationReportDto;
 
 export function emptyReport(now: Date): ReconciliationReport {
-  return { checkedAt: now.toISOString(), inSync: 0, drifted: [], missingInHydra: [], orphanedInHydra: [], unmanagedInHydra: [], staleProvisioning: [] };
+  return {
+    checkedAt: now.toISOString(),
+    inSync: 0,
+    drifted: [],
+    missingInHydra: [],
+    orphanedInHydra: [],
+    unmanagedInHydra: [],
+    staleProvisioning: [],
+  };
 }
 
 /** What Thermis writes into `metadata.thermis` of every client it creates. */

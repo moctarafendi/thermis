@@ -12,7 +12,15 @@ import type {
 import type { ClientPolicy } from "../../domain/token-hook/token-hook.js";
 import type { Db, Prisma } from "../../lib/prisma.js";
 
-const localAccountColumns = { id: true, email: true, displayName: true, passwordHash: true, status: true, failedAttempts: true, lockedUntil: true } as const;
+const localAccountColumns = {
+  id: true,
+  email: true,
+  displayName: true,
+  passwordHash: true,
+  status: true,
+  failedAttempts: true,
+  lockedUntil: true,
+} as const;
 
 export class PrismaLoginSupportRepository implements LoginSupportRepository {
   constructor(private readonly db: Db) {}
@@ -58,7 +66,10 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
   }
 
   async findDomainProvider(domain: string) {
-    const row = await this.db.emailDomain.findUnique({ where: { domain }, select: { provider: { select: { id: true, changePasswordUrl: true } } } });
+    const row = await this.db.emailDomain.findUnique({
+      where: { domain },
+      select: { provider: { select: { id: true, changePasswordUrl: true } } },
+    });
     return row ? row.provider : null;
   }
 
@@ -92,14 +103,36 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
 
   async listCatalogScopes(): Promise<CatalogScopeRow[]> {
     const scopes = await this.db.scope.findMany({ include: { apiResource: true } });
-    return scopes.map((s) => ({ name: s.name, displayName: s.displayName, description: s.description, kind: s.kind, claims: s.claims, showInConsent: s.showInConsent, apiResourceName: s.apiResource?.name ?? null }));
+    return scopes.map((s) => ({
+      name: s.name,
+      displayName: s.displayName,
+      description: s.description,
+      kind: s.kind,
+      claims: s.claims,
+      showInConsent: s.showInConsent,
+      apiResourceName: s.apiResource?.name ?? null,
+    }));
   }
 
-  async upsertFederatedIdentity(i: { providerId: string; upstreamSubject: string; email: string | null; displayName: string | null; profile: Record<string, unknown> | undefined; at: Date }): Promise<string> {
+  async upsertFederatedIdentity(i: {
+    providerId: string;
+    upstreamSubject: string;
+    email: string | null;
+    displayName: string | null;
+    profile: Record<string, unknown> | undefined;
+    at: Date;
+  }): Promise<string> {
     const profileClaims = i.profile ? (JSON.parse(JSON.stringify(i.profile)) as Prisma.InputJsonValue) : undefined;
     const identity = await this.db.federatedIdentity.upsert({
       where: { providerId_upstreamSubject: { providerId: i.providerId, upstreamSubject: i.upstreamSubject } },
-      create: { providerId: i.providerId, upstreamSubject: i.upstreamSubject, email: i.email, displayName: i.displayName, profileClaims, lastLoginAt: i.at },
+      create: {
+        providerId: i.providerId,
+        upstreamSubject: i.upstreamSubject,
+        email: i.email,
+        displayName: i.displayName,
+        profileClaims,
+        lastLoginAt: i.at,
+      },
       update: { email: i.email, displayName: i.displayName, profileClaims, lastLoginAt: i.at },
     });
     return identity.id;
@@ -107,7 +140,15 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
 
   async findFederatedIdentity(id: string) {
     const identity = await this.db.federatedIdentity.findUnique({ where: { id }, include: { provider: { select: { type: true } } } });
-    return identity ? { providerId: identity.providerId, providerType: identity.provider.type, profileClaims: identity.profileClaims, email: identity.email, displayName: identity.displayName } : null;
+    return identity
+      ? {
+          providerId: identity.providerId,
+          providerType: identity.provider.type,
+          profileClaims: identity.profileClaims,
+          email: identity.email,
+          displayName: identity.displayName,
+        }
+      : null;
   }
 
   findLocalAccountById(id: string): Promise<LocalAccountRow | null> {
@@ -126,7 +167,13 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
     return (await this.db.identityProvider.findFirst({ where: { type: "LOCAL", status: "ACTIVE" }, select: { id: true } }))?.id ?? null;
   }
 
-  async recordAuthEvent(e: { type: AuthEventType; clientId: string | null; providerId: string | null; subject: string | null; reason: string | null }): Promise<void> {
+  async recordAuthEvent(e: {
+    type: AuthEventType;
+    clientId: string | null;
+    providerId: string | null;
+    subject: string | null;
+    reason: string | null;
+  }): Promise<void> {
     await this.db.authEvent.create({ data: e });
   }
 
@@ -150,7 +197,9 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
       applicationId: oc.applicationId,
       status: oc.application.status,
       permissions: oc.application.permissions.map((p) => p.permission.name).sort(),
-      staticClaims: oc.application.claims.filter((c) => c.source === "STATIC").map((c) => ({ claimName: c.claimName, value: c.value, target: c.target })),
+      staticClaims: oc.application.claims
+        .filter((c) => c.source === "STATIC")
+        .map((c) => ({ claimName: c.claimName, value: c.value, target: c.target })),
     };
   }
 }

@@ -23,7 +23,13 @@ import { AesGcmVault } from "../security/vault.js";
 const env = loadEnv();
 if (env.NODE_ENV === "production") throw new Error("dummy-data is for development only");
 const db = createPrisma(env.DATABASE_URL);
-const ctx = { env, db, hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL), vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS), logger: createLogger("warn") };
+const ctx = {
+  env,
+  db,
+  hydra: new HydraAdmin(env.HYDRA_ADMIN_URL, env.HYDRA_PUBLIC_URL),
+  vault: new AesGcmVault(env.THERMIS_ENCRYPTION_KEYS),
+  logger: createLogger("warn"),
+};
 const log = (...a: unknown[]) => console.log("[dummy]", ...a);
 
 const mockSecret = process.env.MOCK_IDP_CLIENT_SECRET;
@@ -31,8 +37,22 @@ const mockIssuer = process.env.MOCK_IDP_ISSUER ?? "http://localhost:5556";
 if (!mockSecret) throw new Error("MOCK_IDP_CLIENT_SECRET is required (it is in ory/.env.local-mock-idp)");
 
 const PROVIDERS = [
-  { slug: "maya-workforce", name: "Maya Workforce (mock Azure AD)", label: "Sign in with Maya", domain: "maya.co.id", groupLabel: "MAYA-STAFF", trustEmail: true },
-  { slug: "external-accounts", name: "External Accounts (mock Azure AD B2C)", label: "Sign in (external)", domain: "gmail.com", groupLabel: "EXTERNAL", trustEmail: true },
+  {
+    slug: "maya-workforce",
+    name: "Maya Workforce (mock Azure AD)",
+    label: "Sign in with Maya",
+    domain: "maya.co.id",
+    groupLabel: "MAYA-STAFF",
+    trustEmail: true,
+  },
+  {
+    slug: "external-accounts",
+    name: "External Accounts (mock Azure AD B2C)",
+    label: "Sign in (external)",
+    domain: "gmail.com",
+    groupLabel: "EXTERNAL",
+    trustEmail: true,
+  },
 ];
 
 async function providers(): Promise<Record<string, string>> {
@@ -56,7 +76,8 @@ async function providers(): Promise<Record<string, string>> {
       scopes: ["openid", "profile", "email", "groups", "roles"],
     };
     const parsed = identityProviderInputSchema.safeParse(input);
-    if (!parsed.success) throw new Error(`provider ${p.slug} invalid:\n${parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n")}`);
+    if (!parsed.success)
+      throw new Error(`provider ${p.slug} invalid:\n${parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n")}`);
     const data = parsed.data as IdentityProviderData;
     const existing = await db.identityProvider.findUnique({ where: { slug: p.slug }, select: { id: true, version: true } });
     const saved = existing ? await svc.update(existing.id, data, existing.version, SYSTEM_ACTOR) : await svc.create(data, SYSTEM_ACTOR);
@@ -64,7 +85,13 @@ async function providers(): Promise<Record<string, string>> {
     log(`provider '${p.slug}' ${existing ? "updated" : "created"}`);
     await db.emailDomain.upsert({
       where: { domain: p.domain },
-      create: { domain: p.domain, providerId: saved.id, groupLabel: p.groupLabel, isActive: true, description: `Dummy domain -> ${p.slug}` },
+      create: {
+        domain: p.domain,
+        providerId: saved.id,
+        groupLabel: p.groupLabel,
+        isActive: true,
+        description: `Dummy domain -> ${p.slug}`,
+      },
       update: { providerId: saved.id, isActive: true },
     });
     log(`  e-mail domain '${p.domain}' -> ${p.slug}`);
@@ -87,7 +114,15 @@ async function applications(providerIds: string[]): Promise<void> {
     }
     const origin = `http://localhost:${d.port}`;
     const data: ApplicationData = applicationInputSchema.parse({
-      general: { name: d.name, description: d.description, type: "SPA", owner: "Dummy Team", businessDomain: "Demo", environment: "DEVELOPMENT", logoUrl: "" },
+      general: {
+        name: d.name,
+        description: d.description,
+        type: "SPA",
+        owner: "Dummy Team",
+        businessDomain: "Demo",
+        environment: "DEVELOPMENT",
+        logoUrl: "",
+      },
       oauth: {
         tokenEndpointAuthMethod: "none",
         grantTypes: ["authorization_code", "refresh_token"],

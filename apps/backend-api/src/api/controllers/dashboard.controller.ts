@@ -8,8 +8,12 @@ export function dashboardController(svc: DashboardQueryService): Router {
   const r = Router();
   r.get("/", requirePermission("dashboard:read"), async (_req, res) => res.json(await svc.summary()));
   // Detail behind the "Sign-ins" card.
-  r.get("/sign-ins", requirePermission("dashboard:read"), async (req, res) => res.json(await svc.signIns(parse(signInEventsQuerySchema, req.query))));
+  r.get("/sign-ins", requirePermission("dashboard:read"), async (req, res) =>
+    res.json(await svc.signIns(parse(signInEventsQuerySchema, req.query))),
+  );
   // Detail behind the "Tokens issued" card.
-  r.get("/tokens", requirePermission("dashboard:read"), async (req, res) => res.json(await svc.tokenUsage(parse(tokenUsageQuerySchema, req.query))));
+  r.get("/tokens", requirePermission("dashboard:read"), async (req, res) =>
+    res.json(await svc.tokenUsage(parse(tokenUsageQuerySchema, req.query))),
+  );
   return r;
 }

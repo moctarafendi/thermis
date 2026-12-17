@@ -1,6 +1,11 @@
 import pino from "pino";
 import { describe, expect, it, vi } from "vitest";
-import { DirectoryLookup, lookupRequest, odataString, type DirectoryTarget } from "../src/infrastructure/microsoft-graph/directory-lookup.js";
+import {
+  DirectoryLookup,
+  lookupRequest,
+  odataString,
+  type DirectoryTarget,
+} from "../src/infrastructure/microsoft-graph/directory-lookup.js";
 
 const entra: DirectoryTarget = {
   providerId: "p1",
@@ -25,7 +30,9 @@ describe("lookupRequest", () => {
 
   it("queries local-account identities for B2C", () => {
     const r = lookupRequest(b2c, "user@affco.co.id");
-    expect(filterOf(r.usersUrl)).toBe("identities/any(c:c/issuerAssignedId eq 'user@affco.co.id' and c/issuer eq 'astraaffco.onmicrosoft.com')");
+    expect(filterOf(r.usersUrl)).toBe(
+      "identities/any(c:c/issuerAssignedId eq 'user@affco.co.id' and c/issuer eq 'astraaffco.onmicrosoft.com')",
+    );
   });
 
   it("escapes quotes so the e-mail cannot change the filter (OData injection)", () => {
@@ -56,13 +63,17 @@ describe("DirectoryLookup", () => {
   });
 
   it("gives every Graph call the DIRECTORY_LOOKUP_TIMEOUT_MS timeout", async () => {
-    const fetcher = vi.fn(async (url: string, _init: unknown, _opts: { timeoutMs?: number }) => (url.includes("/token") ? res(200, { access_token: "t", expires_in: 3600 }) : res(200, { value: [] })));
+    const fetcher = vi.fn(async (url: string, _init: unknown, _opts: { timeoutMs?: number }) =>
+      url.includes("/token") ? res(200, { access_token: "t", expires_in: 3600 }) : res(200, { value: [] }),
+    );
     await new DirectoryLookup(pino({ level: "silent" }), 12_000, fetcher).userExists(entra, "x@ai.astra.co.id");
     expect(fetcher.mock.calls.map(([, , opts]) => opts.timeoutMs)).toEqual([12_000, 12_000]);
   });
 
   it("is 'unavailable' (not 'not_found') when Graph refuses or the token fails", async () => {
-    const forbidden = new DirectoryLookup(pino({ level: "silent" }), 5_000, async (url) => (url.includes("/token") ? res(200, { access_token: "t" }) : res(403, {})));
+    const forbidden = new DirectoryLookup(pino({ level: "silent" }), 5_000, async (url) =>
+      url.includes("/token") ? res(200, { access_token: "t" }) : res(403, {}),
+    );
     expect(await forbidden.userExists(entra, "budi@ai.astra.co.id")).toBe("unavailable");
     const badSecret = new DirectoryLookup(pino({ level: "silent" }), 5_000, async () => res(401, { error: "invalid_client" }));
     expect(await badSecret.userExists(entra, "budi@ai.astra.co.id")).toBe("unavailable");

@@ -85,7 +85,11 @@ export class ProviderHealthService {
    * Discovery (or validation of manual metadata), then TLS, JWKS, client credentials and scopes.
    * Every step is logged without secrets so a failed test can be diagnosed from the logs.
    */
-  private async runChecks(adapter: ProviderAdapter, manualRaw: Record<string, unknown> | null, rp: RelyingParty): Promise<ProviderHealthResult> {
+  private async runChecks(
+    adapter: ProviderAdapter,
+    manualRaw: Record<string, unknown> | null,
+    rp: RelyingParty,
+  ): Promise<ProviderHealthResult> {
     const started = Date.now();
     // Everything logged here is safe to share: no client secret, no query strings; only whether a secret exists.
     const log = this.logger.child({ component: "provider-test", testId: randomUUID().slice(0, 8) });
@@ -118,7 +122,9 @@ export class ProviderHealthService {
     try {
       const checks: ProviderCheck[] = [];
       const t0 = Date.now();
-      const discovery = manualRaw ? this.probe.validate(manualRaw, adapter, [{ ...MANUAL_DISCOVERY_CHECK }]) : await this.probe.discover(adapter);
+      const discovery = manualRaw
+        ? this.probe.validate(manualRaw, adapter, [{ ...MANUAL_DISCOVERY_CHECK }])
+        : await this.probe.discover(adapter);
       for (const c of discovery.checks) note(c, Date.now() - t0);
       checks.push(...discovery.checks);
       const md = discovery.metadata;

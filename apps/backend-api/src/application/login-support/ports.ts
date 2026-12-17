@@ -6,13 +6,31 @@ import type { ClientPolicy } from "../../domain/token-hook/token-hook.js";
 export interface LoginContextRow {
   application: { id: string; name: string; status: string; type: string; requirePkce: boolean; logoUrl: string | null };
   /** Ordered by display order. */
-  providers: { id: string; slug: string; name: string; type: string; status: string; loginButtonLabel: string | null; isDefault: boolean; isUnknownDomainFallback: boolean; passwordResetUrl: string | null; activeEmailDomains: number }[];
+  providers: {
+    id: string;
+    slug: string;
+    name: string;
+    type: string;
+    status: string;
+    loginButtonLabel: string | null;
+    isDefault: boolean;
+    isUnknownDomainFallback: boolean;
+    passwordResetUrl: string | null;
+    activeEmailDomains: number;
+  }[];
 }
 
 export interface EmailDomainRoute {
   isActive: boolean;
   groupLabel: string | null;
-  provider: LookupProvider & { slug: string; type: string; name: string; status: string; userLookupEnabled: boolean; passwordResetUrl: string | null };
+  provider: LookupProvider & {
+    slug: string;
+    type: string;
+    name: string;
+    status: string;
+    userLookupEnabled: boolean;
+    passwordResetUrl: string | null;
+  };
 }
 
 export interface ProviderConfigRow {
@@ -82,14 +100,29 @@ export interface LoginSupportRepository {
   listCatalogScopes(): Promise<CatalogScopeRow[]>;
 
   /** Creates or updates the identity; an omitted profile keeps the stored one. Returns its id (the subject). */
-  upsertFederatedIdentity(i: { providerId: string; upstreamSubject: string; email: string | null; displayName: string | null; profile: Record<string, unknown> | undefined; at: Date }): Promise<string>;
-  findFederatedIdentity(id: string): Promise<{ providerId: string; providerType: string; profileClaims: unknown; email: string | null; displayName: string | null } | null>;
+  upsertFederatedIdentity(i: {
+    providerId: string;
+    upstreamSubject: string;
+    email: string | null;
+    displayName: string | null;
+    profile: Record<string, unknown> | undefined;
+    at: Date;
+  }): Promise<string>;
+  findFederatedIdentity(
+    id: string,
+  ): Promise<{ providerId: string; providerType: string; profileClaims: unknown; email: string | null; displayName: string | null } | null>;
   findLocalAccountById(id: string): Promise<LocalAccountRow | null>;
   findLocalAccountByEmail(email: string): Promise<LocalAccountRow | null>;
   setSignInState(accountId: string, state: { failedAttempts: number; lockedUntil: Date | null }): Promise<void>;
   /** The active LOCAL identity provider, if any. */
   findLocalProviderId(): Promise<string | null>;
-  recordAuthEvent(e: { type: AuthEventType; clientId: string | null; providerId: string | null; subject: string | null; reason: string | null }): Promise<void>;
+  recordAuthEvent(e: {
+    type: AuthEventType;
+    clientId: string | null;
+    providerId: string | null;
+    subject: string | null;
+    reason: string | null;
+  }): Promise<void>;
   /** Records the first use of a federation transaction; false when it was used before (a replay). Atomic. */
   markFederationTransactionUsed(id: string, expiresAt: Date): Promise<boolean>;
   purgeExpiredFederationTransactions(now: Date): Promise<void>;

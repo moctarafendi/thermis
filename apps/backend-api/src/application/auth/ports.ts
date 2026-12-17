@@ -11,7 +11,10 @@ export interface AdminOidcClient {
    * Exchanges the code in `callbackUrl` and validates the ID token (state, nonce, PKCE).
    * Returns its claims; throws when anything does not verify.
    */
-  completeLogin(callbackUrl: URL, tx: { state: string; codeVerifier: string; nonce: string }): Promise<Record<string, unknown> & { sub: string }>;
+  completeLogin(
+    callbackUrl: URL,
+    tx: { state: string; codeVerifier: string; nonce: string },
+  ): Promise<Record<string, unknown> & { sub: string }>;
   /** Hydra's end-session endpoint (ends the SSO session too). */
   endSessionUrl(): Promise<string>;
 }
@@ -28,7 +31,14 @@ export interface AdminSessionRepository {
   findByEmail(email: string): Promise<SignInCandidate | null>;
   /** Claims an invitation: sets the subject and activates the administrator. */
   linkInvitation(id: string, subject: string): Promise<SignInCandidate>;
-  createSession(session: { tokenHash: string; administratorId: string; hydraSid: string | null; ipAddress: string | null; userAgent: string | null; expiresAt: Date }): Promise<void>;
+  createSession(session: {
+    tokenHash: string;
+    administratorId: string;
+    hydraSid: string | null;
+    ipAddress: string | null;
+    userAgent: string | null;
+    expiresAt: Date;
+  }): Promise<void>;
   recordLogin(administratorId: string, at: Date): Promise<void>;
   revokeSession(sessionId: string, at: Date): Promise<void>;
   /** Audit record outside any transaction. */

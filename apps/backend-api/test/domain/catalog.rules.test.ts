@@ -65,44 +65,75 @@ const conflict = (fn: () => void, message: string) => {
 
 describe("scopes", () => {
   it("cannot be renamed while applications use them", () => {
-    conflict(() => assertCanUpdateScope(scope({ applicationCount: 2 }), { name: "orders.all", kind: "RESOURCE" }), "cannot be renamed (clients reference it by name)");
+    conflict(
+      () => assertCanUpdateScope(scope({ applicationCount: 2 }), { name: "orders.all", kind: "RESOURCE" }),
+      "cannot be renamed (clients reference it by name)",
+    );
     expect(() => assertCanUpdateScope(scope({ applicationCount: 2 }), { name: "orders.read", kind: "RESOURCE" })).not.toThrow();
     expect(() => assertCanUpdateScope(scope(), { name: "orders.all", kind: "RESOURCE" })).not.toThrow();
   });
 
   it("keeps built-in scopes fixed", () => {
     const openid = scope({ name: "openid", kind: "IDENTITY", system: true, apiResourceId: null });
-    conflict(() => assertCanUpdateScope(openid, { name: "openid", kind: "RESOURCE" }), "Built-in OpenID Connect scopes cannot be renamed or change kind");
-    conflict(() => assertCanUpdateScope(openid, { name: "oid", kind: "IDENTITY" }), "Built-in OpenID Connect scopes cannot be renamed or change kind");
+    conflict(
+      () => assertCanUpdateScope(openid, { name: "openid", kind: "RESOURCE" }),
+      "Built-in OpenID Connect scopes cannot be renamed or change kind",
+    );
+    conflict(
+      () => assertCanUpdateScope(openid, { name: "oid", kind: "IDENTITY" }),
+      "Built-in OpenID Connect scopes cannot be renamed or change kind",
+    );
     expect(() => assertCanUpdateScope(openid, { name: "openid", kind: "IDENTITY" })).not.toThrow();
     conflict(() => assertCanDeleteScope(openid), "Built-in OpenID Connect scopes cannot be deleted");
   });
 
   it("cannot be deleted while applications use them", () => {
-    conflict(() => assertCanDeleteScope(scope({ applicationCount: 3 })), "Scope is allowed for 3 application(s); remove it from them first");
+    conflict(
+      () => assertCanDeleteScope(scope({ applicationCount: 3 })),
+      "Scope is allowed for 3 application(s); remove it from them first",
+    );
     expect(() => assertCanDeleteScope(scope())).not.toThrow();
   });
 
   it("snapshots the stored scope in the input shape", () => {
-    expect(scopeSnapshot(scope())).toEqual({ name: "orders.read", displayName: "Read orders", description: "", kind: "RESOURCE", apiResourceId: "r1", claims: [], showInConsent: true });
+    expect(scopeSnapshot(scope())).toEqual({
+      name: "orders.read",
+      displayName: "Read orders",
+      description: "",
+      kind: "RESOURCE",
+      apiResourceId: "r1",
+      claims: [],
+      showInConsent: true,
+    });
   });
 });
 
 describe("API resources", () => {
   it("keep their audience while applications use them", () => {
-    conflict(() => assertCanUpdateResource(resource({ applicationCount: 1 }), { audience: "https://other.example.com" }), "cannot change (it is part of their Hydra configuration)");
+    conflict(
+      () => assertCanUpdateResource(resource({ applicationCount: 1 }), { audience: "https://other.example.com" }),
+      "cannot change (it is part of their Hydra configuration)",
+    );
     expect(() => assertCanUpdateResource(resource({ applicationCount: 1 }), { audience: "https://orders.example.com" })).not.toThrow();
     expect(() => assertCanUpdateResource(resource(), { audience: "https://other.example.com" })).not.toThrow();
   });
 
   it("cannot be deleted while used, applications checked first", () => {
-    conflict(() => assertCanDeleteResource(resource({ applicationCount: 2, scopeCount: 1 })), "Resource is an allowed audience of 2 application(s)");
+    conflict(
+      () => assertCanDeleteResource(resource({ applicationCount: 2, scopeCount: 1 })),
+      "Resource is an allowed audience of 2 application(s)",
+    );
     conflict(() => assertCanDeleteResource(resource({ scopeCount: 1 })), "Delete or reassign the resource's scopes first");
     expect(() => assertCanDeleteResource(resource())).not.toThrow();
   });
 
   it("snapshots the stored resource in the input shape", () => {
-    expect(resourceSnapshot(resource())).toEqual({ name: "Orders", audience: "https://orders.example.com", description: "", enabled: true });
+    expect(resourceSnapshot(resource())).toEqual({
+      name: "Orders",
+      audience: "https://orders.example.com",
+      description: "",
+      enabled: true,
+    });
   });
 });
 

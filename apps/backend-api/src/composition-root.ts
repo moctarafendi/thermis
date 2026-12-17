@@ -48,7 +48,10 @@ import { PrismaAuditLogRepository } from "./infrastructure/persistence/prisma-au
 import { PrismaAuditTrail } from "./infrastructure/persistence/prisma-audit-trail.js";
 import { PrismaEmailDomainRepository } from "./infrastructure/persistence/prisma-email-domain.repository.js";
 import { PrismaLocalAccountRepository } from "./infrastructure/persistence/prisma-local-account.repository.js";
-import { PrismaClientOwnerLookup, PrismaFederatedIdentityRepository } from "./infrastructure/persistence/prisma-federated-identity.repository.js";
+import {
+  PrismaClientOwnerLookup,
+  PrismaFederatedIdentityRepository,
+} from "./infrastructure/persistence/prisma-federated-identity.repository.js";
 import { PrismaIdentityProviderRepository } from "./infrastructure/persistence/prisma-identity-provider.repository.js";
 import { PrismaReconciliationRepository } from "./infrastructure/persistence/prisma-reconciliation.repository.js";
 import { PrismaRetentionRepository } from "./infrastructure/persistence/prisma-retention.repository.js";
@@ -67,7 +70,16 @@ export function createApplicationServices(ctx: AppContext): ApplicationServices 
   const samlBridge = samlBridgeSettings(ctx);
   const queries = new ApplicationQueryService(repository, ctx.hydra, oidc, samlBridge);
   const provisioner = new ApplicationProvisioner(repository, ctx.hydra, auditTrail, ctx.logger);
-  const commands = new ApplicationCommandService(repository, ctx.hydra, auditTrail, provisioner, queries, ctx.logger, samlBridge, tokenCacheInvalidation(ctx));
+  const commands = new ApplicationCommandService(
+    repository,
+    ctx.hydra,
+    auditTrail,
+    provisioner,
+    queries,
+    ctx.logger,
+    samlBridge,
+    tokenCacheInvalidation(ctx),
+  );
   return { queries, commands };
 }
 
@@ -94,7 +106,9 @@ export function identityProviderOptions(env: AppContext["env"]): IdentityProvide
     authAppPublicUrl: env.AUTH_APP_PUBLIC_URL,
     adapters: {
       allowInsecure: env.ALLOW_INSECURE_DISCOVERY,
-      genericHostAllowlist: env.DISCOVERY_HOST_ALLOWLIST.split(",").map((s) => s.trim()).filter(Boolean),
+      genericHostAllowlist: env.DISCOVERY_HOST_ALLOWLIST.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
     },
   };
 }
@@ -188,7 +202,15 @@ export function createAdminSignInService(ctx: AppContext): AdminSignInService {
       return { token, hash: sha256(token) };
     },
   };
-  return new AdminSignInService(oidc, new PrismaLoginTransactionStore(ctx.db), new PrismaAdminSessionRepository(ctx.db), tokens, ctx.env.SESSION_TTL_MINUTES * 60_000, ctx.logger, ctx.env.ADMIN_LOGIN_TRANSACTION_SECONDS * 1000);
+  return new AdminSignInService(
+    oidc,
+    new PrismaLoginTransactionStore(ctx.db),
+    new PrismaAdminSessionRepository(ctx.db),
+    tokens,
+    ctx.env.SESSION_TTL_MINUTES * 60_000,
+    ctx.logger,
+    ctx.env.ADMIN_LOGIN_TRANSACTION_SECONDS * 1000,
+  );
 }
 
 /** The private API of the login app and Hydra's token hook. */
@@ -198,12 +220,21 @@ export function createInternalServices(ctx: AppContext): InternalServices {
   const tokenStats = ctx.tokenStats ?? new TokenIssuanceBuffer(ctx.db, ctx.logger).start();
   return {
     loginPage: new LoginPageService(repository, ctx.vault, directory, ctx.env.ALLOW_INSECURE_DISCOVERY, ctx.logger),
-    signIn: new SignInService(repository, { verify: verifyPassword, dummyHash: dummyPasswordHash }, { maxFailedSignIns: ctx.env.LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS, lockMinutes: ctx.env.LOCAL_ACCOUNT_LOCKOUT_MINUTES }),
+    signIn: new SignInService(
+      repository,
+      { verify: verifyPassword, dummyHash: dummyPasswordHash },
+      { maxFailedSignIns: ctx.env.LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS, lockMinutes: ctx.env.LOCAL_ACCOUNT_LOCKOUT_MINUTES },
+    ),
     tokenHook: new TokenHookService(repository, tokenStats),
     saml: { serviceProviders: () => createApplicationServices(ctx).queries.samlServiceProviders() },
     passwordHistory: {
       store: prismaHistoryStore(ctx.db),
-      config: { apiSecret: ctx.env.PASSWORD_HISTORY_API_SECRET, pepper: ctx.env.PASSWORD_HISTORY_PEPPER, limit: ctx.env.PASSWORD_HISTORY_LIMIT, validMonths: ctx.env.PASSWORD_HISTORY_VALID_MONTHS },
+      config: {
+        apiSecret: ctx.env.PASSWORD_HISTORY_API_SECRET,
+        pepper: ctx.env.PASSWORD_HISTORY_PEPPER,
+        limit: ctx.env.PASSWORD_HISTORY_LIMIT,
+        validMonths: ctx.env.PASSWORD_HISTORY_VALID_MONTHS,
+      },
     },
   };
 }

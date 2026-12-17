@@ -64,11 +64,25 @@ describe.skipIf(!integrationEnabled)("audit log", () => {
 
     await audit(h.ctx.db, { type: "SYSTEM", id: null, email: null }, { action: action("two"), targetType: "it_other" });
     const sys = await h.ctx.db.auditLog.findFirstOrThrow({ where: { action: action("two") } });
-    expect(sys).toMatchObject({ actorType: "SYSTEM", actorId: null, targetId: null, targetName: null, details: null, ipAddress: null, userAgent: null, requestId: null });
+    expect(sys).toMatchObject({
+      actorType: "SYSTEM",
+      actorId: null,
+      targetId: null,
+      targetName: null,
+      details: null,
+      ipAddress: null,
+      userAgent: null,
+      requestId: null,
+    });
   });
 
   it("records failures with the error message and never throws", async () => {
-    await auditFailure(h.ctx.db, actor, { action: action("fail"), targetType: "it_thing", targetId, details: { step: "hydra" } }, new Error("boom ".repeat(200)));
+    await auditFailure(
+      h.ctx.db,
+      actor,
+      { action: action("fail"), targetType: "it_thing", targetId, details: { step: "hydra" } },
+      new Error("boom ".repeat(200)),
+    );
     const row = await h.ctx.db.auditLog.findFirstOrThrow({ where: { action: action("fail") } });
     expect(row.outcome).toBe("FAILURE");
     expect((row.details as { step: string; error: string }).step).toBe("hydra");
@@ -86,7 +100,10 @@ describe.skipIf(!integrationEnabled)("audit log", () => {
       await recordHistory(tx, actor, "API_RESOURCE", targetId, { name: "other type" }, "own sequence"),
     ]);
     expect(versions).toEqual([1, 2, 1]);
-    const rows = await h.ctx.db.configurationHistory.findMany({ where: { entityId: targetId }, orderBy: [{ entityType: "asc" }, { version: "asc" }] });
+    const rows = await h.ctx.db.configurationHistory.findMany({
+      where: { entityId: targetId },
+      orderBy: [{ entityType: "asc" }, { version: "asc" }],
+    });
     expect(rows.map((r) => [r.entityType, r.version, r.changeSummary, r.changedById, r.changedByEmail])).toEqual([
       ["SCOPE", 1, "first", actor.id, actor.email],
       ["SCOPE", 2, "second", actor.id, actor.email],
@@ -108,7 +125,22 @@ describe.skipIf(!integrationEnabled)("audit log", () => {
     expect(byTarget.body.items.map((i: { action: string }) => i.action)).toEqual([action("fail"), action("one")]);
     const item = byTarget.body.items[1];
     expect(Object.keys(item).sort()).toEqual(
-      ["action", "actorEmail", "actorId", "actorType", "createdAt", "details", "id", "ipAddress", "outcome", "requestId", "targetId", "targetName", "targetType", "userAgent"].sort(),
+      [
+        "action",
+        "actorEmail",
+        "actorId",
+        "actorType",
+        "createdAt",
+        "details",
+        "id",
+        "ipAddress",
+        "outcome",
+        "requestId",
+        "targetId",
+        "targetName",
+        "targetType",
+        "userAgent",
+      ].sort(),
     );
     expect(item.createdAt).toBe(new Date(base).toISOString());
 
@@ -135,7 +167,9 @@ describe.skipIf(!integrationEnabled)("audit log", () => {
     expect(from.body.items.map((i: { createdAt: string }) => i.createdAt)).toEqual([newest, middle]);
     const to = await admin.get(`/api/audit-logs?q=it_audit_${suffix}&to=${encodeURIComponent(middle)}`);
     expect(to.body.items.map((i: { createdAt: string }) => i.createdAt)).toEqual([middle, oldest]);
-    const both = await admin.get(`/api/audit-logs?q=it_audit_${suffix}&from=${encodeURIComponent(middle)}&to=${encodeURIComponent(middle)}`);
+    const both = await admin.get(
+      `/api/audit-logs?q=it_audit_${suffix}&from=${encodeURIComponent(middle)}&to=${encodeURIComponent(middle)}`,
+    );
     expect(both.body.total).toBe(1);
 
     const page2 = await admin.get(`/api/audit-logs?q=it_audit_${suffix}&page=2&pageSize=2`);

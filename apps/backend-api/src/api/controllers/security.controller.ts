@@ -22,7 +22,13 @@ export function securityController(
   sensitiveLimit: { limit: number; windowMs: number },
 ): Router {
   const r = Router();
-  const sensitive = rateLimit({ ...store, ...sensitiveLimit, standardHeaders: "draft-8", legacyHeaders: false, keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip ?? "") });
+  const sensitive = rateLimit({
+    ...store,
+    ...sensitiveLimit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip ?? ""),
+  });
 
   r.get("/keys", requirePermission("tokens:read"), async (_req, res) => res.json(await keys.list()));
   r.post("/keys/rotate", requirePermission("tokens:manage"), sensitive, async (req, res) => {
@@ -41,8 +47,12 @@ export function securityController(
     res.json({ ok: true });
   });
 
-  r.get("/sessions", requirePermission("tokens:read"), async (req, res) => res.json(await sessions.forSubject(parse(z.string().trim().min(1).max(200), req.query.subject))));
-  r.get("/identities", requirePermission("tokens:read"), async (req, res) => res.json(await sessions.searchIdentities(parse(z.string().trim().max(200).optional(), req.query.q))));
+  r.get("/sessions", requirePermission("tokens:read"), async (req, res) =>
+    res.json(await sessions.forSubject(parse(z.string().trim().min(1).max(200), req.query.subject))),
+  );
+  r.get("/identities", requirePermission("tokens:read"), async (req, res) =>
+    res.json(await sessions.searchIdentities(parse(z.string().trim().max(200).optional(), req.query.q))),
+  );
   r.post("/sessions/revoke", requirePermission("tokens:manage"), sensitive, async (req, res) => {
     const { subject, clientId, revokeLoginSessions } = parse(revokeSubjectSessionsSchema, req.body);
     await sessions.revoke(subject, clientId, revokeLoginSessions, actorOf(req));

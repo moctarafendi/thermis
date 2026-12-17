@@ -10,7 +10,13 @@ export class PrismaReconciliationRepository implements ReconciliationRepository 
 
   async listClients(): Promise<StoredClient[]> {
     const rows = await this.db.oAuthClient.findMany({ include: { application: { select: { id: true, name: true } } } });
-    return rows.map((c) => ({ id: c.id, hydraClientId: c.hydraClientId, applicationId: c.applicationId, applicationName: c.application.name, configHash: c.configHash }));
+    return rows.map((c) => ({
+      id: c.id,
+      hydraClientId: c.hydraClientId,
+      applicationId: c.applicationId,
+      applicationName: c.application.name,
+      configHash: c.configHash,
+    }));
   }
 
   async isKnownClient(hydraClientId: string): Promise<boolean> {
@@ -18,7 +24,10 @@ export class PrismaReconciliationRepository implements ReconciliationRepository 
   }
 
   async markSync(oauthClientId: string, status: SyncStatus, detail: string | null): Promise<void> {
-    await this.db.oAuthClient.update({ where: { id: oauthClientId }, data: { syncStatus: status, syncDetail: detail, lastSyncedAt: new Date() } });
+    await this.db.oAuthClient.update({
+      where: { id: oauthClientId },
+      data: { syncStatus: status, syncDetail: detail, lastSyncedAt: new Date() },
+    });
   }
 
   findStaleProvisioning(before: Date) {
@@ -30,7 +39,10 @@ export class PrismaReconciliationRepository implements ReconciliationRepository 
   }
 
   async lastWrittenClient(applicationId: string): Promise<Record<string, unknown> | undefined> {
-    const last = await this.db.configurationHistory.findFirst({ where: { entityType: "APPLICATION", entityId: applicationId }, orderBy: { version: "desc" } });
+    const last = await this.db.configurationHistory.findFirst({
+      where: { entityType: "APPLICATION", entityId: applicationId },
+      orderBy: { version: "desc" },
+    });
     return (last?.snapshot as { hydra?: Record<string, unknown> } | null)?.hydra;
   }
 
@@ -44,7 +56,10 @@ export class PrismaReconciliationRepository implements ReconciliationRepository 
   }
 
   async findApplication(applicationId: string) {
-    const app = await this.db.application.findUnique({ where: { id: applicationId }, include: { oauthClient: { select: { hydraClientId: true } } } });
+    const app = await this.db.application.findUnique({
+      where: { id: applicationId },
+      include: { oauthClient: { select: { hydraClientId: true } } },
+    });
     if (!app?.oauthClient) return null;
     return { id: app.id, name: app.name, version: app.version, hydraClientId: app.oauthClient.hydraClientId };
   }

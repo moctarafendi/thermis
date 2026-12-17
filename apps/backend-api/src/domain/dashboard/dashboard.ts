@@ -80,7 +80,10 @@ export function tokenFigures(stats: TokenStat[], buckets: string[]) {
     last24h: stats.reduce((a, s) => a + s.count, 0),
     denied24h: stats.reduce((a, s) => a + s.denied, 0),
     byGrantType,
-    series: buckets.map((bucket) => ({ bucket, count: stats.filter((s) => s.bucketStart.toISOString() === bucket).reduce((a, s) => a + s.count, 0) })),
+    series: buckets.map((bucket) => ({
+      bucket,
+      count: stats.filter((s) => s.bucketStart.toISOString() === bucket).reduce((a, s) => a + s.count, 0),
+    })),
   };
 }
 
@@ -95,13 +98,23 @@ export function tokenUsageRows(stats: TokenStat[], appByClient: Map<string, Appl
     const key = `${s.clientId}\u0000${s.grantType}`;
     const last = s.bucketStart.toISOString();
     const app = appByClient.get(s.clientId);
-    const row = grouped.get(key) ?? { clientId: s.clientId, applicationId: app?.id ?? null, applicationName: app?.name ?? null, grantType: s.grantType, count: 0, denied: 0, lastBucket: last };
+    const row = grouped.get(key) ?? {
+      clientId: s.clientId,
+      applicationId: app?.id ?? null,
+      applicationName: app?.name ?? null,
+      grantType: s.grantType,
+      count: 0,
+      denied: 0,
+      lastBucket: last,
+    };
     row.count += s.count;
     row.denied += s.denied;
     if (last > row.lastBucket) row.lastBucket = last;
     grouped.set(key, row);
   }
-  return [...grouped.values()].sort((a, b) => b.count - a.count || (a.applicationName ?? a.clientId).localeCompare(b.applicationName ?? b.clientId));
+  return [...grouped.values()].sort(
+    (a, b) => b.count - a.count || (a.applicationName ?? a.clientId).localeCompare(b.applicationName ?? b.clientId),
+  );
 }
 
 export function tokenUsageSeries(stats: TokenStat[], buckets: string[]) {

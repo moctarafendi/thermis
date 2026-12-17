@@ -14,7 +14,11 @@ export class TokenHookService {
   ) {}
 
   /** Decides on one token and counts it for the dashboard (denied or issued). */
-  async decide(clientId: string, grantType: string, session: HookSession): Promise<{ decision: TokenHookDecision; policy: ClientPolicy | null }> {
+  async decide(
+    clientId: string,
+    grantType: string,
+    session: HookSession,
+  ): Promise<{ decision: TokenHookDecision; policy: ClientPolicy | null }> {
     const policy = await this.policy(clientId);
     const decision = decideToken(policy, grantType, session);
     this.stats.record(clientId, grantType, decision.kind === "deny");
