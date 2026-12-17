@@ -53,6 +53,9 @@ async function fakeRedis({ password = "" } = {}) {
   };
   const server = net.createServer((s) => {
     sockets.add(s);
+    // Like Redis (TCP_NODELAY): with Nagle on, a reply written right after another waits for the
+    // client's delayed ACK, 40 ms on Linux, and a 40 ms command timeout then fails on CI runners.
+    s.setNoDelay(true);
     state.connections++;
     s.on("close", () => sockets.delete(s));
     s.on("error", () => {}); // a client that hangs up mid-reply (ECONNRESET) is normal here
