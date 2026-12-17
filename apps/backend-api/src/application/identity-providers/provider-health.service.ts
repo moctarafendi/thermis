@@ -17,7 +17,7 @@ import type { ProviderAdapter } from "../../domain/identity-providers/provider-a
 import { AppError } from "../../lib/errors.js";
 import { secretContext } from "./identity-provider-command.service.js";
 import type { IdentityProviderQueryService } from "./identity-provider-query.service.js";
-import type { DiscoveryResult, IdentityProviderRepository, OidcProviderProbe, SecretVault } from "./ports.js";
+import type { IdentityProviderRepository, OidcProviderProbe, SecretVault } from "./ports.js";
 import type { ProviderMetadataResolver } from "./provider-metadata.resolver.js";
 
 /** The relying-party settings a test runs with. */
