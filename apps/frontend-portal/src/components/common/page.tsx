@@ -11,7 +11,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-export function PageHeader({ title, description, actions, back }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; back?: { href: string; label: string } }) {
+export function PageHeader({
+  title,
+  description,
+  actions,
+  back,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  back?: { href: string; label: string };
+}) {
   return (
     <div className="mb-6 flex flex-col gap-4">
       {back && (
@@ -52,12 +62,26 @@ const STATUS_STYLES: Record<string, string> = {
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   return (
     <Badge variant="outline" className={cn("font-medium", STATUS_STYLES[status])}>
-      {label ?? status.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}
+      {label ??
+        status
+          .replace(/_/g, " ")
+          .toLowerCase()
+          .replace(/^\w/, (c) => c.toUpperCase())}
     </Badge>
   );
 }
 
-export function EmptyState({ title, description, action, icon: Icon = Inbox }: { title: string; description?: string; action?: ReactNode; icon?: typeof Inbox }) {
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon: Icon = Inbox,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  icon?: typeof Inbox;
+}) {
   return (
     <div className="flex flex-col items-center justify-center rounded-lg border border-dashed px-6 py-14 text-center">
       <Icon className="mb-3 size-8 text-muted-foreground" aria-hidden />
@@ -136,7 +160,19 @@ export function KeyValue({ items }: { items: { label: string; value: ReactNode; 
   );
 }
 
-export function Section({ title, description, children, actions, className }: { title: string; description?: ReactNode; children: ReactNode; actions?: ReactNode; className?: string }) {
+export function Section({
+  title,
+  description,
+  children,
+  actions,
+  className,
+}: {
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+}) {
   return (
     <section className={cn("rounded-lg border bg-card", className)}>
       <div className="flex flex-col justify-between gap-2 border-b px-5 py-4 sm:flex-row sm:items-center">

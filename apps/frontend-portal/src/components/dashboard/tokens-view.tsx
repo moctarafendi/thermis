@@ -30,8 +30,16 @@ export function TokensView() {
         description="Tokens issued by Hydra, counted by the token hook per application and grant type. Individual tokens are never stored, so this is the most detailed view available."
         actions={
           <Select value={hours} onValueChange={setHours}>
-            <SelectTrigger className="w-48" aria-label="Time window"><SelectValue /></SelectTrigger>
-            <SelectContent>{WINDOWS.map((w) => <SelectItem key={w.value} value={w.value}>{w.label}</SelectItem>)}</SelectContent>
+            <SelectTrigger className="w-48" aria-label="Time window">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {WINDOWS.map((w) => (
+                <SelectItem key={w.value} value={w.value}>
+                  {w.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
           </Select>
         }
       />
@@ -42,8 +50,18 @@ export function TokensView() {
       ) : (
         <div className="grid gap-6">
           <div className="grid grid-cols-2 gap-4 sm:max-w-md">
-            <Card><CardContent className="p-5"><div className="text-sm text-muted-foreground">Issued</div><div className="mt-1 text-3xl font-semibold tabular-nums">{d.total}</div></CardContent></Card>
-            <Card><CardContent className="p-5"><div className="text-sm text-muted-foreground">Denied by policy</div><div className="mt-1 text-3xl font-semibold tabular-nums">{d.denied}</div></CardContent></Card>
+            <Card>
+              <CardContent className="p-5">
+                <div className="text-sm text-muted-foreground">Issued</div>
+                <div className="mt-1 text-3xl font-semibold tabular-nums">{d.total}</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-5">
+                <div className="text-sm text-muted-foreground">Denied by policy</div>
+                <div className="mt-1 text-3xl font-semibold tabular-nums">{d.denied}</div>
+              </CardContent>
+            </Card>
           </div>
           {d.windowHours === 24 && (
             <Section title="Per hour" description="Last 24 hours">
@@ -76,13 +94,21 @@ export function TokensView() {
                     {d.rows.map((r) => (
                       <TableRow key={`${r.clientId}:${r.grantType}`}>
                         <TableCell className="text-sm">
-                          {r.applicationName && r.applicationId ? <Link href={`/applications/${r.applicationId}`} className="font-medium hover:underline">{r.applicationName}</Link> : <span className="font-medium">{r.applicationName ?? "Unknown application"}</span>}
+                          {r.applicationName && r.applicationId ? (
+                            <Link href={`/applications/${r.applicationId}`} className="font-medium hover:underline">
+                              {r.applicationName}
+                            </Link>
+                          ) : (
+                            <span className="font-medium">{r.applicationName ?? "Unknown application"}</span>
+                          )}
                           <div className="font-mono text-xs text-muted-foreground">{r.clientId}</div>
                         </TableCell>
                         <TableCell className="text-sm">{GRANT_TYPE_LABELS[r.grantType as GrantType] ?? humanize(r.grantType)}</TableCell>
                         <TableCell className="text-right tabular-nums">{r.count}</TableCell>
                         <TableCell className="text-right tabular-nums">{r.denied}</TableCell>
-                        <TableCell className="hidden whitespace-nowrap text-sm text-muted-foreground md:table-cell">{formatDate(r.lastBucket)}</TableCell>
+                        <TableCell className="hidden whitespace-nowrap text-sm text-muted-foreground md:table-cell">
+                          {formatDate(r.lastBucket)}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

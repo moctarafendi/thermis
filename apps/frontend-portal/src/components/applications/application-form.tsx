@@ -76,7 +76,10 @@ export function emptyApplication(type: ApplicationType = "WEB"): ApplicationInpu
 export function applyServerErrors(form: AppForm, details: { path: string; message: string }[]) {
   for (const d of details) {
     const path = d.path.replace(/\.(\d+)$/, "") as never;
-    form.setError(path, { type: "server", message: d.path.match(/\.(\d+)$/) ? `${d.message} (item ${Number(d.path.split(".").pop()) + 1})` : d.message });
+    form.setError(path, {
+      type: "server",
+      message: d.path.match(/\.(\d+)$/) ? `${d.message} (item ${Number(d.path.split(".").pop()) + 1})` : d.message,
+    });
   }
 }
 
@@ -98,14 +101,25 @@ export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: b
         <Field label="Application name" htmlFor="name" required error={e("general.name")}>
           <Input id="name" {...register("general.name")} placeholder="Customer Portal" aria-invalid={!!e("general.name")} />
         </Field>
-        <Field label="Application owner" htmlFor="owner" required error={e("general.owner")} hint="Team or person accountable for this application">
+        <Field
+          label="Application owner"
+          htmlFor="owner"
+          required
+          error={e("general.owner")}
+          hint="Team or person accountable for this application"
+        >
           <Input id="owner" {...register("general.owner")} placeholder="CRM Platform Team" />
         </Field>
       </div>
       <Field label="Description" htmlFor="description" error={e("general.description")}>
         <Textarea id="description" rows={3} {...register("general.description")} />
       </Field>
-      <Field label="Application type" required error={e("general.type")} hint={lockType ? "The type determines the client profile and cannot be changed after registration." : undefined}>
+      <Field
+        label="Application type"
+        required
+        error={e("general.type")}
+        hint={lockType ? "The type determines the client profile and cannot be changed after registration." : undefined}
+      >
         <Controller
           control={control}
           name="general.type"
@@ -129,7 +143,10 @@ export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: b
                   <Label
                     key={t}
                     htmlFor={`type-${t}`}
-                    className={cn("flex cursor-pointer items-start gap-3 rounded-lg border p-4 font-normal has-[:checked]:border-primary has-[:checked]:bg-primary/5", lockType && "cursor-not-allowed opacity-70")}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-3 rounded-lg border p-4 font-normal has-[:checked]:border-primary has-[:checked]:bg-primary/5",
+                      lockType && "cursor-not-allowed opacity-70",
+                    )}
                   >
                     <RadioGroupItem id={`type-${t}`} value={t} className="mt-0.5" />
                     <span>
@@ -161,14 +178,27 @@ export function GeneralSection({ form, lockType }: { form: AppForm; lockType?: b
             name="general.environment"
             render={({ field }) => (
               <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger aria-label="Environment"><SelectValue /></SelectTrigger>
-                <SelectContent>{ENVIRONMENTS.map((env) => <SelectItem key={env} value={env}>{humanize(env.toLowerCase())}</SelectItem>)}</SelectContent>
+                <SelectTrigger aria-label="Environment">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ENVIRONMENTS.map((env) => (
+                    <SelectItem key={env} value={env}>
+                      {humanize(env.toLowerCase())}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             )}
           />
         </Field>
       </div>
-      <Field label="Application logo URL" htmlFor="logo" error={e("general.logoUrl")} hint="Optional. Shown on the sign-in and consent screens. Must be https.">
+      <Field
+        label="Application logo URL"
+        htmlFor="logo"
+        error={e("general.logoUrl")}
+        hint="Optional. Shown on the sign-in and consent screens. Must be https."
+      >
         <Input id="logo" {...register("general.logoUrl")} placeholder="https://cdn.example.com/logo.png" />
       </Field>
     </div>
@@ -183,7 +213,17 @@ const formatJwks = (v: unknown) => (v ? JSON.stringify(v, null, 2) : "");
  * JSON editor for the inline JWKS. The text being typed (possibly not valid JSON yet) lives here;
  * when the form value changes from outside (reset, Discard, reload) the text is rebuilt from it.
  */
-function JwksInput({ value, onChange, onValid, onInvalid }: { value: unknown; onChange: (v: unknown) => void; onValid: () => void; onInvalid: () => void }) {
+function JwksInput({
+  value,
+  onChange,
+  onValid,
+  onInvalid,
+}: {
+  value: unknown;
+  onChange: (v: unknown) => void;
+  onValid: () => void;
+  onInvalid: () => void;
+}) {
   const [text, setText] = useState(() => formatJwks(value));
   // The form value the text currently stands for, compared as JSON (the form may hand back a copy).
   const json = JSON.stringify(value ?? null);
@@ -246,15 +286,26 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
             name="oauth.tokenEndpointAuthMethod"
             render={({ field }) => (
               <Select value={field.value} onValueChange={field.onChange} disabled={profile.authMethods.length === 1}>
-                <SelectTrigger aria-label="Client authentication method"><SelectValue /></SelectTrigger>
-                <SelectContent>{profile.authMethods.map((m) => <SelectItem key={m} value={m}>{AUTH_METHOD_LABELS[m]}</SelectItem>)}</SelectContent>
+                <SelectTrigger aria-label="Client authentication method">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {profile.authMethods.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {AUTH_METHOD_LABELS[m]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             )}
           />
         </Field>
       </div>
       {profile.clientType === "PUBLIC" && (
-        <Hint>Single page and native applications are public clients: they never receive a client secret and must use Authorization Code with PKCE (S256). Hydra enforces PKCE for public clients globally.</Hint>
+        <Hint>
+          Single page and native applications are public clients: they never receive a client secret and must use Authorization Code with
+          PKCE (S256). Hydra enforces PKCE for public clients globally.
+        </Hint>
       )}
 
       {method === "private_key_jwt" && (
@@ -265,20 +316,37 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
               name="oauth.tokenEndpointAuthSigningAlg"
               render={({ field }) => (
                 <Select value={field.value ?? ""} onValueChange={field.onChange}>
-                  <SelectTrigger aria-label="Signing algorithm"><SelectValue placeholder="Select algorithm" /></SelectTrigger>
-                  <SelectContent>{JWT_SIGNING_ALGS.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}</SelectContent>
+                  <SelectTrigger aria-label="Signing algorithm">
+                    <SelectValue placeholder="Select algorithm" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {JWT_SIGNING_ALGS.map((a) => (
+                      <SelectItem key={a} value={a}>
+                        {a}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
               )}
             />
           </Field>
-          <Field label="JWKS URI" htmlFor="jwksUri" error={e("oauth.jwksUri")} hint="Where Hydra fetches the client's public keys. Leave empty to paste a JWKS instead.">
+          <Field
+            label="JWKS URI"
+            htmlFor="jwksUri"
+            error={e("oauth.jwksUri")}
+            hint="Where Hydra fetches the client's public keys. Leave empty to paste a JWKS instead."
+          >
             <Input id="jwksUri" {...register("oauth.jwksUri")} placeholder="https://app.example.com/.well-known/jwks.json" />
           </Field>
           <Controller
             control={control}
             name="oauth.jwks"
             render={({ field, fieldState }) => (
-              <Field label="Inline public JWKS" error={fieldState.error?.message ?? e("oauth.jwks")} hint="Public keys only. Private key parameters are rejected.">
+              <Field
+                label="Inline public JWKS"
+                error={fieldState.error?.message ?? e("oauth.jwks")}
+                hint="Public keys only. Private key parameters are rejected."
+              >
                 <JwksInput
                   value={field.value}
                   onChange={field.onChange}
@@ -300,7 +368,11 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
                 <Checkbox
                   checked={grants.includes(g)}
                   disabled={required}
-                  onCheckedChange={(c) => setValue("oauth.grantTypes", c ? [...grants, g] : grants.filter((x) => x !== g), { shouldValidate: formState.isSubmitted })}
+                  onCheckedChange={(c) =>
+                    setValue("oauth.grantTypes", c ? [...grants, g] : grants.filter((x) => x !== g), {
+                      shouldValidate: formState.isSubmitted,
+                    })
+                  }
                 />
                 {GRANT_TYPE_LABELS[g]}
                 {required && <span className="text-xs text-muted-foreground">(required)</span>}
@@ -316,8 +388,24 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
             control={control}
             name="oauth.redirectUris"
             render={({ field }) => (
-              <Field label="Redirect URIs" htmlFor="redirect" required error={e("oauth.redirectUris")} hint={type === "NATIVE" ? "https, loopback (http://127.0.0.1:port) or reverse-domain private-use scheme (com.example.app:/callback)." : "Exact match. https required (http://localhost allowed outside Production). No wildcards or fragments."}>
-                <StringListInput id="redirect" value={field.value ?? []} onChange={field.onChange} placeholder="https://app.example.com/auth/callback" validate={(v) => checkRedirectUri(v, type, environment).reason ?? null} />
+              <Field
+                label="Redirect URIs"
+                htmlFor="redirect"
+                required
+                error={e("oauth.redirectUris")}
+                hint={
+                  type === "NATIVE"
+                    ? "https, loopback (http://127.0.0.1:port) or reverse-domain private-use scheme (com.example.app:/callback)."
+                    : "Exact match. https required (http://localhost allowed outside Production). No wildcards or fragments."
+                }
+              >
+                <StringListInput
+                  id="redirect"
+                  value={field.value ?? []}
+                  onChange={field.onChange}
+                  placeholder="https://app.example.com/auth/callback"
+                  validate={(v) => checkRedirectUri(v, type, environment).reason ?? null}
+                />
               </Field>
             )}
           />
@@ -326,7 +414,13 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
             name="oauth.postLogoutRedirectUris"
             render={({ field }) => (
               <Field label="Post-logout redirect URIs" htmlFor="postlogout" error={e("oauth.postLogoutRedirectUris")}>
-                <StringListInput id="postlogout" value={field.value ?? []} onChange={field.onChange} placeholder="https://app.example.com/" validate={(v) => checkRedirectUri(v, type, environment).reason ?? null} />
+                <StringListInput
+                  id="postlogout"
+                  value={field.value ?? []}
+                  onChange={field.onChange}
+                  placeholder="https://app.example.com/"
+                  validate={(v) => checkRedirectUri(v, type, environment).reason ?? null}
+                />
               </Field>
             )}
           />
@@ -337,8 +431,19 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
           control={control}
           name="oauth.allowedCorsOrigins"
           render={({ field }) => (
-            <Field label="Allowed CORS origins" htmlFor="cors" error={e("oauth.allowedCorsOrigins")} hint="Origins allowed to call Hydra's token endpoint from the browser.">
-              <StringListInput id="cors" value={field.value ?? []} onChange={field.onChange} placeholder="https://app.example.com" validate={(v) => checkCorsOrigin(v, environment).reason ?? null} />
+            <Field
+              label="Allowed CORS origins"
+              htmlFor="cors"
+              error={e("oauth.allowedCorsOrigins")}
+              hint="Origins allowed to call Hydra's token endpoint from the browser."
+            >
+              <StringListInput
+                id="cors"
+                value={field.value ?? []}
+                onChange={field.onChange}
+                placeholder="https://app.example.com"
+                validate={(v) => checkCorsOrigin(v, environment).reason ?? null}
+              />
             </Field>
           )}
         />
@@ -359,7 +464,10 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
                     {identityScopes.map((s) => (
                       <Label key={s.id} className="flex items-start gap-2 font-normal">
                         <Checkbox checked={value.includes(s.name)} onCheckedChange={(c) => toggle(s.name, !!c)} className="mt-0.5" />
-                        <span><span className="font-mono text-xs">{s.name}</span><span className="block text-xs text-muted-foreground">{s.displayName}</span></span>
+                        <span>
+                          <span className="font-mono text-xs">{s.name}</span>
+                          <span className="block text-xs text-muted-foreground">{s.displayName}</span>
+                        </span>
                       </Label>
                     ))}
                   </div>
@@ -370,7 +478,12 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
                   {resourceScopes.map((s) => (
                     <Label key={s.id} className="flex items-start gap-2 font-normal">
                       <Checkbox checked={value.includes(s.name)} onCheckedChange={(c) => toggle(s.name, !!c)} className="mt-0.5" />
-                      <span><span className="font-mono text-xs">{s.name}</span><span className="block text-xs text-muted-foreground">{s.displayName} · {s.apiResourceName}</span></span>
+                      <span>
+                        <span className="font-mono text-xs">{s.name}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {s.displayName} · {s.apiResourceName}
+                        </span>
+                      </span>
                     </Label>
                   ))}
                 </div>
@@ -386,12 +499,24 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
         render={({ field }) => {
           const value: string[] = field.value ?? [];
           return (
-            <Field label="Allowed audiences" error={e("oauth.audiences")} hint="API resources this client may request access tokens for (Hydra client audience).">
+            <Field
+              label="Allowed audiences"
+              error={e("oauth.audiences")}
+              hint="API resources this client may request access tokens for (Hydra client audience)."
+            >
               <div className="grid gap-2 sm:grid-cols-2">
                 {(resources.data ?? []).map((r) => (
                   <Label key={r.id} className={cn("flex items-start gap-2 rounded-md border p-3 font-normal", !r.enabled && "opacity-60")}>
-                    <Checkbox checked={value.includes(r.id)} disabled={!r.enabled} onCheckedChange={(c) => field.onChange(c ? [...value, r.id] : value.filter((x) => x !== r.id))} className="mt-0.5" />
-                    <span className="min-w-0"><span className="block text-sm">{r.name}</span><span className="block break-all font-mono text-xs text-muted-foreground">{r.audience}</span></span>
+                    <Checkbox
+                      checked={value.includes(r.id)}
+                      disabled={!r.enabled}
+                      onCheckedChange={(c) => field.onChange(c ? [...value, r.id] : value.filter((x) => x !== r.id))}
+                      className="mt-0.5"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm">{r.name}</span>
+                      <span className="block break-all font-mono text-xs text-muted-foreground">{r.audience}</span>
+                    </span>
                   </Label>
                 ))}
               </div>
@@ -407,7 +532,12 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
             name="oauth.requireConsent"
             render={({ field }) => (
               <Label className="flex items-start justify-between gap-4 rounded-lg border p-4 font-normal">
-                <span><span className="block font-medium">Require user consent</span><span className="block text-xs text-muted-foreground">Turn off only for first-party applications (Hydra skip_consent).</span></span>
+                <span>
+                  <span className="block font-medium">Require user consent</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Turn off only for first-party applications (Hydra skip_consent).
+                  </span>
+                </span>
                 <Switch checked={!!field.value} onCheckedChange={field.onChange} />
               </Label>
             )}
@@ -417,7 +547,14 @@ export function OAuthSection({ form, clientId }: { form: AppForm; clientId?: str
             name="oauth.requirePkce"
             render={({ field }) => (
               <Label className="flex items-start justify-between gap-4 rounded-lg border p-4 font-normal">
-                <span><span className="block font-medium">Require PKCE (S256)</span><span className="block text-xs text-muted-foreground">{profile.pkce === "always" ? "Always required for public clients." : "Enforced by the Thermis login app for this confidential client."}</span></span>
+                <span>
+                  <span className="block font-medium">Require PKCE (S256)</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {profile.pkce === "always"
+                      ? "Always required for public clients."
+                      : "Enforced by the Thermis login app for this confidential client."}
+                  </span>
+                </span>
                 <Switch checked={!!field.value} disabled={profile.pkce === "always"} onCheckedChange={field.onChange} />
               </Label>
             )}
@@ -438,13 +575,24 @@ export function ProvidersSection({ form }: { form: AppForm }) {
   const def = useWatch({ control, name: "identityProviders.defaultProviderId" });
   const fallback = useWatch({ control, name: "identityProviders.unknownDomainProviderId" });
   if (type === "M2M") {
-    return <Hint>Machine-to-machine applications authenticate with their own credentials and never sign users in, so no identity provider is assigned.</Hint>;
+    return (
+      <Hint>
+        Machine-to-machine applications authenticate with their own credentials and never sign users in, so no identity provider is
+        assigned.
+      </Hint>
+    );
   }
   const available = (providers.data ?? []).filter((p) => p.status !== "DISABLED");
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-muted-foreground">Users of this application can sign in with any of the selected providers. Only active providers are shown on the sign-in page.</p>
-      {errAt(formState.errors, "identityProviders.providerIds") && <p className="text-sm text-destructive" role="alert">{errAt(formState.errors, "identityProviders.providerIds")}</p>}
+      <p className="text-sm text-muted-foreground">
+        Users of this application can sign in with any of the selected providers. Only active providers are shown on the sign-in page.
+      </p>
+      {errAt(formState.errors, "identityProviders.providerIds") && (
+        <p className="text-sm text-destructive" role="alert">
+          {errAt(formState.errors, "identityProviders.providerIds")}
+        </p>
+      )}
       <div className="grid gap-3 md:grid-cols-2">
         {available.map((p) => {
           const on = selected.includes(p.id);
@@ -454,19 +602,35 @@ export function ProvidersSection({ form }: { form: AppForm }) {
                 id={`idp-${p.id}`}
                 checked={on}
                 onCheckedChange={(c) => {
-                  const next = toggleProvider({ providerIds: selected, defaultProviderId: def, unknownDomainProviderId: fallback }, p.id, !!c);
+                  const next = toggleProvider(
+                    { providerIds: selected, defaultProviderId: def, unknownDomainProviderId: fallback },
+                    p.id,
+                    !!c,
+                  );
                   form.setValue("identityProviders.providerIds", next.providerIds, { shouldValidate: formState.isSubmitted });
                   if (next.defaultProviderId !== def) form.setValue("identityProviders.defaultProviderId", next.defaultProviderId);
-                  if (next.unknownDomainProviderId !== fallback) form.setValue("identityProviders.unknownDomainProviderId", next.unknownDomainProviderId, { shouldDirty: true });
+                  if (next.unknownDomainProviderId !== fallback)
+                    form.setValue("identityProviders.unknownDomainProviderId", next.unknownDomainProviderId, { shouldDirty: true });
                 }}
                 className="mt-0.5"
               />
               <label htmlFor={`idp-${p.id}`} className="min-w-0 flex-1 cursor-pointer">
-                <span className="flex flex-wrap items-center gap-2 font-medium">{p.name} <StatusBadge status={p.status} /></span>
-                <span className="block text-xs text-muted-foreground">{PROVIDER_TYPE_LABELS[p.type]}{p.tenant ? ` · ${p.tenant}` : ""}</span>
+                <span className="flex flex-wrap items-center gap-2 font-medium">
+                  {p.name} <StatusBadge status={p.status} />
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {PROVIDER_TYPE_LABELS[p.type]}
+                  {p.tenant ? ` · ${p.tenant}` : ""}
+                </span>
                 {on && (
                   <span className="mt-2 flex items-center gap-2 text-xs">
-                    <input type="radio" name="default-idp" id={`def-${p.id}`} checked={def === p.id} onChange={() => form.setValue("identityProviders.defaultProviderId", p.id)} />
+                    <input
+                      type="radio"
+                      name="default-idp"
+                      id={`def-${p.id}`}
+                      checked={def === p.id}
+                      onChange={() => form.setValue("identityProviders.defaultProviderId", p.id)}
+                    />
                     <span>Default (highlighted on the sign-in page)</span>
                   </span>
                 )}
@@ -484,13 +648,19 @@ export function ProvidersSection({ form }: { form: AppForm }) {
       >
         <Select
           value={fallback ?? NO_FALLBACK}
-          onValueChange={(v) => form.setValue("identityProviders.unknownDomainProviderId", v === NO_FALLBACK ? undefined : v, { shouldDirty: true })}
+          onValueChange={(v) =>
+            form.setValue("identityProviders.unknownDomainProviderId", v === NO_FALLBACK ? undefined : v, { shouldDirty: true })
+          }
         >
-          <SelectTrigger aria-label="Unknown e-mail domains go to"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Unknown e-mail domains go to">
+            <SelectValue />
+          </SelectTrigger>
           <SelectContent>
             <SelectItem value={NO_FALLBACK}>— (local accounts or error)</SelectItem>
             {unknownDomainCandidates(available, selected).map((p) => (
-              <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -504,14 +674,31 @@ const NO_FALLBACK = "none";
 
 // ─────────────────────────────── Step 4 ───────────────────────────────
 
-function TtlInput({ form, name, label, policyValue, limits }: { form: AppForm; name: "token.accessTokenTtl" | "token.idTokenTtl" | "token.refreshTokenTtl"; label: string; policyValue?: number; limits: { min: number; max: number } }) {
+function TtlInput({
+  form,
+  name,
+  label,
+  policyValue,
+  limits,
+}: {
+  form: AppForm;
+  name: "token.accessTokenTtl" | "token.idTokenTtl" | "token.refreshTokenTtl";
+  label: string;
+  policyValue?: number;
+  limits: { min: number; max: number };
+}) {
   const { control, formState } = form;
   return (
     <Controller
       control={control}
       name={name}
       render={({ field }) => (
-        <Field label={label} htmlFor={name} error={errAt(formState.errors, name)} hint={`Policy default: ${formatDuration(policyValue)} · allowed ${formatDuration(limits.min)}–${formatDuration(limits.max)}`}>
+        <Field
+          label={label}
+          htmlFor={name}
+          error={errAt(formState.errors, name)}
+          hint={`Policy default: ${formatDuration(policyValue)} · allowed ${formatDuration(limits.min)}–${formatDuration(limits.max)}`}
+        >
           <div className="flex items-center gap-2">
             <Input
               id={name}
@@ -541,8 +728,16 @@ function ClaimValue({ form, index }: { form: AppForm; index: number }) {
       render={({ field }) =>
         source === "USER_CLAIM" ? (
           <Select value={field.value} onValueChange={field.onChange}>
-            <SelectTrigger aria-label="Source user claim"><SelectValue placeholder="Profile claim" /></SelectTrigger>
-            <SelectContent>{PROFILE_CLAIMS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+            <SelectTrigger aria-label="Source user claim">
+              <SelectValue placeholder="Profile claim" />
+            </SelectTrigger>
+            <SelectContent>
+              {PROFILE_CLAIMS.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {c}
+                </SelectItem>
+              ))}
+            </SelectContent>
           </Select>
         ) : (
           <Input value={field.value} onChange={field.onChange} placeholder="value" />
@@ -559,7 +754,10 @@ export function TokenSection({ form }: { form: AppForm }) {
   const type = useWatch({ control, name: "general.type" });
   const grants = useWatch({ control, name: "oauth.grantTypes" }) ?? [];
   const claims = useFieldArray({ control, name: "token.claims" });
-  const policy = useMemo(() => (policies.data ?? []).find((p) => p.id === policyId) ?? (policies.data ?? []).find((p) => p.system), [policies.data, policyId]);
+  const policy = useMemo(
+    () => (policies.data ?? []).find((p) => p.id === policyId) ?? (policies.data ?? []).find((p) => p.system),
+    [policies.data, policyId],
+  );
   const isM2M = type === "M2M";
   const e = (p: string) => errAt(formState.errors, p);
   return (
@@ -570,7 +768,9 @@ export function TokenSection({ form }: { form: AppForm }) {
           name="token.tokenPolicyId"
           render={({ field }) => (
             <Select value={field.value ?? policy?.id ?? ""} onValueChange={field.onChange}>
-              <SelectTrigger aria-label="Token policy"><SelectValue placeholder="Default policy" /></SelectTrigger>
+              <SelectTrigger aria-label="Token policy">
+                <SelectValue placeholder="Default policy" />
+              </SelectTrigger>
               <SelectContent>
                 {(policies.data ?? []).map((p) => (
                   <SelectItem key={p.id} value={p.id}>
@@ -583,19 +783,52 @@ export function TokenSection({ form }: { form: AppForm }) {
         />
       </Field>
       <div className="grid gap-5 md:grid-cols-3">
-        <TtlInput form={form} name="token.accessTokenTtl" label="Access token lifetime" policyValue={isM2M ? policy?.clientCredentialsTtl : policy?.accessTokenTtl} limits={TTL_LIMITS.accessTokenTtl} />
-        {!isM2M && <TtlInput form={form} name="token.idTokenTtl" label="ID token lifetime" policyValue={policy?.idTokenTtl} limits={TTL_LIMITS.idTokenTtl} />}
-        {!isM2M && grants.includes("refresh_token") && <TtlInput form={form} name="token.refreshTokenTtl" label="Refresh token lifetime" policyValue={policy?.refreshTokenTtl} limits={TTL_LIMITS.refreshTokenTtl} />}
+        <TtlInput
+          form={form}
+          name="token.accessTokenTtl"
+          label="Access token lifetime"
+          policyValue={isM2M ? policy?.clientCredentialsTtl : policy?.accessTokenTtl}
+          limits={TTL_LIMITS.accessTokenTtl}
+        />
+        {!isM2M && (
+          <TtlInput
+            form={form}
+            name="token.idTokenTtl"
+            label="ID token lifetime"
+            policyValue={policy?.idTokenTtl}
+            limits={TTL_LIMITS.idTokenTtl}
+          />
+        )}
+        {!isM2M && grants.includes("refresh_token") && (
+          <TtlInput
+            form={form}
+            name="token.refreshTokenTtl"
+            label="Refresh token lifetime"
+            policyValue={policy?.refreshTokenTtl}
+            limits={TTL_LIMITS.refreshTokenTtl}
+          />
+        )}
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Access token format" hint="Opaque tokens are validated by introspection; JWT tokens can be validated offline against the JWKS but cannot be revoked before expiry.">
+        <Field
+          label="Access token format"
+          hint="Opaque tokens are validated by introspection; JWT tokens can be validated offline against the JWKS but cannot be revoked before expiry."
+        >
           <Controller
             control={control}
             name="token.accessTokenStrategy"
             render={({ field }) => (
               <Select value={field.value ?? policy?.accessTokenStrategy ?? "opaque"} onValueChange={field.onChange}>
-                <SelectTrigger aria-label="Access token format"><SelectValue /></SelectTrigger>
-                <SelectContent>{ACCESS_TOKEN_STRATEGIES.map((s) => <SelectItem key={s} value={s}>{s === "jwt" ? "JWT" : "Opaque"}</SelectItem>)}</SelectContent>
+                <SelectTrigger aria-label="Access token format">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ACCESS_TOKEN_STRATEGIES.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {s === "jwt" ? "JWT" : "Opaque"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             )}
           />
@@ -608,7 +841,10 @@ export function TokenSection({ form }: { form: AppForm }) {
               <Label className="flex items-start justify-between gap-4 rounded-lg border p-4 font-normal">
                 <span>
                   <span className="block font-medium">Issue refresh tokens</span>
-                  <span className="block text-xs text-muted-foreground">Hydra always rotates refresh tokens on use. Within 30 seconds the old token may be used once more (a retry); any other reuse revokes the session. The grace period is a global Hydra setting.</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Hydra always rotates refresh tokens on use. Within 30 seconds the old token may be used once more (a retry); any other
+                    reuse revokes the session. The grace period is a global Hydra setting.
+                  </span>
                 </span>
                 <Switch checked={field.value ?? policy?.issueRefreshToken ?? true} onCheckedChange={field.onChange} />
               </Label>
@@ -622,14 +858,23 @@ export function TokenSection({ form }: { form: AppForm }) {
           <div>
             <div className="text-sm font-medium">Custom token claims</div>
             <p className="text-xs text-muted-foreground">
-              {isM2M ? "Added to access tokens by the Hydra token hook." : "Added at consent by the Thermis login app. User claims are copied from the mapped user profile."}
+              {isM2M
+                ? "Added to access tokens by the Hydra token hook."
+                : "Added at consent by the Thermis login app. User claims are copied from the mapped user profile."}
             </p>
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={() => claims.append({ claimName: "", source: "STATIC", value: "", target: isM2M ? "ACCESS_TOKEN" : "BOTH" })}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => claims.append({ claimName: "", source: "STATIC", value: "", target: isM2M ? "ACCESS_TOKEN" : "BOTH" })}
+          >
             <Plus className="size-4" /> Add claim
           </Button>
         </div>
-        {claims.fields.length === 0 && <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">No custom claims.</p>}
+        {claims.fields.length === 0 && (
+          <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">No custom claims.</p>
+        )}
         {claims.fields.map((f, i) => (
           <div key={f.id} className="grid items-start gap-3 rounded-lg border p-3 md:grid-cols-[1fr_150px_1fr_160px_auto]">
             <Field label="Claim name" htmlFor={`claim-${i}`} error={e(`token.claims.${i}.claimName`)}>
@@ -648,8 +893,16 @@ export function TokenSection({ form }: { form: AppForm }) {
                       form.setValue(`token.claims.${i}.value`, "");
                     }}
                   >
-                    <SelectTrigger aria-label="Claim source"><SelectValue /></SelectTrigger>
-                    <SelectContent>{CLAIM_SOURCES.filter((s) => !isM2M || s === "STATIC").map((s) => <SelectItem key={s} value={s}>{s === "STATIC" ? "Static value" : "User claim"}</SelectItem>)}</SelectContent>
+                    <SelectTrigger aria-label="Claim source">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CLAIM_SOURCES.filter((s) => !isM2M || s === "STATIC").map((s) => (
+                        <SelectItem key={s} value={s}>
+                          {s === "STATIC" ? "Static value" : "User claim"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
                   </Select>
                 )}
               />
@@ -663,8 +916,16 @@ export function TokenSection({ form }: { form: AppForm }) {
                 name={`token.claims.${i}.target`}
                 render={({ field }) => (
                   <Select value={field.value ?? "BOTH"} onValueChange={field.onChange}>
-                    <SelectTrigger aria-label="Target token"><SelectValue /></SelectTrigger>
-                    <SelectContent>{CLAIM_TARGETS.filter((t) => !isM2M || t === "ACCESS_TOKEN").map((t) => <SelectItem key={t} value={t}>{humanize(t.toLowerCase())}</SelectItem>)}</SelectContent>
+                    <SelectTrigger aria-label="Target token">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CLAIM_TARGETS.filter((t) => !isM2M || t === "ACCESS_TOKEN").map((t) => (
+                        <SelectItem key={t} value={t}>
+                          {humanize(t.toLowerCase())}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
                   </Select>
                 )}
               />

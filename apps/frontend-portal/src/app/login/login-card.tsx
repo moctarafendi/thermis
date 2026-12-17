@@ -37,7 +37,9 @@ export function LoginCard() {
         <Button asChild size="lg">
           <a href={`/api/auth/login?returnTo=${encodeURIComponent(safeReturn)}`}>Sign in with single sign-on</a>
         </Button>
-        <p className="text-center text-xs text-muted-foreground">Administrators authenticate through the same identity platform they manage.</p>
+        <p className="text-center text-xs text-muted-foreground">
+          Administrators authenticate through the same identity platform they manage.
+        </p>
       </CardContent>
     </Card>
   );

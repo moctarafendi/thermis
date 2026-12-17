@@ -86,6 +86,7 @@ export function splitSaveResult(res: ApplicationDetail | IssuedCredentials): {
   application: ApplicationDetail;
   issued: { clientId: string; clientSecret: string | null } | null;
 } {
-  if ("clientId" in res && "application" in res) return { application: res.application, issued: { clientId: res.clientId, clientSecret: res.clientSecret } };
+  if ("clientId" in res && "application" in res)
+    return { application: res.application, issued: { clientId: res.clientId, clientSecret: res.clientSecret } };
   return { application: res as ApplicationDetail, issued: null };
 }

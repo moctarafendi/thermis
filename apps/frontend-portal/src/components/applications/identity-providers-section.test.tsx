@@ -14,7 +14,12 @@ const provider = (id: string, name: string, type: string) => ({ id, name, type, 
 vi.mock("@/lib/queries", async (original) => ({
   ...(await original<typeof import("@/lib/queries")>()),
   useProviders: () => ({
-    data: [provider(LOCAL, "Local accounts", "LOCAL"), provider(B2C, "Vendors B2C", "AZURE_AD_B2C"), provider(ENTRA, "Astra Entra", "ENTRA_ID"), provider(OTHER, "Other OIDC", "GENERIC_OIDC")],
+    data: [
+      provider(LOCAL, "Local accounts", "LOCAL"),
+      provider(B2C, "Vendors B2C", "AZURE_AD_B2C"),
+      provider(ENTRA, "Astra Entra", "ENTRA_ID"),
+      provider(OTHER, "Other OIDC", "GENERIC_OIDC"),
+    ],
   }),
 }));
 
@@ -29,7 +34,8 @@ function withForm(providers: ApplicationInput["identityProviders"]) {
   return ref as { form: AppForm };
 }
 
-const openFallbackSelect = () => fireEvent.keyDown(screen.getByRole("combobox", { name: "Unknown e-mail domains go to" }), { key: "ArrowDown" });
+const openFallbackSelect = () =>
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Unknown e-mail domains go to" }), { key: "ArrowDown" });
 
 describe("ProvidersSection: unknown-domain provider", () => {
   it("offers only checked, non-local providers as unknown-domain provider", async () => {
@@ -56,7 +62,11 @@ describe("ProvidersSection: unknown-domain provider", () => {
     expect(form.getValues("identityProviders.unknownDomainProviderId")).toBeUndefined();
 
     // The detail page edits the stored application: the setting must survive a save from there.
-    const detail = { identityProviders: { providerIds: [LOCAL, B2C], unknownDomainProviderId: B2C, providers: [] } } as unknown as ApplicationDetail;
-    expect(toInput({ ...detail, general: {}, oauth: {}, token: {} } as ApplicationDetail).identityProviders?.unknownDomainProviderId).toBe(B2C);
+    const detail = {
+      identityProviders: { providerIds: [LOCAL, B2C], unknownDomainProviderId: B2C, providers: [] },
+    } as unknown as ApplicationDetail;
+    expect(toInput({ ...detail, general: {}, oauth: {}, token: {} } as ApplicationDetail).identityProviders?.unknownDomainProviderId).toBe(
+      B2C,
+    );
   });
 });

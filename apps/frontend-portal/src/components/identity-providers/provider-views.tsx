@@ -26,10 +26,26 @@ export function ProviderList() {
       <PageHeader
         title="Identity providers"
         description="Upstream identity providers the Thermis login app federates with. Hydra issues the final tokens."
-        actions={<Can perm="identity-providers:write"><Button asChild><Link href="/identity-providers/new"><Plus className="size-4" /> Add provider</Link></Button></Can>}
+        actions={
+          <Can perm="identity-providers:write">
+            <Button asChild>
+              <Link href="/identity-providers/new">
+                <Plus className="size-4" /> Add provider
+              </Link>
+            </Button>
+          </Can>
+        }
       />
-      {q.isError ? <ErrorState error={q.error} retry={() => q.refetch()} /> : !q.data ? <LoadingRows /> : q.data.length === 0 ? (
-        <EmptyState icon={Fingerprint} title="No identity providers" description="Add Microsoft Entra ID, Azure AD B2C, Entra External ID or any OpenID Connect provider." />
+      {q.isError ? (
+        <ErrorState error={q.error} retry={() => q.refetch()} />
+      ) : !q.data ? (
+        <LoadingRows />
+      ) : q.data.length === 0 ? (
+        <EmptyState
+          icon={Fingerprint}
+          title="No identity providers"
+          description="Add Microsoft Entra ID, Azure AD B2C, Entra External ID or any OpenID Connect provider."
+        />
       ) : (
         <div className="overflow-hidden rounded-lg border">
           <Table>
@@ -47,13 +63,26 @@ export function ProviderList() {
               {q.data.map((p) => (
                 <TableRow key={p.id} className="cursor-pointer" onClick={() => router.push(`/identity-providers/${p.id}`)}>
                   <TableCell>
-                    <Link href={`/identity-providers/${p.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>{p.name}</Link>
+                    <Link href={`/identity-providers/${p.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                      {p.name}
+                    </Link>
                     <div className="text-xs text-muted-foreground">{p.tenant || p.slug}</div>
                   </TableCell>
                   <TableCell className="text-sm">{PROVIDER_TYPE_LABELS[p.type]}</TableCell>
-                  <TableCell className="hidden max-w-64 truncate font-mono text-xs lg:table-cell" title={p.issuer ?? ""}>{p.issuer ?? "—"}</TableCell>
-                  <TableCell><StatusBadge status={p.status} /></TableCell>
-                  <TableCell><div className="flex flex-col items-start gap-0.5"><StatusBadge status={p.healthStatus} /><span className="text-xs text-muted-foreground">{p.lastHealthCheckAt ? relativeTime(p.lastHealthCheckAt) : "never tested"}</span></div></TableCell>
+                  <TableCell className="hidden max-w-64 truncate font-mono text-xs lg:table-cell" title={p.issuer ?? ""}>
+                    {p.issuer ?? "—"}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={p.status} />
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-col items-start gap-0.5">
+                      <StatusBadge status={p.healthStatus} />
+                      <span className="text-xs text-muted-foreground">
+                        {p.lastHealthCheckAt ? relativeTime(p.lastHealthCheckAt) : "never tested"}
+                      </span>
+                    </div>
+                  </TableCell>
                   <TableCell className="hidden text-sm md:table-cell">{p.applicationCount}</TableCell>
                 </TableRow>
               ))}
@@ -70,7 +99,11 @@ export function NewProvider() {
   const create = useCreateProvider();
   return (
     <>
-      <PageHeader title="Add identity provider" back={{ href: "/identity-providers", label: "Identity providers" }} description="Discovery metadata is fetched through an SSRF-protected client and validated before anything is stored." />
+      <PageHeader
+        title="Add identity provider"
+        back={{ href: "/identity-providers", label: "Identity providers" }}
+        description="Discovery metadata is fetched through an SSRF-protected client and validated before anything is stored."
+      />
       <ProviderForm
         mode="create"
         initial={blankProvider("ENTRA_ID")}
@@ -103,14 +136,39 @@ function toProviderInput(p: IdentityProviderDetail): IdentityProviderInput {
   const rp = p.oidc ? { clientId: p.oidc.clientId, scopes: p.oidc.scopes } : { clientId: "", scopes: ["openid"] };
   switch (p.type) {
     case "ENTRA_ID":
-      return { type: p.type, ...common, ...rp, tenantId: p.entraId!.tenantId, tenancy: p.entraId!.tenancy, allowedTenantIds: p.entraId!.allowedTenantIds, cloudInstance: p.entraId!.cloudInstance as never };
+      return {
+        type: p.type,
+        ...common,
+        ...rp,
+        tenantId: p.entraId!.tenantId,
+        tenancy: p.entraId!.tenancy,
+        allowedTenantIds: p.entraId!.allowedTenantIds,
+        cloudInstance: p.entraId!.cloudInstance as never,
+      };
     case "AZURE_AD_B2C":
-      return { type: p.type, ...common, ...rp, tenantName: p.azureB2c!.tenantName, tenantId: p.azureB2c!.tenantId, policy: p.azureB2c!.policy, customDomain: p.azureB2c!.customDomain };
+      return {
+        type: p.type,
+        ...common,
+        ...rp,
+        tenantName: p.azureB2c!.tenantName,
+        tenantId: p.azureB2c!.tenantId,
+        policy: p.azureB2c!.policy,
+        customDomain: p.azureB2c!.customDomain,
+      };
     case "ENTRA_EXTERNAL_ID":
-      return { type: p.type, ...common, ...rp, tenantSubdomain: p.externalId!.tenantSubdomain, tenantId: p.externalId!.tenantId, customDomain: p.externalId!.customDomain };
+      return {
+        type: p.type,
+        ...common,
+        ...rp,
+        tenantSubdomain: p.externalId!.tenantSubdomain,
+        tenantId: p.externalId!.tenantId,
+        customDomain: p.externalId!.customDomain,
+      };
     case "GENERIC_OIDC":
       return {
-        type: p.type, ...common, ...rp,
+        type: p.type,
+        ...common,
+        ...rp,
         mode: p.oidc?.discoveryUrl ? "discovery" : "manual",
         discoveryUrl: p.oidc?.discoveryUrl ?? "",
         issuer: p.oidc?.issuer ?? "",
@@ -150,27 +208,44 @@ export function ProviderDetailView() {
     <>
       <PageHeader
         back={{ href: "/identity-providers", label: "Identity providers" }}
-        title={<span className="flex flex-wrap items-center gap-3">{p.name} <StatusBadge status={p.status} /> <StatusBadge status={p.healthStatus} /></span>}
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {p.name} <StatusBadge status={p.status} /> <StatusBadge status={p.healthStatus} />
+          </span>
+        }
         description={`${PROVIDER_TYPE_LABELS[p.type]}${p.tenant ? ` · ${p.tenant}` : ""}`}
         actions={
           <>
-            <Button variant="outline" disabled={testing} onClick={async () => {
-              setTesting(true);
-              try {
-                setLast(await testConnection.mutateAsync());
-              } catch (err) {
-                toast.error(errorMessage(err));
-              } finally {
-                setTesting(false);
-              }
-            }}>
+            <Button
+              variant="outline"
+              disabled={testing}
+              onClick={async () => {
+                setTesting(true);
+                try {
+                  setLast(await testConnection.mutateAsync());
+                } catch (err) {
+                  toast.error(errorMessage(err));
+                } finally {
+                  setTesting(false);
+                }
+              }}
+            >
               {testing ? <Loader2 className="size-4 animate-spin" /> : <Radar className="size-4" />} Test connection
             </Button>
             <Can perm="identity-providers:write">
               <ConfirmAction
-                trigger={<Button variant="outline" size="icon" aria-label="Delete provider"><Trash2 className="size-4" /></Button>}
+                trigger={
+                  <Button variant="outline" size="icon" aria-label="Delete provider">
+                    <Trash2 className="size-4" />
+                  </Button>
+                }
                 title="Delete identity provider?"
-                description={<p>Users can no longer sign in with <strong>{p.name}</strong>. Federated identities linked to it are removed. Providers assigned to applications cannot be deleted.</p>}
+                description={
+                  <p>
+                    Users can no longer sign in with <strong>{p.name}</strong>. Federated identities linked to it are removed. Providers
+                    assigned to applications cannot be deleted.
+                  </p>
+                }
                 confirmLabel="Delete provider"
                 typeToConfirm={p.name}
                 onConfirm={async () => {
@@ -209,28 +284,54 @@ export function ProviderDetailView() {
                       { label: "Metadata refreshed", value: formatDate(p.oidc.metadataFetchedAt) },
                     ]
                   : [{ label: "Store", value: "Built-in local accounts (see Administrators → Local accounts)" }]),
-                ...(p.entraId ? [{ label: "Tenancy", value: p.entraId.tenancy === "MULTI_TENANT" ? `Multi-tenant (${p.entraId.allowedTenantIds.length} allowed)` : "Single tenant" }] : []),
+                ...(p.entraId
+                  ? [
+                      {
+                        label: "Tenancy",
+                        value:
+                          p.entraId.tenancy === "MULTI_TENANT"
+                            ? `Multi-tenant (${p.entraId.allowedTenantIds.length} allowed)`
+                            : "Single tenant",
+                      },
+                    ]
+                  : []),
                 ...(p.azureB2c ? [{ label: "Policy / user flow", value: p.azureB2c.policy, mono: true }] : []),
                 ...(p.oidc ? [{ label: "Callback URL", value: p.callbackUrl, copy: p.callbackUrl, mono: true }] : []),
               ]}
             />
-            {p.oidc && <p className="mt-4 text-xs text-muted-foreground">Register the callback URL as a redirect URI in the upstream application registration.</p>}
+            {p.oidc && (
+              <p className="mt-4 text-xs text-muted-foreground">
+                Register the callback URL as a redirect URI in the upstream application registration.
+              </p>
+            )}
           </Section>
           <div className="grid content-start gap-6">
             {p.oidc && (
               <Section title="Endpoints">
-                <KeyValue items={[
-                  { label: "Authorization", value: p.oidc.authorizationEndpoint, mono: true },
-                  { label: "Token", value: p.oidc.tokenEndpoint, mono: true },
-                  { label: "UserInfo", value: p.oidc.userinfoEndpoint ?? "—", mono: true },
-                  { label: "JWKS", value: p.oidc.jwksUri, mono: true },
-                  { label: "End session", value: p.oidc.endSessionEndpoint ?? "—", mono: true },
-                ]} />
+                <KeyValue
+                  items={[
+                    { label: "Authorization", value: p.oidc.authorizationEndpoint, mono: true },
+                    { label: "Token", value: p.oidc.tokenEndpoint, mono: true },
+                    { label: "UserInfo", value: p.oidc.userinfoEndpoint ?? "—", mono: true },
+                    { label: "JWKS", value: p.oidc.jwksUri, mono: true },
+                    { label: "End session", value: p.oidc.endSessionEndpoint ?? "—", mono: true },
+                  ]}
+                />
               </Section>
             )}
             <Section title="Applications using this provider">
-              {p.applications.length === 0 ? <p className="text-sm text-muted-foreground">Not assigned to any application.</p> : (
-                <ul className="grid gap-1.5">{p.applications.map((a) => <li key={a.id}><Link className="text-sm text-primary hover:underline" href={`/applications/${a.id}`}>{a.name}</Link></li>)}</ul>
+              {p.applications.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Not assigned to any application.</p>
+              ) : (
+                <ul className="grid gap-1.5">
+                  {p.applications.map((a) => (
+                    <li key={a.id}>
+                      <Link className="text-sm text-primary hover:underline" href={`/applications/${a.id}`}>
+                        {a.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               )}
             </Section>
           </div>
@@ -250,25 +351,36 @@ export function ProviderDetailView() {
                 toast.success("Provider updated");
               }}
             />
-          ) : <p className="text-sm text-muted-foreground">You have read-only access to identity providers.</p>}
+          ) : (
+            <p className="text-sm text-muted-foreground">You have read-only access to identity providers.</p>
+          )}
         </TabsContent>
         <TabsContent value="health" className="mt-6 grid gap-6">
           {last && (
-            <Section title={`Latest test: ${last.status.toLowerCase()}`} description={`${formatDate(last.checkedAt)} · ${last.durationMs} ms`}>
+            <Section
+              title={`Latest test: ${last.status.toLowerCase()}`}
+              description={`${formatDate(last.checkedAt)} · ${last.durationMs} ms`}
+            >
               <CheckList checks={last.checks} />
             </Section>
           )}
           <Section title="Recent checks" description="Discovery, issuer, TLS, JWKS, client credentials and scopes.">
-            {p.recentChecks.length === 0 ? <p className="text-sm text-muted-foreground">No checks yet. Run “Test connection”.</p> : (
+            {p.recentChecks.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No checks yet. Run “Test connection”.</p>
+            ) : (
               <ul className="divide-y">
                 {p.recentChecks.map((h) => (
                   <li key={h.id} className="py-3">
                     <details>
                       <summary className="flex cursor-pointer items-center justify-between gap-3 text-sm">
-                        <span>{formatDate(h.checkedAt)} · {h.durationMs} ms</span>
+                        <span>
+                          {formatDate(h.checkedAt)} · {h.durationMs} ms
+                        </span>
                         <StatusBadge status={h.status} />
                       </summary>
-                      <div className="mt-3"><CheckList checks={h.checks} /></div>
+                      <div className="mt-3">
+                        <CheckList checks={h.checks} />
+                      </div>
                     </details>
                   </li>
                 ))}
@@ -280,7 +392,14 @@ export function ProviderDetailView() {
           <Section title="Configuration history">
             <ul className="divide-y">
               {(history.data ?? []).map((h) => (
-                <li key={h.id} className="py-2.5 text-sm"><span className="font-medium">Version {h.version}: {h.changeSummary}</span><span className="block text-xs text-muted-foreground">{h.changedByEmail ?? "system"} · {formatDate(h.createdAt)}</span></li>
+                <li key={h.id} className="py-2.5 text-sm">
+                  <span className="font-medium">
+                    Version {h.version}: {h.changeSummary}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {h.changedByEmail ?? "system"} · {formatDate(h.createdAt)}
+                  </span>
+                </li>
               ))}
             </ul>
           </Section>

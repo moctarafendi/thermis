@@ -62,7 +62,15 @@ export function HourlyBars({ title, data, series, height = 160 }: Props) {
         <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-hidden onMouseLeave={() => setHover(null)}>
           {ticks.map((t) => (
             <g key={t}>
-              <line x1={padL} x2={W} y1={6 + plotH - y(t)} y2={6 + plotH - y(t)} className="stroke-border" strokeWidth={1} strokeDasharray={t === 0 ? undefined : "2 4"} />
+              <line
+                x1={padL}
+                x2={W}
+                y1={6 + plotH - y(t)}
+                y2={6 + plotH - y(t)}
+                className="stroke-border"
+                strokeWidth={1}
+                strokeDasharray={t === 0 ? undefined : "2 4"}
+              />
               <text x={padL - 6} y={6 + plotH - y(t) + 3} textAnchor="end" className="fill-muted-foreground text-[10px]">
                 {Number.isInteger(t) ? t : t.toFixed(1)}
               </text>
@@ -71,9 +79,7 @@ export function HourlyBars({ title, data, series, height = 160 }: Props) {
           {data.map((d, i) => {
             const cx = padL + step * i + step / 2;
             let acc = 0;
-            const segs = series
-              .map((s) => ({ s, v: Number(d[s.key] ?? 0) }))
-              .filter((x) => x.v > 0);
+            const segs = series.map((s) => ({ s, v: Number(d[s.key] ?? 0) })).filter((x) => x.v > 0);
             return (
               <g key={d.bucket} onMouseEnter={() => setHover(i)}>
                 {/* hit target larger than the mark */}

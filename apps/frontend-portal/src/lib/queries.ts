@@ -68,27 +68,48 @@ const qs = (params: Record<string, unknown>) => {
 };
 
 export const useMe = () => useQuery({ queryKey: qk.me, queryFn: () => api<CurrentAdmin>("/auth/me"), retry: false, staleTime: 60_000 });
-export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: () => api<DashboardDto>("/dashboard"), refetchInterval: 30_000 });
+export const useDashboard = () =>
+  useQuery({ queryKey: qk.dashboard, queryFn: () => api<DashboardDto>("/dashboard"), refetchInterval: 30_000 });
 
 export const useSignIns = (params: Record<string, unknown>) =>
-  useQuery({ queryKey: qk.signIns(params), queryFn: () => api<SignInEventsDto>(`/dashboard/sign-ins${qs(params)}`), placeholderData: keepPreviousData, refetchInterval: 30_000 });
+  useQuery({
+    queryKey: qk.signIns(params),
+    queryFn: () => api<SignInEventsDto>(`/dashboard/sign-ins${qs(params)}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+  });
 export const useTokenUsage = (params: Record<string, unknown>) =>
-  useQuery({ queryKey: qk.tokenUsage(params), queryFn: () => api<TokenUsageDto>(`/dashboard/tokens${qs(params)}`), placeholderData: keepPreviousData, refetchInterval: 30_000 });
+  useQuery({
+    queryKey: qk.tokenUsage(params),
+    queryFn: () => api<TokenUsageDto>(`/dashboard/tokens${qs(params)}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+  });
 
 export const useApplications = (params: Record<string, unknown>) =>
-  useQuery({ queryKey: qk.applications(params), queryFn: () => api<Paginated<ApplicationSummary>>(`/applications${qs(params)}`), placeholderData: keepPreviousData });
-export const useApplication = (id: string) => useQuery({ queryKey: qk.application(id), queryFn: () => api<ApplicationDetail>(`/applications/${id}`) });
-export const useApplicationHistory = (id: string) => useQuery({ queryKey: qk.appHistory(id), queryFn: () => api<ConfigHistoryDto[]>(`/applications/${id}/history`) });
+  useQuery({
+    queryKey: qk.applications(params),
+    queryFn: () => api<Paginated<ApplicationSummary>>(`/applications${qs(params)}`),
+    placeholderData: keepPreviousData,
+  });
+export const useApplication = (id: string) =>
+  useQuery({ queryKey: qk.application(id), queryFn: () => api<ApplicationDetail>(`/applications/${id}`) });
+export const useApplicationHistory = (id: string) =>
+  useQuery({ queryKey: qk.appHistory(id), queryFn: () => api<ConfigHistoryDto[]>(`/applications/${id}/history`) });
 export const useApplicationActivity = (id: string) =>
   useQuery({
     queryKey: qk.appActivity(id),
     queryFn: () => api<ApplicationActivityDto>(`/applications/${id}/activity`),
   });
-export const useEndpoints = () => useQuery({ queryKey: qk.endpoints, queryFn: () => api<OidcEndpoints>("/applications/endpoints"), staleTime: 5 * 60_000 });
+export const useEndpoints = () =>
+  useQuery({ queryKey: qk.endpoints, queryFn: () => api<OidcEndpoints>("/applications/endpoints"), staleTime: 5 * 60_000 });
 
-export const useProviders = () => useQuery({ queryKey: qk.providers, queryFn: () => api<IdentityProviderSummary[]>("/identity-providers") });
-export const useProvider = (id: string) => useQuery({ queryKey: qk.provider(id), queryFn: () => api<IdentityProviderDetail>(`/identity-providers/${id}`) });
-export const useProviderHistory = (id: string) => useQuery({ queryKey: qk.providerHistory(id), queryFn: () => api<ConfigHistoryDto[]>(`/identity-providers/${id}/history`) });
+export const useProviders = () =>
+  useQuery({ queryKey: qk.providers, queryFn: () => api<IdentityProviderSummary[]>("/identity-providers") });
+export const useProvider = (id: string) =>
+  useQuery({ queryKey: qk.provider(id), queryFn: () => api<IdentityProviderDetail>(`/identity-providers/${id}`) });
+export const useProviderHistory = (id: string) =>
+  useQuery({ queryKey: qk.providerHistory(id), queryFn: () => api<ConfigHistoryDto[]>(`/identity-providers/${id}/history`) });
 
 export const useEmailDomains = () => useQuery({ queryKey: qk.emailDomains, queryFn: () => api<EmailDomainDto[]>("/email-domains") });
 
@@ -97,12 +118,17 @@ export const useApiResources = () => useQuery({ queryKey: qk.resources, queryFn:
 export const useTokenPolicies = () => useQuery({ queryKey: qk.policies, queryFn: () => api<TokenPolicyDto[]>("/token-policies") });
 
 export const useAuditLogs = (params: Record<string, unknown>) =>
-  useQuery({ queryKey: qk.audit(params), queryFn: () => api<Paginated<AuditLogDto>>(`/audit-logs${qs(params)}`), placeholderData: keepPreviousData });
+  useQuery({
+    queryKey: qk.audit(params),
+    queryFn: () => api<Paginated<AuditLogDto>>(`/audit-logs${qs(params)}`),
+    placeholderData: keepPreviousData,
+  });
 export const useAuditActions = () => useQuery({ queryKey: qk.auditActions, queryFn: () => api<string[]>("/audit-logs/actions") });
 
 export const useAdministrators = () => useQuery({ queryKey: qk.admins, queryFn: () => api<AdministratorDto[]>("/administrators") });
 export const useRoles = () => useQuery({ queryKey: qk.roles, queryFn: () => api<RoleDto[]>("/administrators/roles"), staleTime: Infinity });
-export const useLocalAccounts = () => useQuery({ queryKey: qk.localAccounts, queryFn: () => api<LocalAccountDto[]>("/administrators/local-accounts") });
+export const useLocalAccounts = () =>
+  useQuery({ queryKey: qk.localAccounts, queryFn: () => api<LocalAccountDto[]>("/administrators/local-accounts") });
 
 export const useKeys = () => useQuery({ queryKey: qk.keys, queryFn: () => api<SigningKeysDto>("/security/keys") });
 
@@ -111,7 +137,10 @@ export const useKeys = () => useQuery({ queryKey: qk.keys, queryFn: () => api<Si
  * the refetch, so a component can toast or navigate knowing the cache is up to date. Nothing is
  * refreshed when the request fails. The domain hooks live in lib/mutations.
  */
-export function useApiMutation<TVars = void, TResult = unknown>(fn: (vars: TVars) => Promise<TResult>, invalidate: readonly QueryKey[] = []) {
+export function useApiMutation<TVars = void, TResult = unknown>(
+  fn: (vars: TVars) => Promise<TResult>,
+  invalidate: readonly QueryKey[] = [],
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,

@@ -88,6 +88,9 @@ describe("security mutations", () => {
   it("revokes a subject's sessions for one client", async () => {
     const { result } = setup(() => useRevokeSessions());
     await act(() => result.current.mutateAsync({ subject: "s1", clientId: "c1", revokeLoginSessions: false }));
-    expect(apiMock).toHaveBeenCalledWith("/security/sessions/revoke", { method: "POST", body: { subject: "s1", clientId: "c1", revokeLoginSessions: false } });
+    expect(apiMock).toHaveBeenCalledWith("/security/sessions/revoke", {
+      method: "POST",
+      body: { subject: "s1", clientId: "c1", revokeLoginSessions: false },
+    });
   });
 });

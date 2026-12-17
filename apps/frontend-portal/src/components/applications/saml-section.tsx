@@ -3,12 +3,7 @@
 import { useRef } from "react";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
 import { Info, Plus, Trash2, Upload } from "lucide-react";
-import {
-  SAML_ATTRIBUTE_CLAIMS,
-  SAML_NAMEID_FORMATS,
-  SAML_NAMEID_FORMAT_LABELS,
-  type SamlApplicationDetail,
-} from "@thermis/shared";
+import { SAML_ATTRIBUTE_CLAIMS, SAML_NAMEID_FORMATS, SAML_NAMEID_FORMAT_LABELS, type SamlApplicationDetail } from "@thermis/shared";
 import { Field, errAt } from "@/components/common/form";
 import { KeyValue } from "@/components/common/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -28,12 +23,18 @@ export function SamlIdpInfo({ idp }: { idp: SamlApplicationDetail["idp"] }) {
     return (
       <Alert variant="destructive">
         <AlertTitle>SAML bridge not configured</AlertTitle>
-        <AlertDescription>Set SAML_BRIDGE_PUBLIC_URL and SAML_BRIDGE_JWKS_URI in the API to show the identity provider details.</AlertDescription>
+        <AlertDescription>
+          Set SAML_BRIDGE_PUBLIC_URL and SAML_BRIDGE_JWKS_URI in the API to show the identity provider details.
+        </AlertDescription>
       </Alert>
     );
   }
   const row = (label: string, value: string) => ({ label, value, copy: value, mono: true });
-  return <KeyValue items={[row("IdP metadata URL", idp.metadataUrl), row("IdP entity ID", idp.entityId), row("Single sign-on URL", idp.ssoUrl)]} />;
+  return (
+    <KeyValue
+      items={[row("IdP metadata URL", idp.metadataUrl), row("IdP entity ID", idp.entityId), row("Single sign-on URL", idp.ssoUrl)]}
+    />
+  );
 }
 
 /** Service provider settings read from the stored metadata (detail view). */
@@ -45,8 +46,14 @@ export function SamlSpSummary({ saml }: { saml: SamlApplicationDetail }) {
         { label: "Assertion consumer service", value: saml.acsUrl, copy: saml.acsUrl, mono: true },
         { label: "NameID", value: SAML_NAMEID_FORMAT_LABELS[saml.nameIdFormat] },
         { label: "Signed requests", value: saml.requireSignedAuthnRequests ? "Required" : "Not required" },
-        { label: "Response signing", value: saml.signResponse ? "Response and assertion" : saml.spWantsAssertionsSigned ? "Assertion" : "Response" },
-        { label: "SP metadata", value: `${saml.spSigningCertificates} signing certificate(s) · ${saml.spSignsAuthnRequests ? "SP signs its requests" : "SP does not declare signed requests"}` },
+        {
+          label: "Response signing",
+          value: saml.signResponse ? "Response and assertion" : saml.spWantsAssertionsSigned ? "Assertion" : "Response",
+        },
+        {
+          label: "SP metadata",
+          value: `${saml.spSigningCertificates} signing certificate(s) · ${saml.spSignsAuthnRequests ? "SP signs its requests" : "SP does not declare signed requests"}`,
+        },
       ]}
     />
   );
@@ -65,8 +72,9 @@ export function SamlSection({ form, idp }: { form: AppForm; idp?: SamlApplicatio
       <Alert className="border-dashed bg-muted/30">
         <Info className="size-4" />
         <AlertDescription className="text-xs">
-          SAML applications sign in through the Thermis SAML bridge. Users authenticate with the identity providers assigned in the next step; the bridge
-          sends the application a signed SAML response. The OAuth client between the bridge and Thermis is created and managed automatically.
+          SAML applications sign in through the Thermis SAML bridge. Users authenticate with the identity providers assigned in the next
+          step; the bridge sends the application a signed SAML response. The OAuth client between the bridge and Thermis is created and
+          managed automatically.
         </AlertDescription>
       </Alert>
 
@@ -85,7 +93,13 @@ export function SamlSection({ form, idp }: { form: AppForm; idp?: SamlApplicatio
         hint={entityId ? `Entity ID: ${entityId}` : "Paste the SP metadata XML (from the application's SSO settings) or upload the file."}
       >
         <div className="grid gap-2">
-          <Textarea id="saml-metadata" rows={8} className="font-mono text-xs" placeholder='<md:EntityDescriptor entityID="https://app.example.com/saml" …>' {...register("saml.metadataXml")} />
+          <Textarea
+            id="saml-metadata"
+            rows={8}
+            className="font-mono text-xs"
+            placeholder='<md:EntityDescriptor entityID="https://app.example.com/saml" …>'
+            {...register("saml.metadataXml")}
+          />
           <div>
             <input
               ref={file}
@@ -112,8 +126,16 @@ export function SamlSection({ form, idp }: { form: AppForm; idp?: SamlApplicatio
           name="saml.nameIdFormat"
           render={({ field }) => (
             <Select value={field.value ?? "emailAddress"} onValueChange={field.onChange}>
-              <SelectTrigger aria-label="NameID format"><SelectValue /></SelectTrigger>
-              <SelectContent>{SAML_NAMEID_FORMATS.map((f) => <SelectItem key={f} value={f}>{SAML_NAMEID_FORMAT_LABELS[f]}</SelectItem>)}</SelectContent>
+              <SelectTrigger aria-label="NameID format">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SAML_NAMEID_FORMATS.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {SAML_NAMEID_FORMAT_LABELS[f]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           )}
         />
@@ -123,18 +145,33 @@ export function SamlSection({ form, idp }: { form: AppForm; idp?: SamlApplicatio
         <div className="flex items-center justify-between">
           <div>
             <div className="text-sm font-medium">Attributes</div>
-            <p className="text-xs text-muted-foreground">SAML attributes sent to the application, filled from the user&apos;s profile. Missing values are left out.</p>
+            <p className="text-xs text-muted-foreground">
+              SAML attributes sent to the application, filled from the user&apos;s profile. Missing values are left out.
+            </p>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => attributes.append({ name: "", claim: "email" } as never)}>
             <Plus className="size-4" /> Add attribute
           </Button>
         </div>
-        {errAt(formState.errors, "saml.attributes") && <p className="text-sm text-destructive" role="alert">{errAt(formState.errors, "saml.attributes")}</p>}
-        {attributes.fields.length === 0 && <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">No attributes: only the NameID is sent.</p>}
+        {errAt(formState.errors, "saml.attributes") && (
+          <p className="text-sm text-destructive" role="alert">
+            {errAt(formState.errors, "saml.attributes")}
+          </p>
+        )}
+        {attributes.fields.length === 0 && (
+          <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
+            No attributes: only the NameID is sent.
+          </p>
+        )}
         {attributes.fields.map((f, i) => (
           <div key={f.id} className="grid items-start gap-3 rounded-lg border p-3 md:grid-cols-[1fr_220px_auto]">
             <Field label="SAML attribute name" htmlFor={`attr-${i}`} error={e(`saml.attributes.${i}.name`)}>
-              <Input id={`attr-${i}`} {...register(`saml.attributes.${i}.name` as const)} placeholder="email or http://schemas.xmlsoap.org/…/emailaddress" className="font-mono text-xs" />
+              <Input
+                id={`attr-${i}`}
+                {...register(`saml.attributes.${i}.name` as const)}
+                placeholder="email or http://schemas.xmlsoap.org/…/emailaddress"
+                className="font-mono text-xs"
+              />
             </Field>
             <Field label="Value from" error={e(`saml.attributes.${i}.claim`)}>
               <Controller
@@ -142,13 +179,28 @@ export function SamlSection({ form, idp }: { form: AppForm; idp?: SamlApplicatio
                 name={`saml.attributes.${i}.claim` as const}
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger aria-label="User claim"><SelectValue /></SelectTrigger>
-                    <SelectContent>{SAML_ATTRIBUTE_CLAIMS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+                    <SelectTrigger aria-label="User claim">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SAML_ATTRIBUTE_CLAIMS.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
                   </Select>
                 )}
               />
             </Field>
-            <Button type="button" variant="ghost" size="icon" className="mt-6" aria-label="Remove attribute" onClick={() => attributes.remove(i)}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="mt-6"
+              aria-label="Remove attribute"
+              onClick={() => attributes.remove(i)}
+            >
               <Trash2 className="size-4" />
             </Button>
           </div>
@@ -163,7 +215,9 @@ export function SamlSection({ form, idp }: { form: AppForm; idp?: SamlApplicatio
             <Label className="flex items-start justify-between gap-4 rounded-lg border p-4 font-normal">
               <span>
                 <span className="block font-medium">Require signed requests</span>
-                <span className="block text-xs text-muted-foreground">Reject AuthnRequests not signed with a certificate from the SP metadata. Turn off only if the application cannot sign.</span>
+                <span className="block text-xs text-muted-foreground">
+                  Reject AuthnRequests not signed with a certificate from the SP metadata. Turn off only if the application cannot sign.
+                </span>
               </span>
               <Switch checked={field.value ?? true} onCheckedChange={field.onChange} />
             </Label>
@@ -176,7 +230,9 @@ export function SamlSection({ form, idp }: { form: AppForm; idp?: SamlApplicatio
             <Label className="flex items-start justify-between gap-4 rounded-lg border p-4 font-normal">
               <span>
                 <span className="block font-medium">Sign the whole response</span>
-                <span className="block text-xs text-muted-foreground">Sign the SAML Response as well as the assertion. Most applications accept both.</span>
+                <span className="block text-xs text-muted-foreground">
+                  Sign the SAML Response as well as the assertion. Most applications accept both.
+                </span>
               </span>
               <Switch checked={field.value ?? true} onCheckedChange={field.onChange} />
             </Label>

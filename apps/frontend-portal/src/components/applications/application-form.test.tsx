@@ -34,7 +34,9 @@ const pickOption = async (combobox: string, option: string) => {
 describe("TokenSection: custom claims", () => {
   const withStaticClaim = () => {
     const app = emptyApplication("WEB");
-    return withForm({ ...app, token: { claims: [{ claimName: "tenant", source: "STATIC", value: "acme", target: "BOTH" }] } }, (form) => <TokenSection form={form} />);
+    return withForm({ ...app, token: { claims: [{ claimName: "tenant", source: "STATIC", value: "acme", target: "BOTH" }] } }, (form) => (
+      <TokenSection form={form} />
+    ));
   };
 
   it("offers the profile claims as value once the source is a user claim", async () => {
@@ -56,7 +58,10 @@ describe("OAuthSection: inline JWKS", () => {
 
   it("shows the stored JWKS again after the form is reset (Discard)", async () => {
     const app = emptyApplication("WEB");
-    const { form } = withForm({ ...app, oauth: { ...app.oauth, tokenEndpointAuthMethod: "private_key_jwt", jwks } as ApplicationInput["oauth"] }, (f) => <OAuthSection form={f} />);
+    const { form } = withForm(
+      { ...app, oauth: { ...app.oauth, tokenEndpointAuthMethod: "private_key_jwt", jwks } as ApplicationInput["oauth"] },
+      (f) => <OAuthSection form={f} />,
+    );
     const textarea = screen.getByPlaceholderText(/"keys":\[/) as HTMLTextAreaElement;
     expect(textarea.value).toBe(JSON.stringify(jwks, null, 2));
 
@@ -73,7 +78,11 @@ describe("GeneralSection: application type", () => {
   it("applies the new type's profile to the form when another type is picked", async () => {
     const app = emptyApplication("WEB");
     const { form } = withForm(
-      { ...app, oauth: { ...app.oauth, redirectUris: ["https://app.example.com/cb"] }, identityProviders: { providerIds: ["p1"], defaultProviderId: "p1" } },
+      {
+        ...app,
+        oauth: { ...app.oauth, redirectUris: ["https://app.example.com/cb"] },
+        identityProviders: { providerIds: ["p1"], defaultProviderId: "p1" },
+      },
       (f) => <GeneralSection form={f} />,
     );
     await act(async () => fireEvent.click(document.getElementById("type-M2M")!));

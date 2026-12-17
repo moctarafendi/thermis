@@ -34,7 +34,5 @@ export function AuthGate({ children, loading }: { children: ReactNode; loading: 
   }, [me.data, me.isError]);
   if (!me.data) return <>{loading}</>;
   const perms = new Set(me.data.permissions);
-  return (
-    <AuthContext.Provider value={{ admin: me.data, can: (...p) => p.every((x) => perms.has(x)) }}>{children}</AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={{ admin: me.data, can: (...p) => p.every((x) => perms.has(x)) }}>{children}</AuthContext.Provider>;
 }

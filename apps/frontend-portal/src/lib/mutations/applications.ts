@@ -7,7 +7,10 @@ import { qk, useApiMutation } from "@/lib/queries";
 const applicationKeys = (id: string) => [qk.application(id), qk.applicationsAll, qk.appHistory(id), qk.appActivity(id), qk.dashboard];
 
 export const useCreateApplication = () =>
-  useApiMutation((values: ApplicationInput) => api<IssuedCredentials>("/applications", { method: "POST", body: values }), [qk.applicationsAll, qk.dashboard]);
+  useApiMutation(
+    (values: ApplicationInput) => api<IssuedCredentials>("/applications", { method: "POST", body: values }),
+    [qk.applicationsAll, qk.dashboard],
+  );
 
 /** Answers with new credentials instead of the application when the save issued a client secret. */
 export const useUpdateApplication = (id: string) =>
@@ -20,13 +23,18 @@ export const useUpdateApplication = (id: string) =>
 export const useDisableApplication = (id: string) =>
   useApiMutation((reason: string) => api(`/applications/${id}/disable`, { method: "POST", body: { reason } }), applicationKeys(id));
 
-export const useEnableApplication = (id: string) => useApiMutation(() => api(`/applications/${id}/enable`, { method: "POST" }), applicationKeys(id));
+export const useEnableApplication = (id: string) =>
+  useApiMutation(() => api(`/applications/${id}/enable`, { method: "POST" }), applicationKeys(id));
 
 export const useRotateClientSecret = (id: string) =>
   useApiMutation(() => api<RotatedSecretDto>(`/applications/${id}/rotate-secret`, { method: "POST" }), applicationKeys(id));
 
 export const useUpdateApplicationPermissions = (id: string) =>
-  useApiMutation((permissionIds: string[]) => api(`/applications/${id}/permissions`, { method: "PUT", body: { permissionIds } }), applicationKeys(id));
+  useApiMutation(
+    (permissionIds: string[]) => api(`/applications/${id}/permissions`, { method: "PUT", body: { permissionIds } }),
+    applicationKeys(id),
+  );
 
 /** The detail query is left alone: the page navigates away, and a refetch would only show a 404. */
-export const useDeleteApplication = (id: string) => useApiMutation(() => api(`/applications/${id}`, { method: "DELETE" }), [qk.applicationsAll, qk.dashboard]);
+export const useDeleteApplication = (id: string) =>
+  useApiMutation(() => api(`/applications/${id}`, { method: "DELETE" }), [qk.applicationsAll, qk.dashboard]);

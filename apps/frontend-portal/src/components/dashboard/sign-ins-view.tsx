@@ -41,20 +41,57 @@ export function SignInsView() {
   ];
   return (
     <>
-      <PageHeader title="Sign-ins" back={{ href: "/", label: "Dashboard" }} description="Individual sign-in attempts recorded by the login app. Failed means the identity provider or credentials did not validate; rejected means a policy refused the attempt (disabled application, provider not assigned, PKCE ...)." />
+      <PageHeader
+        title="Sign-ins"
+        back={{ href: "/", label: "Dashboard" }}
+        description="Individual sign-in attempts recorded by the login app. Failed means the identity provider or credentials did not validate; rejected means a policy refused the attempt (disabled application, provider not assigned, PKCE ...)."
+      />
       <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Filter by outcome">
         {tabs.map((t) => (
-          <Button key={t.key} role="tab" aria-selected={tab === t.key} variant={tab === t.key ? "default" : "outline"} size="sm" onClick={() => { setTab(t.key); setPage(1); }}>
+          <Button
+            key={t.key}
+            role="tab"
+            aria-selected={tab === t.key}
+            variant={tab === t.key ? "default" : "outline"}
+            size="sm"
+            onClick={() => {
+              setTab(t.key);
+              setPage(1);
+            }}
+          >
             {t.label}
             {t.n !== undefined && <span className="ml-1.5 tabular-nums opacity-80">{t.n}</span>}
           </Button>
         ))}
       </div>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
-        <Input className="sm:max-w-sm" placeholder="Search user, reason or client id" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search sign-ins" />
-        <Select value={hours} onValueChange={(v) => { setHours(v); setPage(1); }}>
-          <SelectTrigger className="sm:w-48" aria-label="Time window"><SelectValue /></SelectTrigger>
-          <SelectContent>{WINDOWS.map((w) => <SelectItem key={w.value} value={w.value}>{w.label}</SelectItem>)}</SelectContent>
+        <Input
+          className="sm:max-w-sm"
+          placeholder="Search user, reason or client id"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Search sign-ins"
+        />
+        <Select
+          value={hours}
+          onValueChange={(v) => {
+            setHours(v);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger className="sm:w-48" aria-label="Time window">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {WINDOWS.map((w) => (
+              <SelectItem key={w.value} value={w.value}>
+                {w.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
         </Select>
       </div>
       {list.isError ? (
@@ -80,14 +117,28 @@ export function SignInsView() {
               {d.items.map((e) => (
                 <TableRow key={e.id}>
                   <TableCell className="whitespace-nowrap text-sm">{formatDate(e.createdAt)}</TableCell>
-                  <TableCell><StatusBadge status={BADGE[e.outcome].status} label={BADGE[e.outcome].label} /></TableCell>
+                  <TableCell>
+                    <StatusBadge status={BADGE[e.outcome].status} label={BADGE[e.outcome].label} />
+                  </TableCell>
                   <TableCell className="max-w-[16rem] truncate text-sm">{e.subject ?? "—"}</TableCell>
                   <TableCell className="hidden text-sm md:table-cell">
-                    {e.applicationName && e.applicationId ? <Link href={`/applications/${e.applicationId}`} className="hover:underline">{e.applicationName}</Link> : (e.applicationName ?? "—")}
+                    {e.applicationName && e.applicationId ? (
+                      <Link href={`/applications/${e.applicationId}`} className="hover:underline">
+                        {e.applicationName}
+                      </Link>
+                    ) : (
+                      (e.applicationName ?? "—")
+                    )}
                     {e.clientId && <div className="font-mono text-xs text-muted-foreground">{e.clientId}</div>}
                   </TableCell>
                   <TableCell className="hidden text-sm lg:table-cell">
-                    {e.providerName && e.providerId ? <Link href={`/identity-providers/${e.providerId}`} className="hover:underline">{e.providerName}</Link> : (e.providerName ?? "—")}
+                    {e.providerName && e.providerId ? (
+                      <Link href={`/identity-providers/${e.providerId}`} className="hover:underline">
+                        {e.providerName}
+                      </Link>
+                    ) : (
+                      (e.providerName ?? "—")
+                    )}
                   </TableCell>
                   <TableCell className="hidden max-w-[22rem] text-sm text-muted-foreground md:table-cell">{e.reason ?? "—"}</TableCell>
                 </TableRow>
@@ -100,9 +151,15 @@ export function SignInsView() {
         <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
           <span>{d.total} sign-ins</span>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-4" /> Previous</Button>
-            <span>Page {page} of {pages}</span>
-            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next <ChevronRight className="size-4" /></Button>
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              <ChevronLeft className="size-4" /> Previous
+            </Button>
+            <span>
+              Page {page} of {pages}
+            </span>
+            <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>
+              Next <ChevronRight className="size-4" />
+            </Button>
           </div>
         </div>
       )}

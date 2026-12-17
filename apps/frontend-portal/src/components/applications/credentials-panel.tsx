@@ -14,7 +14,10 @@ export function SecretOnce({ clientId, clientSecret }: { clientId: string; clien
           <AlertTriangle className="size-4" />
           <AlertTitle>Copy the client secret now</AlertTitle>
           <AlertDescription className="grid gap-2">
-            <span>It is shown only once. Thermis does not store it and Hydra keeps only a hash. Store it in your application&apos;s secret manager.</span>
+            <span>
+              It is shown only once. Thermis does not store it and Hydra keeps only a hash. Store it in your application&apos;s secret
+              manager.
+            </span>
             <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-background px-3 py-2 dark:border-amber-800">
               <code className="min-w-0 flex-1 break-all font-mono text-xs text-foreground">{clientSecret}</code>
               <CopyButton value={clientSecret} label="Copy client secret" />

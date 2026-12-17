@@ -49,7 +49,21 @@ import {
 } from "@/lib/mutations/catalog";
 import { useApiResources, useScopes, useTokenPolicies } from "@/lib/queries";
 
-function FormDialog({ trigger, title, description, children, open, onOpenChange }: { trigger: ReactNode; title: string; description?: string; children: ReactNode; open: boolean; onOpenChange: (o: boolean) => void }) {
+function FormDialog({
+  trigger,
+  title,
+  description,
+  children,
+  open,
+  onOpenChange,
+}: {
+  trigger: ReactNode;
+  title: string;
+  description?: string;
+  children: ReactNode;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
@@ -80,51 +94,119 @@ function useSave() {
 
 // ─────────────────────────────── Scopes ───────────────────────────────
 
-function ScopeForm({ initial, onSubmit, resources }: { initial: ScopeInput; onSubmit: (v: ScopeInput) => Promise<void>; resources: ApiResourceDto[] }) {
+function ScopeForm({
+  initial,
+  onSubmit,
+  resources,
+}: {
+  initial: ScopeInput;
+  onSubmit: (v: ScopeInput) => Promise<void>;
+  resources: ApiResourceDto[];
+}) {
   const form = useForm<ScopeInput>({ resolver: zodResolver(scopeInputSchema) as never, defaultValues: initial });
   const { register, control, formState } = form;
   const e = (p: string) => errAt(formState.errors, p);
   const kind = useWatch({ control, name: "kind" });
   return (
-    <form className="grid gap-4" noValidate onSubmit={form.handleSubmit(async (v) => { try { await onSubmit(v); } catch (err) { if (err instanceof ApiError) err.details.forEach((d) => form.setError(d.path as never, { message: d.message })); } })}>
-      <Field label="Scope name" htmlFor="sname" required error={e("name")} hint="Requested by clients, e.g. customer.read"><Input id="sname" className="font-mono text-sm" {...register("name")} /></Field>
-      <Field label="Display name" htmlFor="sdisp" required error={e("displayName")} hint="Shown on the consent screen"><Input id="sdisp" {...register("displayName")} /></Field>
-      <Field label="Description" htmlFor="sdesc" error={e("description")}><Textarea id="sdesc" rows={2} {...register("description")} /></Field>
+    <form
+      className="grid gap-4"
+      noValidate
+      onSubmit={form.handleSubmit(async (v) => {
+        try {
+          await onSubmit(v);
+        } catch (err) {
+          if (err instanceof ApiError) err.details.forEach((d) => form.setError(d.path as never, { message: d.message }));
+        }
+      })}
+    >
+      <Field label="Scope name" htmlFor="sname" required error={e("name")} hint="Requested by clients, e.g. customer.read">
+        <Input id="sname" className="font-mono text-sm" {...register("name")} />
+      </Field>
+      <Field label="Display name" htmlFor="sdisp" required error={e("displayName")} hint="Shown on the consent screen">
+        <Input id="sdisp" {...register("displayName")} />
+      </Field>
+      <Field label="Description" htmlFor="sdesc" error={e("description")}>
+        <Textarea id="sdesc" rows={2} {...register("description")} />
+      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Kind" error={e("kind")}>
-          <Controller control={control} name="kind" render={({ field }) => (
-            <Select value={field.value} onValueChange={field.onChange}>
-              <SelectTrigger aria-label="Kind"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="RESOURCE">API resource scope</SelectItem><SelectItem value="IDENTITY">Identity scope</SelectItem></SelectContent>
-            </Select>
-          )} />
+          <Controller
+            control={control}
+            name="kind"
+            render={({ field }) => (
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectTrigger aria-label="Kind">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="RESOURCE">API resource scope</SelectItem>
+                  <SelectItem value="IDENTITY">Identity scope</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          />
         </Field>
         {kind === "RESOURCE" && (
           <Field label="API resource" error={e("apiResourceId")}>
-            <Controller control={control} name="apiResourceId" render={({ field }) => (
-              <Select value={field.value ?? ""} onValueChange={field.onChange}>
-                <SelectTrigger aria-label="API resource"><SelectValue placeholder="Select resource" /></SelectTrigger>
-                <SelectContent>{resources.map((r) => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}</SelectContent>
-              </Select>
-            )} />
+            <Controller
+              control={control}
+              name="apiResourceId"
+              render={({ field }) => (
+                <Select value={field.value ?? ""} onValueChange={field.onChange}>
+                  <SelectTrigger aria-label="API resource">
+                    <SelectValue placeholder="Select resource" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {resources.map((r) => (
+                      <SelectItem key={r.id} value={r.id}>
+                        {r.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </Field>
         )}
       </div>
       {kind === "IDENTITY" && (
-        <Controller control={control} name="claims" render={({ field }) => (
-          <Field label="Claims released in the ID token" error={e("claims")}>
-            <div className="grid grid-cols-2 gap-2">
-              {PROFILE_CLAIMS.map((c) => (
-                <Label key={c} className="flex items-center gap-2 font-normal"><Checkbox checked={(field.value ?? []).includes(c)} onCheckedChange={(on) => field.onChange(on ? [...(field.value ?? []), c] : (field.value ?? []).filter((x) => x !== c))} /><span className="font-mono text-xs">{c}</span></Label>
-              ))}
-            </div>
-          </Field>
-        )} />
+        <Controller
+          control={control}
+          name="claims"
+          render={({ field }) => (
+            <Field label="Claims released in the ID token" error={e("claims")}>
+              <div className="grid grid-cols-2 gap-2">
+                {PROFILE_CLAIMS.map((c) => (
+                  <Label key={c} className="flex items-center gap-2 font-normal">
+                    <Checkbox
+                      checked={(field.value ?? []).includes(c)}
+                      onCheckedChange={(on) =>
+                        field.onChange(on ? [...(field.value ?? []), c] : (field.value ?? []).filter((x) => x !== c))
+                      }
+                    />
+                    <span className="font-mono text-xs">{c}</span>
+                  </Label>
+                ))}
+              </div>
+            </Field>
+          )}
+        />
       )}
-      <Controller control={control} name="showInConsent" render={({ field }) => (
-        <Label className="flex items-center justify-between rounded-lg border p-3 font-normal"><span>Show on consent screen</span><Switch checked={field.value ?? true} onCheckedChange={field.onChange} /></Label>
-      )} />
-      <DialogFooter><Button type="submit" disabled={formState.isSubmitting}>Save scope</Button></DialogFooter>
+      <Controller
+        control={control}
+        name="showInConsent"
+        render={({ field }) => (
+          <Label className="flex items-center justify-between rounded-lg border p-3 font-normal">
+            <span>Show on consent screen</span>
+            <Switch checked={field.value ?? true} onCheckedChange={field.onChange} />
+          </Label>
+        )}
+      />
+      <DialogFooter>
+        <Button type="submit" disabled={formState.isSubmitting}>
+          Save scope
+        </Button>
+      </DialogFooter>
     </form>
   );
 }
@@ -140,35 +222,121 @@ function ScopesTab() {
   const [open, setOpen] = useState<string | null>(null);
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
   if (!q.data) return <LoadingRows />;
-  const toInput = (s: ScopeDto): ScopeInput => ({ name: s.name, displayName: s.displayName, description: s.description, kind: s.kind, apiResourceId: s.apiResourceId, claims: s.claims as ScopeInput["claims"], showInConsent: s.showInConsent });
+  const toInput = (s: ScopeDto): ScopeInput => ({
+    name: s.name,
+    displayName: s.displayName,
+    description: s.description,
+    kind: s.kind,
+    apiResourceId: s.apiResourceId,
+    claims: s.claims as ScopeInput["claims"],
+    showInConsent: s.showInConsent,
+  });
   return (
     <div className="grid gap-4">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">OAuth scopes describe delegated access a client may request. Each application lists the scopes it is allowed to request.</p>
+        <p className="text-sm text-muted-foreground">
+          OAuth scopes describe delegated access a client may request. Each application lists the scopes it is allowed to request.
+        </p>
         <Can perm="scopes:write">
-          <FormDialog open={open === "new"} onOpenChange={(o) => setOpen(o ? "new" : null)} title="New scope" trigger={<Button><Plus className="size-4" /> New scope</Button>}>
-            <ScopeForm resources={resources.data ?? []} initial={{ name: "", displayName: "", description: "", kind: "RESOURCE", apiResourceId: null, claims: [], showInConsent: true }} onSubmit={(v) => save(() => createScope.mutateAsync(v), "Scope created", () => setOpen(null))} />
+          <FormDialog
+            open={open === "new"}
+            onOpenChange={(o) => setOpen(o ? "new" : null)}
+            title="New scope"
+            trigger={
+              <Button>
+                <Plus className="size-4" /> New scope
+              </Button>
+            }
+          >
+            <ScopeForm
+              resources={resources.data ?? []}
+              initial={{
+                name: "",
+                displayName: "",
+                description: "",
+                kind: "RESOURCE",
+                apiResourceId: null,
+                claims: [],
+                showInConsent: true,
+              }}
+              onSubmit={(v) =>
+                save(
+                  () => createScope.mutateAsync(v),
+                  "Scope created",
+                  () => setOpen(null),
+                )
+              }
+            />
           </FormDialog>
         </Can>
       </div>
       <div className="overflow-hidden rounded-lg border">
         <Table>
-          <TableHeader><TableRow><TableHead>Scope</TableHead><TableHead>Kind</TableHead><TableHead className="hidden md:table-cell">API resource / claims</TableHead><TableHead>Applications</TableHead><TableHead className="w-24" /></TableRow></TableHeader>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Scope</TableHead>
+              <TableHead>Kind</TableHead>
+              <TableHead className="hidden md:table-cell">API resource / claims</TableHead>
+              <TableHead>Applications</TableHead>
+              <TableHead className="w-24" />
+            </TableRow>
+          </TableHeader>
           <TableBody>
             {q.data.map((s) => (
               <TableRow key={s.id}>
-                <TableCell><div className="flex items-center gap-2 font-mono text-sm">{s.name}{s.system && <Lock className="size-3 text-muted-foreground" aria-label="Built-in" />}</div><div className="text-xs text-muted-foreground">{s.displayName}</div></TableCell>
-                <TableCell><Badge variant="secondary" className="font-normal">{s.kind === "IDENTITY" ? "Identity" : "Resource"}</Badge></TableCell>
-                <TableCell className="hidden text-sm md:table-cell">{s.apiResourceName ?? (s.claims.length ? <span className="font-mono text-xs">{s.claims.join(", ")}</span> : "—")}</TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-2 font-mono text-sm">
+                    {s.name}
+                    {s.system && <Lock className="size-3 text-muted-foreground" aria-label="Built-in" />}
+                  </div>
+                  <div className="text-xs text-muted-foreground">{s.displayName}</div>
+                </TableCell>
+                <TableCell>
+                  <Badge variant="secondary" className="font-normal">
+                    {s.kind === "IDENTITY" ? "Identity" : "Resource"}
+                  </Badge>
+                </TableCell>
+                <TableCell className="hidden text-sm md:table-cell">
+                  {s.apiResourceName ?? (s.claims.length ? <span className="font-mono text-xs">{s.claims.join(", ")}</span> : "—")}
+                </TableCell>
                 <TableCell className="text-sm">{s.applicationCount}</TableCell>
                 <TableCell>
                   {can("scopes:write") && (
                     <div className="flex justify-end gap-1">
-                      <FormDialog open={open === s.id} onOpenChange={(o) => setOpen(o ? s.id : null)} title={`Edit ${s.name}`} trigger={<Button variant="ghost" size="icon" aria-label={`Edit ${s.name}`}><Pencil className="size-4" /></Button>}>
-                        <ScopeForm resources={resources.data ?? []} initial={toInput(s)} onSubmit={(v) => save(() => updateScope.mutateAsync({ id: s.id, values: v }), "Scope updated", () => setOpen(null))} />
+                      <FormDialog
+                        open={open === s.id}
+                        onOpenChange={(o) => setOpen(o ? s.id : null)}
+                        title={`Edit ${s.name}`}
+                        trigger={
+                          <Button variant="ghost" size="icon" aria-label={`Edit ${s.name}`}>
+                            <Pencil className="size-4" />
+                          </Button>
+                        }
+                      >
+                        <ScopeForm
+                          resources={resources.data ?? []}
+                          initial={toInput(s)}
+                          onSubmit={(v) =>
+                            save(
+                              () => updateScope.mutateAsync({ id: s.id, values: v }),
+                              "Scope updated",
+                              () => setOpen(null),
+                            )
+                          }
+                        />
                       </FormDialog>
                       {!s.system && (
-                        <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${s.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${s.name}?`} description="Scopes assigned to applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => deleteScope.mutateAsync(s.id), "Scope deleted").catch(() => undefined)} />
+                        <ConfirmAction
+                          trigger={
+                            <Button variant="ghost" size="icon" aria-label={`Delete ${s.name}`}>
+                              <Trash2 className="size-4" />
+                            </Button>
+                          }
+                          title={`Delete ${s.name}?`}
+                          description="Scopes assigned to applications cannot be deleted."
+                          confirmLabel="Delete"
+                          onConfirm={() => save(() => deleteScope.mutateAsync(s.id), "Scope deleted").catch(() => undefined)}
+                        />
                       )}
                     </div>
                   )}
@@ -189,14 +357,47 @@ function ResourceForm({ initial, onSubmit }: { initial: ApiResourceInput; onSubm
   const { register, control, formState } = form;
   const e = (p: string) => errAt(formState.errors, p);
   return (
-    <form className="grid gap-4" noValidate onSubmit={form.handleSubmit(async (v) => { try { await onSubmit(v); } catch { /* toasted */ } })}>
-      <Field label="Name" htmlFor="rname" required error={e("name")}><Input id="rname" {...register("name")} placeholder="Customer API" /></Field>
-      <Field label="Audience" htmlFor="raud" required error={e("audience")} hint="The `aud` value resource servers validate. https://, api:// or urn: identifier."><Input id="raud" className="font-mono text-sm" {...register("audience")} placeholder="https://api.example.com/customer" /></Field>
-      <Field label="Description" htmlFor="rdesc" error={e("description")}><Textarea id="rdesc" rows={2} {...register("description")} /></Field>
-      <Controller control={control} name="enabled" render={({ field }) => (
-        <Label className="flex items-center justify-between rounded-lg border p-3 font-normal"><span>Enabled</span><Switch checked={field.value ?? true} onCheckedChange={field.onChange} /></Label>
-      )} />
-      <DialogFooter><Button type="submit" disabled={formState.isSubmitting}>Save resource</Button></DialogFooter>
+    <form
+      className="grid gap-4"
+      noValidate
+      onSubmit={form.handleSubmit(async (v) => {
+        try {
+          await onSubmit(v);
+        } catch {
+          /* toasted */
+        }
+      })}
+    >
+      <Field label="Name" htmlFor="rname" required error={e("name")}>
+        <Input id="rname" {...register("name")} placeholder="Customer API" />
+      </Field>
+      <Field
+        label="Audience"
+        htmlFor="raud"
+        required
+        error={e("audience")}
+        hint="The `aud` value resource servers validate. https://, api:// or urn: identifier."
+      >
+        <Input id="raud" className="font-mono text-sm" {...register("audience")} placeholder="https://api.example.com/customer" />
+      </Field>
+      <Field label="Description" htmlFor="rdesc" error={e("description")}>
+        <Textarea id="rdesc" rows={2} {...register("description")} />
+      </Field>
+      <Controller
+        control={control}
+        name="enabled"
+        render={({ field }) => (
+          <Label className="flex items-center justify-between rounded-lg border p-3 font-normal">
+            <span>Enabled</span>
+            <Switch checked={field.value ?? true} onCheckedChange={field.onChange} />
+          </Label>
+        )}
+      />
+      <DialogFooter>
+        <Button type="submit" disabled={formState.isSubmitting}>
+          Save resource
+        </Button>
+      </DialogFooter>
     </form>
   );
 }
@@ -206,9 +407,28 @@ function PermissionAdder({ resourceId }: { resourceId: string }) {
   const addPermission = useAddPermission();
   const [name, setName] = useState("");
   return (
-    <form className="flex gap-2" onSubmit={async (ev) => { ev.preventDefault(); if (!name) return; await save(() => addPermission.mutateAsync({ resourceId, name }), "Permission added", () => setName("")).catch(() => undefined); }}>
-      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="refund:approve" className="h-8 font-mono text-xs" aria-label="New permission name" />
-      <Button size="sm" variant="outline" type="submit"><Plus className="size-4" /> Add</Button>
+    <form
+      className="flex gap-2"
+      onSubmit={async (ev) => {
+        ev.preventDefault();
+        if (!name) return;
+        await save(
+          () => addPermission.mutateAsync({ resourceId, name }),
+          "Permission added",
+          () => setName(""),
+        ).catch(() => undefined);
+      }}
+    >
+      <Input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="refund:approve"
+        className="h-8 font-mono text-xs"
+        aria-label="New permission name"
+      />
+      <Button size="sm" variant="outline" type="submit">
+        <Plus className="size-4" /> Add
+      </Button>
     </form>
   );
 }
@@ -227,10 +447,30 @@ function ResourcesTab() {
   return (
     <div className="grid gap-4">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">API resources define audiences. Permissions are application-level entitlements, separate from OAuth scopes.</p>
+        <p className="text-sm text-muted-foreground">
+          API resources define audiences. Permissions are application-level entitlements, separate from OAuth scopes.
+        </p>
         <Can perm="scopes:write">
-          <FormDialog open={open === "new"} onOpenChange={(o) => setOpen(o ? "new" : null)} title="New API resource" trigger={<Button><Plus className="size-4" /> New resource</Button>}>
-            <ResourceForm initial={{ name: "", audience: "", description: "", enabled: true }} onSubmit={(v) => save(() => createResource.mutateAsync(v), "API resource created", () => setOpen(null))} />
+          <FormDialog
+            open={open === "new"}
+            onOpenChange={(o) => setOpen(o ? "new" : null)}
+            title="New API resource"
+            trigger={
+              <Button>
+                <Plus className="size-4" /> New resource
+              </Button>
+            }
+          >
+            <ResourceForm
+              initial={{ name: "", audience: "", description: "", enabled: true }}
+              onSubmit={(v) =>
+                save(
+                  () => createResource.mutateAsync(v),
+                  "API resource created",
+                  () => setOpen(null),
+                )
+              }
+            />
           </FormDialog>
         </Can>
       </div>
@@ -239,21 +479,60 @@ function ResourcesTab() {
           <section key={r.id} className="rounded-lg border bg-card">
             <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 font-medium">{r.name} {!r.enabled && <StatusBadge status="DISABLED" />}</div>
+                <div className="flex items-center gap-2 font-medium">
+                  {r.name} {!r.enabled && <StatusBadge status="DISABLED" />}
+                </div>
                 <div className="break-all font-mono text-xs text-muted-foreground">{r.audience}</div>
                 {r.description && <p className="mt-1 text-xs text-muted-foreground">{r.description}</p>}
               </div>
               {can("scopes:write") && (
                 <div className="flex gap-1">
-                  <FormDialog open={open === r.id} onOpenChange={(o) => setOpen(o ? r.id : null)} title={`Edit ${r.name}`} trigger={<Button variant="ghost" size="icon" aria-label={`Edit ${r.name}`}><Pencil className="size-4" /></Button>}>
-                    <ResourceForm initial={{ name: r.name, audience: r.audience, description: r.description, enabled: r.enabled }} onSubmit={(v) => save(() => updateResource.mutateAsync({ id: r.id, values: v }), "API resource updated", () => setOpen(null))} />
+                  <FormDialog
+                    open={open === r.id}
+                    onOpenChange={(o) => setOpen(o ? r.id : null)}
+                    title={`Edit ${r.name}`}
+                    trigger={
+                      <Button variant="ghost" size="icon" aria-label={`Edit ${r.name}`}>
+                        <Pencil className="size-4" />
+                      </Button>
+                    }
+                  >
+                    <ResourceForm
+                      initial={{ name: r.name, audience: r.audience, description: r.description, enabled: r.enabled }}
+                      onSubmit={(v) =>
+                        save(
+                          () => updateResource.mutateAsync({ id: r.id, values: v }),
+                          "API resource updated",
+                          () => setOpen(null),
+                        )
+                      }
+                    />
                   </FormDialog>
-                  <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${r.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${r.name}?`} description="Resources with scopes or assigned to applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => deleteResource.mutateAsync(r.id), "API resource deleted").catch(() => undefined)} />
+                  <ConfirmAction
+                    trigger={
+                      <Button variant="ghost" size="icon" aria-label={`Delete ${r.name}`}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    }
+                    title={`Delete ${r.name}?`}
+                    description="Resources with scopes or assigned to applications cannot be deleted."
+                    confirmLabel="Delete"
+                    onConfirm={() => save(() => deleteResource.mutateAsync(r.id), "API resource deleted").catch(() => undefined)}
+                  />
                 </div>
               )}
             </div>
             <div className="grid gap-3 px-5 py-4 text-sm">
-              <div><span className="text-muted-foreground">Scopes: </span>{r.scopes.length ? r.scopes.map((s) => <Badge key={s.id} variant="secondary" className="mr-1 font-mono font-normal">{s.name}</Badge>) : "—"}</div>
+              <div>
+                <span className="text-muted-foreground">Scopes: </span>
+                {r.scopes.length
+                  ? r.scopes.map((s) => (
+                      <Badge key={s.id} variant="secondary" className="mr-1 font-mono font-normal">
+                        {s.name}
+                      </Badge>
+                    ))
+                  : "—"}
+              </div>
               <div>
                 <div className="mb-1.5 text-muted-foreground">Permissions</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -261,7 +540,20 @@ function ResourcesTab() {
                   {r.permissions.map((p) => (
                     <Badge key={p.id} variant="outline" className="gap-1 font-mono font-normal">
                       {p.name}
-                      {can("scopes:write") && <button type="button" aria-label={`Remove ${p.name}`} className="rounded-sm hover:bg-muted" onClick={() => save(() => removePermission.mutateAsync({ resourceId: r.id, permissionId: p.id }), "Permission removed").catch(() => undefined)}><X className="size-3" /></button>}
+                      {can("scopes:write") && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${p.name}`}
+                          className="rounded-sm hover:bg-muted"
+                          onClick={() =>
+                            save(() => removePermission.mutateAsync({ resourceId: r.id, permissionId: p.id }), "Permission removed").catch(
+                              () => undefined,
+                            )
+                          }
+                        >
+                          <X className="size-3" />
+                        </button>
+                      )}
                     </Badge>
                   ))}
                 </div>
@@ -283,16 +575,39 @@ function PolicyForm({ initial, onSubmit }: { initial: TokenPolicyInput; onSubmit
   const { register, control, formState } = form;
   const e = (p: string) => errAt(formState.errors, p);
   const minutes = (name: "accessTokenTtl" | "idTokenTtl" | "refreshTokenTtl" | "clientCredentialsTtl", label: string) => (
-    <Controller control={control} name={name} render={({ field }) => (
-      <Field label={`${label} (minutes)`} htmlFor={name} error={e(name)}>
-        <Input id={name} type="number" value={field.value !== undefined ? field.value / 60 : ""} onChange={(ev) => field.onChange(Math.round(Number(ev.target.value) * 60))} />
-      </Field>
-    )} />
+    <Controller
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <Field label={`${label} (minutes)`} htmlFor={name} error={e(name)}>
+          <Input
+            id={name}
+            type="number"
+            value={field.value !== undefined ? field.value / 60 : ""}
+            onChange={(ev) => field.onChange(Math.round(Number(ev.target.value) * 60))}
+          />
+        </Field>
+      )}
+    />
   );
   return (
-    <form className="grid gap-4" noValidate onSubmit={form.handleSubmit(async (v) => { try { await onSubmit(v); } catch { /* toasted */ } })}>
-      <Field label="Name" htmlFor="pname" required error={e("name")}><Input id="pname" {...register("name")} /></Field>
-      <Field label="Description" htmlFor="pdesc" error={e("description")}><Textarea id="pdesc" rows={2} {...register("description")} /></Field>
+    <form
+      className="grid gap-4"
+      noValidate
+      onSubmit={form.handleSubmit(async (v) => {
+        try {
+          await onSubmit(v);
+        } catch {
+          /* toasted */
+        }
+      })}
+    >
+      <Field label="Name" htmlFor="pname" required error={e("name")}>
+        <Input id="pname" {...register("name")} />
+      </Field>
+      <Field label="Description" htmlFor="pdesc" error={e("description")}>
+        <Textarea id="pdesc" rows={2} {...register("description")} />
+      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         {minutes("accessTokenTtl", "Access token")}
         {minutes("idTokenTtl", "ID token")}
@@ -300,14 +615,37 @@ function PolicyForm({ initial, onSubmit }: { initial: TokenPolicyInput; onSubmit
         {minutes("clientCredentialsTtl", "Client credentials token")}
       </div>
       <Field label="Access token format">
-        <Controller control={control} name="accessTokenStrategy" render={({ field }) => (
-          <Select value={field.value ?? "opaque"} onValueChange={field.onChange}><SelectTrigger aria-label="Access token format"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="opaque">Opaque</SelectItem><SelectItem value="jwt">JWT</SelectItem></SelectContent></Select>
-        )} />
+        <Controller
+          control={control}
+          name="accessTokenStrategy"
+          render={({ field }) => (
+            <Select value={field.value ?? "opaque"} onValueChange={field.onChange}>
+              <SelectTrigger aria-label="Access token format">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="opaque">Opaque</SelectItem>
+                <SelectItem value="jwt">JWT</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        />
       </Field>
-      <Controller control={control} name="issueRefreshToken" render={({ field }) => (
-        <Label className="flex items-center justify-between rounded-lg border p-3 font-normal"><span>Issue refresh tokens</span><Switch checked={field.value ?? true} onCheckedChange={field.onChange} /></Label>
-      )} />
-      <DialogFooter><Button type="submit" disabled={formState.isSubmitting}>Save policy</Button></DialogFooter>
+      <Controller
+        control={control}
+        name="issueRefreshToken"
+        render={({ field }) => (
+          <Label className="flex items-center justify-between rounded-lg border p-3 font-normal">
+            <span>Issue refresh tokens</span>
+            <Switch checked={field.value ?? true} onCheckedChange={field.onChange} />
+          </Label>
+        )}
+      />
+      <DialogFooter>
+        <Button type="submit" disabled={formState.isSubmitting}>
+          Save policy
+        </Button>
+      </DialogFooter>
     </form>
   );
 }
@@ -322,24 +660,83 @@ function PoliciesTab() {
   const [open, setOpen] = useState<string | null>(null);
   if (q.isError) return <ErrorState error={q.error} retry={() => q.refetch()} />;
   if (!q.data) return <LoadingRows />;
-  const toInput = (p: TokenPolicyDto): TokenPolicyInput => ({ name: p.name, description: p.description, accessTokenTtl: p.accessTokenTtl, idTokenTtl: p.idTokenTtl, refreshTokenTtl: p.refreshTokenTtl, clientCredentialsTtl: p.clientCredentialsTtl, issueRefreshToken: p.issueRefreshToken, accessTokenStrategy: p.accessTokenStrategy });
+  const toInput = (p: TokenPolicyDto): TokenPolicyInput => ({
+    name: p.name,
+    description: p.description,
+    accessTokenTtl: p.accessTokenTtl,
+    idTokenTtl: p.idTokenTtl,
+    refreshTokenTtl: p.refreshTokenTtl,
+    clientCredentialsTtl: p.clientCredentialsTtl,
+    issueRefreshToken: p.issueRefreshToken,
+    accessTokenStrategy: p.accessTokenStrategy,
+  });
   return (
     <div className="grid gap-4">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">Templates for per-client token lifespans in Hydra. Policy changes apply to an application the next time it is saved.</p>
+        <p className="text-sm text-muted-foreground">
+          Templates for per-client token lifespans in Hydra. Policy changes apply to an application the next time it is saved.
+        </p>
         <Can perm="tokens:manage">
-          <FormDialog open={open === "new"} onOpenChange={(o) => setOpen(o ? "new" : null)} title="New token policy" trigger={<Button><Plus className="size-4" /> New policy</Button>}>
-            <PolicyForm initial={{ name: "", description: "", accessTokenTtl: 3600, idTokenTtl: 3600, refreshTokenTtl: 2592000, clientCredentialsTtl: 3600, issueRefreshToken: true, accessTokenStrategy: "opaque" }} onSubmit={(v) => save(() => createPolicy.mutateAsync(v), "Policy created", () => setOpen(null))} />
+          <FormDialog
+            open={open === "new"}
+            onOpenChange={(o) => setOpen(o ? "new" : null)}
+            title="New token policy"
+            trigger={
+              <Button>
+                <Plus className="size-4" /> New policy
+              </Button>
+            }
+          >
+            <PolicyForm
+              initial={{
+                name: "",
+                description: "",
+                accessTokenTtl: 3600,
+                idTokenTtl: 3600,
+                refreshTokenTtl: 2592000,
+                clientCredentialsTtl: 3600,
+                issueRefreshToken: true,
+                accessTokenStrategy: "opaque",
+              }}
+              onSubmit={(v) =>
+                save(
+                  () => createPolicy.mutateAsync(v),
+                  "Policy created",
+                  () => setOpen(null),
+                )
+              }
+            />
           </FormDialog>
         </Can>
       </div>
       <div className="overflow-hidden rounded-lg border">
         <Table>
-          <TableHeader><TableRow><TableHead>Policy</TableHead><TableHead>Access</TableHead><TableHead>ID</TableHead><TableHead>Refresh</TableHead><TableHead className="hidden md:table-cell">Client credentials</TableHead><TableHead className="hidden md:table-cell">Format</TableHead><TableHead>Apps</TableHead><TableHead className="w-24" /></TableRow></TableHeader>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Policy</TableHead>
+              <TableHead>Access</TableHead>
+              <TableHead>ID</TableHead>
+              <TableHead>Refresh</TableHead>
+              <TableHead className="hidden md:table-cell">Client credentials</TableHead>
+              <TableHead className="hidden md:table-cell">Format</TableHead>
+              <TableHead>Apps</TableHead>
+              <TableHead className="w-24" />
+            </TableRow>
+          </TableHeader>
           <TableBody>
             {q.data.map((p) => (
               <TableRow key={p.id}>
-                <TableCell><div className="font-medium">{p.name} {p.system && <Badge variant="secondary" className="ml-1 font-normal">Default</Badge>}</div><div className="text-xs text-muted-foreground">{p.description}</div></TableCell>
+                <TableCell>
+                  <div className="font-medium">
+                    {p.name}{" "}
+                    {p.system && (
+                      <Badge variant="secondary" className="ml-1 font-normal">
+                        Default
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="text-xs text-muted-foreground">{p.description}</div>
+                </TableCell>
                 <TableCell className="text-sm">{formatDuration(p.accessTokenTtl)}</TableCell>
                 <TableCell className="text-sm">{formatDuration(p.idTokenTtl)}</TableCell>
                 <TableCell className="text-sm">{p.issueRefreshToken ? formatDuration(p.refreshTokenTtl) : "Off"}</TableCell>
@@ -349,13 +746,47 @@ function PoliciesTab() {
                 <TableCell>
                   {can("tokens:manage") && (
                     <div className="flex justify-end gap-1">
-                      <FormDialog open={open === p.id} onOpenChange={(o) => setOpen(o ? p.id : null)} title={`Edit ${p.name}`} description="Applications pick up the change when they are next saved." trigger={<Button variant="ghost" size="icon" aria-label={`Edit ${p.name}`}><Pencil className="size-4" /></Button>}>
-                        <PolicyForm initial={toInput(p)} onSubmit={(v) => save(async () => {
-                          const res = await updatePolicy.mutateAsync({ id: p.id, values: v });
-                          if (res.affectedApplications.length) toast.info(`Re-save ${res.affectedApplications.length} application(s) to apply the new lifetimes in Hydra`);
-                        }, "Policy updated", () => setOpen(null))} />
+                      <FormDialog
+                        open={open === p.id}
+                        onOpenChange={(o) => setOpen(o ? p.id : null)}
+                        title={`Edit ${p.name}`}
+                        description="Applications pick up the change when they are next saved."
+                        trigger={
+                          <Button variant="ghost" size="icon" aria-label={`Edit ${p.name}`}>
+                            <Pencil className="size-4" />
+                          </Button>
+                        }
+                      >
+                        <PolicyForm
+                          initial={toInput(p)}
+                          onSubmit={(v) =>
+                            save(
+                              async () => {
+                                const res = await updatePolicy.mutateAsync({ id: p.id, values: v });
+                                if (res.affectedApplications.length)
+                                  toast.info(
+                                    `Re-save ${res.affectedApplications.length} application(s) to apply the new lifetimes in Hydra`,
+                                  );
+                              },
+                              "Policy updated",
+                              () => setOpen(null),
+                            )
+                          }
+                        />
                       </FormDialog>
-                      {!p.system && <ConfirmAction trigger={<Button variant="ghost" size="icon" aria-label={`Delete ${p.name}`}><Trash2 className="size-4" /></Button>} title={`Delete ${p.name}?`} description="Policies used by applications cannot be deleted." confirmLabel="Delete" onConfirm={() => save(() => deletePolicy.mutateAsync(p.id), "Policy deleted").catch(() => undefined)} />}
+                      {!p.system && (
+                        <ConfirmAction
+                          trigger={
+                            <Button variant="ghost" size="icon" aria-label={`Delete ${p.name}`}>
+                              <Trash2 className="size-4" />
+                            </Button>
+                          }
+                          title={`Delete ${p.name}?`}
+                          description="Policies used by applications cannot be deleted."
+                          confirmLabel="Delete"
+                          onConfirm={() => save(() => deletePolicy.mutateAsync(p.id), "Policy deleted").catch(() => undefined)}
+                        />
+                      )}
                     </div>
                   )}
                 </TableCell>
@@ -371,16 +802,25 @@ function PoliciesTab() {
 export function CatalogView() {
   return (
     <>
-      <PageHeader title="Scopes & APIs" description="OAuth scopes, API resources (audiences), application permissions and token policies." />
+      <PageHeader
+        title="Scopes & APIs"
+        description="OAuth scopes, API resources (audiences), application permissions and token policies."
+      />
       <Tabs defaultValue="scopes">
         <TabsList>
           <TabsTrigger value="scopes">Scopes</TabsTrigger>
           <TabsTrigger value="resources">API resources & permissions</TabsTrigger>
           <TabsTrigger value="policies">Token policies</TabsTrigger>
         </TabsList>
-        <TabsContent value="scopes" className="mt-6"><ScopesTab /></TabsContent>
-        <TabsContent value="resources" className="mt-6"><ResourcesTab /></TabsContent>
-        <TabsContent value="policies" className="mt-6"><PoliciesTab /></TabsContent>
+        <TabsContent value="scopes" className="mt-6">
+          <ScopesTab />
+        </TabsContent>
+        <TabsContent value="resources" className="mt-6">
+          <ResourcesTab />
+        </TabsContent>
+        <TabsContent value="policies" className="mt-6">
+          <PoliciesTab />
+        </TabsContent>
       </Tabs>
     </>
   );

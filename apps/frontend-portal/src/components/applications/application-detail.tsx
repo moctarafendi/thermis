@@ -107,16 +107,36 @@ export function toInput(d: ApplicationDetail): ApplicationInput {
   };
 }
 
-function EditableTab({ form, saving, onSave, children, canEdit }: { form: AppForm; saving: boolean; onSave: () => void; children: React.ReactNode; canEdit: boolean }) {
+function EditableTab({
+  form,
+  saving,
+  onSave,
+  children,
+  canEdit,
+}: {
+  form: AppForm;
+  saving: boolean;
+  onSave: () => void;
+  children: React.ReactNode;
+  canEdit: boolean;
+}) {
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onSave(); }} noValidate>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave();
+      }}
+      noValidate
+    >
       <fieldset disabled={!canEdit || saving} className="grid gap-6">
         {children}
       </fieldset>
       {canEdit && (
         <div className="mt-6 flex items-center justify-end gap-2 border-t pt-4">
           {form.formState.isDirty && <span className="mr-auto text-xs text-muted-foreground">Unsaved changes</span>}
-          <Button type="button" variant="ghost" disabled={!form.formState.isDirty || saving} onClick={() => form.reset()}>Discard</Button>
+          <Button type="button" variant="ghost" disabled={!form.formState.isDirty || saving} onClick={() => form.reset()}>
+            Discard
+          </Button>
           <Button type="submit" disabled={!form.formState.isDirty || saving}>
             {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save changes
           </Button>
@@ -148,26 +168,29 @@ export function ApplicationDetailView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.data]);
 
-  const save = form.handleSubmit(async (values) => {
-    if (!q.data) return;
-    setSaving(true);
-    try {
-      const { application, issued } = splitSaveResult(await update.mutateAsync({ values, version: q.data.version }));
-      if (issued) setIssued(issued);
-      form.reset(toInput(application));
-      toast.success("Changes saved to Hydra");
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "VERSION_CONFLICT") {
-        toast.error("Someone else changed this application. Reloaded the latest version.");
-        form.reset(toInput((await q.refetch()).data!));
-      } else {
-        if (err instanceof ApiError) applyServerErrors(form, err.details);
-        toast.error(errorMessage(err));
+  const save = form.handleSubmit(
+    async (values) => {
+      if (!q.data) return;
+      setSaving(true);
+      try {
+        const { application, issued } = splitSaveResult(await update.mutateAsync({ values, version: q.data.version }));
+        if (issued) setIssued(issued);
+        form.reset(toInput(application));
+        toast.success("Changes saved to Hydra");
+      } catch (err) {
+        if (err instanceof ApiError && err.code === "VERSION_CONFLICT") {
+          toast.error("Someone else changed this application. Reloaded the latest version.");
+          form.reset(toInput((await q.refetch()).data!));
+        } else {
+          if (err instanceof ApiError) applyServerErrors(form, err.details);
+          toast.error(errorMessage(err));
+        }
+      } finally {
+        setSaving(false);
       }
-    } finally {
-      setSaving(false);
-    }
-  }, () => toast.error("Fix the highlighted fields before saving"));
+    },
+    () => toast.error("Fix the highlighted fields before saving"),
+  );
 
   const action = async (fn: () => Promise<unknown>, ok: string) => {
     try {
@@ -182,7 +205,8 @@ export function ApplicationDetailView() {
   if (!q.data) return <LoadingRows rows={8} />;
   const d = q.data;
   const canEdit = can("applications:write");
-  const secretClient = d.oauth.tokenEndpointAuthMethod === "client_secret_basic" || d.oauth.tokenEndpointAuthMethod === "client_secret_post";
+  const secretClient =
+    d.oauth.tokenEndpointAuthMethod === "client_secret_basic" || d.oauth.tokenEndpointAuthMethod === "client_secret_post";
   const isSaml = d.general.type === "SAML";
   const tabs = isSaml ? SAML_TABS : TABS;
 
@@ -190,16 +214,32 @@ export function ApplicationDetailView() {
     <>
       <PageHeader
         back={{ href: "/applications", label: "Applications" }}
-        title={<span className="flex flex-wrap items-center gap-3">{d.general.name} <StatusBadge status={d.status} /></span>}
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {d.general.name} <StatusBadge status={d.status} />
+          </span>
+        }
         description={`${APPLICATION_TYPE_LABELS[d.general.type]} · ${d.general.businessDomain} · ${humanize(d.general.environment.toLowerCase())}`}
         actions={
           <>
             <Can perm="applications:write">
               {d.status === "ACTIVE" && (
                 <ConfirmAction
-                  trigger={<Button variant="outline"><PowerOff className="size-4" /> Disable</Button>}
+                  trigger={
+                    <Button variant="outline">
+                      <PowerOff className="size-4" /> Disable
+                    </Button>
+                  }
                   title={`Disable ${d.general.name}?`}
-                  description={<><p>Sign-ins are refused, Hydra&apos;s token hook denies every grant (including refresh and client credentials), and existing access tokens and consent sessions are revoked.</p><p>JWT access tokens already issued remain valid until they expire.</p></>}
+                  description={
+                    <>
+                      <p>
+                        Sign-ins are refused, Hydra&apos;s token hook denies every grant (including refresh and client credentials), and
+                        existing access tokens and consent sessions are revoked.
+                      </p>
+                      <p>JWT access tokens already issued remain valid until they expire.</p>
+                    </>
+                  }
                   confirmLabel="Disable application"
                   onConfirm={() => action(() => disable.mutateAsync(disableReason), "Application disabled")}
                 >
@@ -218,13 +258,24 @@ export function ApplicationDetailView() {
             <Can perm="applications:delete">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label="More actions"><MoreHorizontal className="size-4" /></Button>
+                  <Button variant="outline" size="icon" aria-label="More actions">
+                    <MoreHorizontal className="size-4" />
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <ConfirmAction
-                    trigger={<DropdownMenuItem onSelect={(e) => e.preventDefault()} className="text-destructive focus:text-destructive"><Trash2 className="size-4" /> Delete application</DropdownMenuItem>}
+                    trigger={
+                      <DropdownMenuItem onSelect={(e) => e.preventDefault()} className="text-destructive focus:text-destructive">
+                        <Trash2 className="size-4" /> Delete application
+                      </DropdownMenuItem>
+                    }
                     title="Delete application?"
-                    description={<p>The OAuth client <span className="font-mono">{d.oauth.clientId}</span> is deleted from Hydra together with its tokens and consent sessions. This cannot be undone.</p>}
+                    description={
+                      <p>
+                        The OAuth client <span className="font-mono">{d.oauth.clientId}</span> is deleted from Hydra together with its
+                        tokens and consent sessions. This cannot be undone.
+                      </p>
+                    }
                     confirmLabel="Delete permanently"
                     typeToConfirm={d.general.name}
                     onConfirm={async () => {
@@ -248,24 +299,48 @@ export function ApplicationDetailView() {
         <Alert variant="destructive" className="mb-6">
           <AlertTriangle className="size-4" />
           <AlertTitle>Provisioning failed</AlertTitle>
-          <AlertDescription>{d.statusReason ?? "The OAuth client could not be created in Hydra."} Fix the configuration and save to retry, or delete the application.</AlertDescription>
+          <AlertDescription>
+            {d.statusReason ?? "The OAuth client could not be created in Hydra."} Fix the configuration and save to retry, or delete the
+            application.
+          </AlertDescription>
         </Alert>
       )}
       {d.status === "DISABLED" && d.statusReason && (
-        <Alert className="mb-6"><PowerOff className="size-4" /><AlertTitle>Disabled {formatDate(d.disabledAt)}</AlertTitle><AlertDescription>{d.statusReason}</AlertDescription></Alert>
+        <Alert className="mb-6">
+          <PowerOff className="size-4" />
+          <AlertTitle>Disabled {formatDate(d.disabledAt)}</AlertTitle>
+          <AlertDescription>{d.statusReason}</AlertDescription>
+        </Alert>
       )}
       {(d.sync.status === "DRIFTED" || d.sync.status === "MISSING_IN_HYDRA") && (
         <Alert className="mb-6 border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
           <AlertTriangle className="size-4" />
           <AlertTitle>{d.sync.status === "DRIFTED" ? "Configuration drift detected" : "Missing in Hydra"}</AlertTitle>
-          <AlertDescription>{d.sync.detail} <Can perm="system:reconcile"><Link className="underline" href="/reconciliation">Open reconciliation</Link></Can></AlertDescription>
+          <AlertDescription>
+            {d.sync.detail}{" "}
+            <Can perm="system:reconcile">
+              <Link className="underline" href="/reconciliation">
+                Open reconciliation
+              </Link>
+            </Can>
+          </AlertDescription>
         </Alert>
       )}
 
-      <Tabs value={tab} onValueChange={(v) => { setTab(v); router.replace(`/applications/${id}?tab=${v}`, { scroll: false }); }}>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => {
+          setTab(v);
+          router.replace(`/applications/${id}?tab=${v}`, { scroll: false });
+        }}
+      >
         <div className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:px-0">
           <TabsList className="w-max">
-            {tabs.map(([k, label]) => <TabsTrigger key={k} value={k}>{label}</TabsTrigger>)}
+            {tabs.map(([k, label]) => (
+              <TabsTrigger key={k} value={k}>
+                {label}
+              </TabsTrigger>
+            ))}
           </TabsList>
         </div>
 
@@ -273,7 +348,12 @@ export function ApplicationDetailView() {
           <Section title="Application">
             <KeyValue
               items={[
-                { label: isSaml ? "Bridge client ID" : "Client ID", value: d.oauth.clientId ?? "—", copy: d.oauth.clientId ?? undefined, mono: true },
+                {
+                  label: isSaml ? "Bridge client ID" : "Client ID",
+                  value: d.oauth.clientId ?? "—",
+                  copy: d.oauth.clientId ?? undefined,
+                  mono: true,
+                },
                 { label: "Type", value: APPLICATION_TYPE_LABELS[d.general.type] },
                 ...(isSaml ? [] : [{ label: "Client type", value: d.oauth.clientType === "PUBLIC" ? "Public" : "Confidential" }]),
                 { label: "Owner", value: d.general.owner },
@@ -331,18 +411,35 @@ export function ApplicationDetailView() {
               <UriBlock title="Post-logout redirect URIs" uris={d.oauth.postLogoutRedirectUris} />
               {d.oauth.allowedCorsOrigins.length > 0 && <UriBlock title="Allowed CORS origins" uris={d.oauth.allowedCorsOrigins} />}
             </div>
-            {canEdit && <Button variant="outline" className="mt-4" onClick={() => setTab("oauth")}>Edit redirect URIs</Button>}
+            {canEdit && (
+              <Button variant="outline" className="mt-4" onClick={() => setTab("oauth")}>
+                Edit redirect URIs
+              </Button>
+            )}
           </Section>
         </TabsContent>
 
         <TabsContent value="scopes" className="mt-6 grid gap-6">
           <Section title="OAuth scopes and audiences" description="Delegated access the client may request.">
             <div className="grid gap-4">
-              <div className="flex flex-wrap gap-1.5">{d.oauth.scopes.map((s) => <Badge key={s} variant="secondary" className="font-mono font-normal">{s}</Badge>)}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {d.oauth.scopes.map((s) => (
+                  <Badge key={s} variant="secondary" className="font-mono font-normal">
+                    {s}
+                  </Badge>
+                ))}
+              </div>
               <KeyValue items={[{ label: "Audiences", value: d.oauth.audienceValues.join(", ") || "—", mono: true }]} />
             </div>
           </Section>
-          <PermissionsSection key={d.permissions.map((p) => p.id).sort().join(",")} detail={d} canEdit={canEdit} />
+          <PermissionsSection
+            key={d.permissions
+              .map((p) => p.id)
+              .sort()
+              .join(",")}
+            detail={d}
+            canEdit={canEdit}
+          />
         </TabsContent>
 
         <TabsContent value="providers" className="mt-6">
@@ -358,8 +455,23 @@ export function ApplicationDetailView() {
             <KeyValue
               items={[
                 { label: "Token policy", value: d.token.tokenPolicyName ?? "Default" },
-                { label: "Access token", value: formatDuration(d.general.type === "M2M" ? d.token.effective.clientCredentialsTtl : d.token.effective.accessTokenTtl) },
-                ...(d.general.type !== "M2M" ? [{ label: "ID token", value: formatDuration(d.token.effective.idTokenTtl) }, { label: "Refresh token", value: d.oauth.grantTypes.includes("refresh_token") ? formatDuration(d.token.effective.refreshTokenTtl) : "Not issued" }] : []),
+                {
+                  label: "Access token",
+                  value: formatDuration(
+                    d.general.type === "M2M" ? d.token.effective.clientCredentialsTtl : d.token.effective.accessTokenTtl,
+                  ),
+                },
+                ...(d.general.type !== "M2M"
+                  ? [
+                      { label: "ID token", value: formatDuration(d.token.effective.idTokenTtl) },
+                      {
+                        label: "Refresh token",
+                        value: d.oauth.grantTypes.includes("refresh_token")
+                          ? formatDuration(d.token.effective.refreshTokenTtl)
+                          : "Not issued",
+                      },
+                    ]
+                  : []),
                 { label: "Access token format", value: d.token.accessTokenStrategy === "jwt" ? "JWT" : "Opaque" },
               ]}
             />
@@ -378,9 +490,21 @@ export function ApplicationDetailView() {
               secretClient ? (
                 <Can perm="applications:credentials">
                   <ConfirmAction
-                    trigger={<Button variant="outline"><RefreshCw className="size-4" /> Regenerate secret</Button>}
+                    trigger={
+                      <Button variant="outline">
+                        <RefreshCw className="size-4" /> Regenerate secret
+                      </Button>
+                    }
                     title="Rotate client secret?"
-                    description={<><p>A new secret is generated and the current one <strong>stops working immediately</strong> — Hydra stores a single secret per client, so there is no overlap period.</p><p>Update the application&apos;s configuration right after rotating.</p></>}
+                    description={
+                      <>
+                        <p>
+                          A new secret is generated and the current one <strong>stops working immediately</strong> — Hydra stores a single
+                          secret per client, so there is no overlap period.
+                        </p>
+                        <p>Update the application&apos;s configuration right after rotating.</p>
+                      </>
+                    }
                     confirmLabel="Rotate secret"
                     onConfirm={async () => {
                       try {
@@ -398,20 +522,42 @@ export function ApplicationDetailView() {
               items={[
                 { label: "Client ID", value: d.oauth.clientId ?? "—", copy: d.oauth.clientId ?? undefined, mono: true },
                 { label: "Authentication method", value: AUTH_METHOD_LABELS[d.oauth.tokenEndpointAuthMethod] },
-                ...(d.oauth.tokenEndpointAuthMethod === "private_key_jwt" ? [{ label: "Signing algorithm", value: d.oauth.tokenEndpointAuthSigningAlg ?? "—" }, { label: "JWKS", value: d.oauth.jwksUri || `${d.oauth.jwks?.keys.length ?? 0} inline key(s)`, mono: true }] : []),
+                ...(d.oauth.tokenEndpointAuthMethod === "private_key_jwt"
+                  ? [
+                      { label: "Signing algorithm", value: d.oauth.tokenEndpointAuthSigningAlg ?? "—" },
+                      { label: "JWKS", value: d.oauth.jwksUri || `${d.oauth.jwks?.keys.length ?? 0} inline key(s)`, mono: true },
+                    ]
+                  : []),
                 { label: "Client secret", value: secretClient ? "Stored hashed in Hydra — never displayed again" : "None" },
               ]}
             />
-            {d.oauth.tokenEndpointAuthMethod === "private_key_jwt" && <p className="mt-4 text-sm text-muted-foreground">Rotate keys by publishing the new key at the JWKS URI, or by updating the inline JWKS under OAuth configuration.</p>}
+            {d.oauth.tokenEndpointAuthMethod === "private_key_jwt" && (
+              <p className="mt-4 text-sm text-muted-foreground">
+                Rotate keys by publishing the new key at the JWKS URI, or by updating the inline JWKS under OAuth configuration.
+              </p>
+            )}
           </Section>
           <Section title="Credential history" description="Metadata only. Secret values are never stored by Thermis.">
             <Table>
-              <TableHeader><TableRow><TableHead>Kind</TableHead><TableHead>Status</TableHead><TableHead>Created</TableHead><TableHead>Superseded</TableHead></TableRow></TableHeader>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Kind</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead>Superseded</TableHead>
+                </TableRow>
+              </TableHeader>
               <TableBody>
                 {d.credentials.map((c) => (
                   <TableRow key={c.id}>
-                    <TableCell className="flex items-center gap-2"><KeyRound className="size-4 text-muted-foreground" />{humanize(c.kind.toLowerCase())}{c.keyIds.length ? <span className="font-mono text-xs text-muted-foreground">{c.keyIds.join(", ")}</span> : null}</TableCell>
-                    <TableCell><StatusBadge status={c.status === "SUPERSEDED" ? "DISABLED" : c.status} label={humanize(c.status.toLowerCase())} /></TableCell>
+                    <TableCell className="flex items-center gap-2">
+                      <KeyRound className="size-4 text-muted-foreground" />
+                      {humanize(c.kind.toLowerCase())}
+                      {c.keyIds.length ? <span className="font-mono text-xs text-muted-foreground">{c.keyIds.join(", ")}</span> : null}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={c.status === "SUPERSEDED" ? "DISABLED" : c.status} label={humanize(c.status.toLowerCase())} />
+                    </TableCell>
                     <TableCell>{formatDate(c.createdAt)}</TableCell>
                     <TableCell>{formatDate(c.supersededAt)}</TableCell>
                   </TableRow>
@@ -433,7 +579,9 @@ export function ApplicationDetailView() {
             <DialogDescription>Shown once. Store the secret before closing this dialog.</DialogDescription>
           </DialogHeader>
           {issued && <SecretOnce clientId={issued.clientId} clientSecret={issued.clientSecret} />}
-          <DialogFooter><Button onClick={() => setIssued(null)}>I have stored the secret</Button></DialogFooter>
+          <DialogFooter>
+            <Button onClick={() => setIssued(null)}>I have stored the secret</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
@@ -444,8 +592,16 @@ function UriBlock({ title, uris }: { title: string; uris: string[] }) {
   return (
     <div>
       <div className="mb-2 text-sm font-medium">{title}</div>
-      {uris.length === 0 ? <p className="text-sm text-muted-foreground">None</p> : (
-        <ul className="grid gap-1.5">{uris.map((u) => <li key={u} className="break-all rounded-md border bg-muted/40 px-3 py-1.5 font-mono text-xs">{u}</li>)}</ul>
+      {uris.length === 0 ? (
+        <p className="text-sm text-muted-foreground">None</p>
+      ) : (
+        <ul className="grid gap-1.5">
+          {uris.map((u) => (
+            <li key={u} className="break-all rounded-md border bg-muted/40 px-3 py-1.5 font-mono text-xs">
+              {u}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -464,21 +620,31 @@ function PermissionsSection({ detail, canEdit }: { detail: ApplicationDetail; ca
     <Section
       title="Application permissions"
       description="Entitlements of this client inside resource servers — separate from OAuth scopes. Emitted as the `permissions` claim in access tokens by the Hydra token hook."
-      actions={canEdit ? (
-        <Button size="sm" disabled={!dirty || busy} onClick={async () => {
-          setBusy(true);
-          try {
-            await savePermissions.mutateAsync([...selected]);
-            toast.success("Permissions updated");
-          } catch (err) {
-            toast.error(errorMessage(err));
-          } finally {
-            setBusy(false);
-          }
-        }}>Save permissions</Button>
-      ) : undefined}
+      actions={
+        canEdit ? (
+          <Button
+            size="sm"
+            disabled={!dirty || busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await savePermissions.mutateAsync([...selected]);
+                toast.success("Permissions updated");
+              } catch (err) {
+                toast.error(errorMessage(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Save permissions
+          </Button>
+        ) : undefined
+      }
     >
-      {withPerms.length === 0 ? <p className="text-sm text-muted-foreground">No permissions are defined on any API resource.</p> : (
+      {withPerms.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No permissions are defined on any API resource.</p>
+      ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {withPerms.map((r) => (
             <div key={r.id} className="rounded-lg border p-4">
@@ -486,8 +652,21 @@ function PermissionsSection({ detail, canEdit }: { detail: ApplicationDetail; ca
               <div className="grid gap-2">
                 {r.permissions.map((p) => (
                   <Label key={p.id} className="flex items-start gap-2 font-normal">
-                    <Checkbox disabled={!canEdit} checked={selected.has(p.id)} onCheckedChange={(c) => { const n = new Set(selected); if (c) n.add(p.id); else n.delete(p.id); setSelected(n); }} className="mt-0.5" />
-                    <span><span className="font-mono text-xs">{p.name}</span>{p.description && <span className="block text-xs text-muted-foreground">{p.description}</span>}</span>
+                    <Checkbox
+                      disabled={!canEdit}
+                      checked={selected.has(p.id)}
+                      onCheckedChange={(c) => {
+                        const n = new Set(selected);
+                        if (c) n.add(p.id);
+                        else n.delete(p.id);
+                        setSelected(n);
+                      }}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="font-mono text-xs">{p.name}</span>
+                      {p.description && <span className="block text-xs text-muted-foreground">{p.description}</span>}
+                    </span>
                   </Label>
                 ))}
               </div>
@@ -506,18 +685,34 @@ function ActivitySection({ id }: { id: string }) {
   return (
     <>
       <Section title="Configuration history" description="Every change written to Hydra, with a sanitized snapshot.">
-        {!history.data ? <LoadingRows rows={3} /> : (
+        {!history.data ? (
+          <LoadingRows rows={3} />
+        ) : (
           <ul className="divide-y">
             {history.data.map((h) => (
               <li key={h.id} className="py-3">
-                <button type="button" className="flex w-full items-start justify-between gap-3 text-left" onClick={() => setOpen(open === h.id ? null : h.id)} aria-expanded={open === h.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-start justify-between gap-3 text-left"
+                  onClick={() => setOpen(open === h.id ? null : h.id)}
+                  aria-expanded={open === h.id}
+                >
                   <span className="flex items-start gap-3">
                     <History className="mt-0.5 size-4 text-muted-foreground" aria-hidden />
-                    <span><span className="block text-sm font-medium">Version {h.version}: {h.changeSummary}</span><span className="block text-xs text-muted-foreground">{h.changedByEmail ?? "system"} · {formatDate(h.createdAt)}</span></span>
+                    <span>
+                      <span className="block text-sm font-medium">
+                        Version {h.version}: {h.changeSummary}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {h.changedByEmail ?? "system"} · {formatDate(h.createdAt)}
+                      </span>
+                    </span>
                   </span>
                   <span className="text-xs text-primary">{open === h.id ? "Hide" : "Snapshot"}</span>
                 </button>
-                {open === h.id && <pre className="mt-3 max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(h.snapshot, null, 2)}</pre>}
+                {open === h.id && (
+                  <pre className="mt-3 max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs">{JSON.stringify(h.snapshot, null, 2)}</pre>
+                )}
               </li>
             ))}
           </ul>
@@ -525,11 +720,20 @@ function ActivitySection({ id }: { id: string }) {
       </Section>
       <div className="grid gap-6 xl:grid-cols-2">
         <Section title="Administrative activity">
-          {!activity.data ? <LoadingRows rows={3} /> : activity.data.audit.length === 0 ? <p className="text-sm text-muted-foreground">No activity.</p> : (
+          {!activity.data ? (
+            <LoadingRows rows={3} />
+          ) : activity.data.audit.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No activity.</p>
+          ) : (
             <ul className="divide-y">
               {activity.data.audit.map((a) => (
                 <li key={a.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
-                  <span><span className="font-medium">{humanize(a.action)}</span><span className="block text-xs text-muted-foreground">{a.actorEmail ?? "system"} · {formatDate(a.createdAt)}</span></span>
+                  <span>
+                    <span className="font-medium">{humanize(a.action)}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {a.actorEmail ?? "system"} · {formatDate(a.createdAt)}
+                    </span>
+                  </span>
                   {a.outcome === "FAILURE" && <StatusBadge status="FAILURE" />}
                 </li>
               ))}
@@ -537,12 +741,24 @@ function ActivitySection({ id }: { id: string }) {
           )}
         </Section>
         <Section title="Authentication events">
-          {!activity.data ? <LoadingRows rows={3} /> : activity.data.authentication.length === 0 ? <p className="text-sm text-muted-foreground">No sign-ins yet.</p> : (
+          {!activity.data ? (
+            <LoadingRows rows={3} />
+          ) : activity.data.authentication.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No sign-ins yet.</p>
+          ) : (
             <ul className="divide-y">
               {activity.data.authentication.map((e) => (
                 <li key={e.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
-                  <span><span className="font-medium">{humanize(e.type.toLowerCase())}</span><span className="block text-xs text-muted-foreground">{e.reason ? `${e.reason} · ` : ""}{formatDate(e.createdAt)}</span></span>
-                  <span className="max-w-32 truncate font-mono text-xs text-muted-foreground" title={e.subject ?? ""}>{e.subject ?? ""}</span>
+                  <span>
+                    <span className="font-medium">{humanize(e.type.toLowerCase())}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {e.reason ? `${e.reason} · ` : ""}
+                      {formatDate(e.createdAt)}
+                    </span>
+                  </span>
+                  <span className="max-w-32 truncate font-mono text-xs text-muted-foreground" title={e.subject ?? ""}>
+                    {e.subject ?? ""}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -552,4 +768,3 @@ function ActivitySection({ id }: { id: string }) {
     </>
   );
 }
-

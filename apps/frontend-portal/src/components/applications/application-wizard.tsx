@@ -14,7 +14,15 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { useCreateApplication } from "@/lib/mutations/applications";
 import { cn } from "@/lib/utils";
-import { applyServerErrors, emptyApplication, GeneralSection, OAuthSection, ProvidersSection, STEP_FIELDS, TokenSection } from "./application-form";
+import {
+  applyServerErrors,
+  emptyApplication,
+  GeneralSection,
+  OAuthSection,
+  ProvidersSection,
+  STEP_FIELDS,
+  TokenSection,
+} from "./application-form";
 import { EndpointList, SecretOnce } from "./credentials-panel";
 import { SamlIdpInfo, SamlSection } from "./saml-section";
 
@@ -37,7 +45,11 @@ export function ApplicationWizard() {
   const [step, setStep] = useState(0);
   const [result, setResult] = useState<IssuedCredentials | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
-  const form = useForm<ApplicationInput>({ resolver: zodResolver(applicationInputSchema) as never, defaultValues: emptyApplication(), mode: "onTouched" });
+  const form = useForm<ApplicationInput>({
+    resolver: zodResolver(applicationInputSchema) as never,
+    defaultValues: emptyApplication(),
+    mode: "onTouched",
+  });
   const type = useWatch({ control: form.control, name: "general.type" });
   const STEPS: readonly { key: keyof typeof STEP_FIELDS; title: string; description: string }[] = type === "SAML" ? SAML_STEPS : OIDC_STEPS;
 
@@ -73,14 +85,22 @@ export function ApplicationWizard() {
   if (result && result.application.general.type === "SAML") {
     return (
       <>
-        <PageHeader title="SAML application registered" description={`${result.application.general.name} can now sign in through the SAML bridge.`} />
+        <PageHeader
+          title="SAML application registered"
+          description={`${result.application.general.name} can now sign in through the SAML bridge.`}
+        />
         <div className="grid gap-6">
-          <Section title="Configure the service provider" description="Enter these values in the application's SAML / SSO settings, or give it the metadata URL.">
+          <Section
+            title="Configure the service provider"
+            description="Enter these values in the application's SAML / SSO settings, or give it the metadata URL."
+          >
             <SamlIdpInfo idp={result.application.saml?.idp ?? null} />
           </Section>
           <div className="flex gap-2">
             <Button onClick={() => router.push(`/applications/${result.application.id}`)}>Open application</Button>
-            <Button variant="outline" asChild><Link href="/applications">Back to applications</Link></Button>
+            <Button variant="outline" asChild>
+              <Link href="/applications">Back to applications</Link>
+            </Button>
           </div>
         </div>
       </>
@@ -99,8 +119,12 @@ export function ApplicationWizard() {
             <EndpointList endpoints={result.endpoints} />
           </Section>
           <div className="flex gap-2">
-            <Button onClick={() => router.push(`/applications/${result.application.id}`)}>{result.clientSecret ? "I have stored the secret — open application" : "Open application"}</Button>
-            <Button variant="outline" asChild><Link href="/applications">Back to applications</Link></Button>
+            <Button onClick={() => router.push(`/applications/${result.application.id}`)}>
+              {result.clientSecret ? "I have stored the secret — open application" : "Open application"}
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/applications">Back to applications</Link>
+            </Button>
           </div>
         </div>
       </>
@@ -110,7 +134,11 @@ export function ApplicationWizard() {
   const current = STEPS[step]!;
   return (
     <>
-      <PageHeader title="Register application" description="Creates an OAuth 2.0 / OpenID Connect client in Ory Hydra." back={{ href: "/applications", label: "Applications" }} />
+      <PageHeader
+        title="Register application"
+        description="Creates an OAuth 2.0 / OpenID Connect client in Ory Hydra."
+        back={{ href: "/applications", label: "Applications" }}
+      />
       <ol className={cn("mb-6 grid gap-2", STEPS.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-4")} aria-label="Registration steps">
         {STEPS.map((s, i) => (
           <li key={s.key}>
@@ -126,7 +154,13 @@ export function ApplicationWizard() {
               )}
               aria-current={i === step ? "step" : undefined}
             >
-              <span className={cn("grid size-6 shrink-0 place-items-center rounded-full border text-xs font-medium", i < step && "border-primary bg-primary text-primary-foreground", i === step && "border-primary text-primary")}>
+              <span
+                className={cn(
+                  "grid size-6 shrink-0 place-items-center rounded-full border text-xs font-medium",
+                  i < step && "border-primary bg-primary text-primary-foreground",
+                  i === step && "border-primary text-primary",
+                )}
+              >
                 {i < step ? <Check className="size-3.5" /> : i + 1}
               </span>
               <span className="leading-tight">{s.title}</span>

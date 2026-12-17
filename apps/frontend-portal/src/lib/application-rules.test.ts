@@ -60,7 +60,13 @@ describe("applyTypeChange", () => {
   it("starts SAML settings and drops the administrator-managed OAuth client details for SAML", () => {
     const next = applyTypeChange(webApp(), "SAML");
     expect(next.saml).toEqual(emptySamlSettings());
-    expect(next.oauth).toMatchObject({ redirectUris: [], postLogoutRedirectUris: [], jwksUri: "", tokenEndpointAuthSigningAlg: "RS256", tokenEndpointAuthMethod: "private_key_jwt" });
+    expect(next.oauth).toMatchObject({
+      redirectUris: [],
+      postLogoutRedirectUris: [],
+      jwksUri: "",
+      tokenEndpointAuthSigningAlg: "RS256",
+      tokenEndpointAuthMethod: "private_key_jwt",
+    });
   });
 
   it("drops SAML settings when switching away from SAML", () => {
@@ -83,12 +89,19 @@ describe("toggleProvider", () => {
   });
 
   it("keeps the default when another provider is added", () => {
-    expect(toggleProvider({ providerIds: ["p1"], defaultProviderId: "p1" }, "p2", true)).toEqual({ providerIds: ["p1", "p2"], defaultProviderId: "p1" });
+    expect(toggleProvider({ providerIds: ["p1"], defaultProviderId: "p1" }, "p2", true)).toEqual({
+      providerIds: ["p1", "p2"],
+      defaultProviderId: "p1",
+    });
   });
 
   it("clears the default and the unknown-domain provider when that provider is removed", () => {
     const state = { providerIds: ["p1", "p2"], defaultProviderId: "p1", unknownDomainProviderId: "p1" };
-    expect(toggleProvider(state, "p1", false)).toEqual({ providerIds: ["p2"], defaultProviderId: undefined, unknownDomainProviderId: undefined });
+    expect(toggleProvider(state, "p1", false)).toEqual({
+      providerIds: ["p2"],
+      defaultProviderId: undefined,
+      unknownDomainProviderId: undefined,
+    });
   });
 
   it("keeps the default and the unknown-domain provider when another provider is removed", () => {

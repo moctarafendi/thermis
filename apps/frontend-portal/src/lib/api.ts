@@ -42,7 +42,13 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
       window.location.assign(`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     }
-    throw new ApiError(res.status, err?.code ?? "HTTP_ERROR", err?.message ?? `Request failed (${res.status})`, err?.details ?? [], err?.requestId);
+    throw new ApiError(
+      res.status,
+      err?.code ?? "HTTP_ERROR",
+      err?.message ?? `Request failed (${res.status})`,
+      err?.details ?? [],
+      err?.requestId,
+    );
   }
   return data as T;
 }

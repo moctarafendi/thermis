@@ -31,7 +31,12 @@ export function Field({
     <div className={cn("grid gap-1.5", className)}>
       <Label htmlFor={htmlFor}>
         {label}
-        {required && <span className="text-destructive" aria-hidden> *</span>}
+        {required && (
+          <span className="text-destructive" aria-hidden>
+            {" "}
+            *
+          </span>
+        )}
       </Label>
       {children}
       {hint && !error && <p className="text-xs text-muted-foreground">{hint}</p>}
@@ -103,7 +108,14 @@ export function StringListInput({
               <li key={`${v}-${i}`}>
                 <div className={cn("flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-1.5", e && "border-destructive")}>
                   <span className="min-w-0 flex-1 break-all font-mono text-xs">{v}</span>
-                  <Button type="button" variant="ghost" size="icon" className="size-6" aria-label={`Remove ${v}`} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-6"
+                    aria-label={`Remove ${v}`}
+                    onClick={() => onChange(value.filter((_, j) => j !== i))}
+                  >
                     <X className="size-3.5" />
                   </Button>
                 </div>
