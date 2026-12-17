@@ -76,6 +76,9 @@ jobs:
       TOKEN_HOOK_KEY: ci-token-hook-key-0123456789abcdef0123456789
       ADMIN_PORTAL_CLIENT_SECRET: ci-admin-portal-client-secret-0123456789
       BOOTSTRAP_ADMIN_PASSWORD: CiBootstrapPassw0rd1
+      # The identity-provider tests use the local Hydra, through the OIDC gateway (http://localhost:4444),
+      # as the upstream provider: loopback http discovery must be allowed (never in production).
+      ALLOW_INSECURE_DISCOVERY: "true"
       RUN_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@v4
@@ -97,6 +100,13 @@ jobs:
             -v "$PWD/infra/hydra/hydra.yml:/etc/hydra.yml:ro" \
             --entrypoint sh thermis-hydra:ci -c "hydra migrate sql up -e --yes && hydra serve all --config /etc/hydra.yml --dev"
           for _ in $(seq 1 60); do curl -sf http://127.0.0.1:4445/health/ready && break; sleep 2; done
+      # The issuer (hydra.yml: http://localhost:4444) is the gateway in front of Hydra's public port 4446;
+      # its defaults (port 4444, upstream :4446, admin :4445) match this job.
+      - name: Start the OIDC gateway
+        run: |
+          nohup node tools/oidc-gateway/server.mjs > /tmp/gateway.log 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:4444/.well-known/openid-configuration > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:4444/.well-known/openid-configuration | head -c 200; echo
       - name: Migrate, seed and start the API (token hook target)
         working-directory: apps/backend-api
         run: |
@@ -108,4 +118,4 @@ jobs:
       - run: yarn vitest run test/integration
         working-directory: apps/backend-api
       - if: failure()
-        run: cat /tmp/api.log; docker logs hydra | tail -100
+        run: cat /tmp/api.log; cat /tmp/gateway.log; docker logs hydra | tail -100
