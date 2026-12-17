@@ -452,8 +452,11 @@ Catatan WSL:
 
 ## Hasil: token cache gateway, memory vs store (Desember 2026)
 
-> Diuji sebelum docker-compose beralih ke Redis 8.2, dengan server store versi sebelumnya (protokol dan
-> perintah yang dipakai gateway sama); angka di bawah belum diulang dengan Redis 8.2.
+> Diuji pertama kali sebelum docker-compose beralih ke Redis 8.2, dengan server store versi sebelumnya
+> (protokol dan perintah yang dipakai gateway sama). Diulang dengan Redis 8.2 pada 17 Desember 2026
+> (`memory-w1` dan `store-w1` saja): `memory` 875 it/s, `store` ≥1.275 it/s (semua step lolos, p95
+> 8,1 ms, 12 dropped, CPU Hydra 1–4%), 0 error. Angkanya sama dengan tabel di bawah. `store-w4` dan uji
+> gangguan belum diulang.
 
 Dasar keputusan desain token cache di `tools/oidc-gateway` (lihat `docs/architecture.md`, bagian OIDC
 gateway). Diuji di laptop dengan WSL2 dan Docker Engine:
