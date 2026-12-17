@@ -18,7 +18,7 @@ OUT_REL="scripts/loadtest/results/cache-$STAMP"
 OUT="$REPO/$OUT_REL"
 mkdir -p "$OUT/chaos"
 cd "$DIR/infra/docker" || { echo "run setup.sh first" >&2; exit 1; }
-. "$(dirname "$0")/lib.sh"
+. "$REPO/scripts/loadtest/wsl/lib.sh" # absolute: the cd above breaks a relative $0
 
 ensure_test_client || exit 1
 GATEWAY_TOKEN_CACHE=store GATEWAY_WORKERS=1 $C up -d --force-recreate --no-deps gateway >/dev/null 2>&1

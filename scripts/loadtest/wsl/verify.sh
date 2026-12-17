@@ -13,7 +13,7 @@ DIR=${THERMIS_LT_DIR:-$HOME/thermis-lt}
 C="docker compose -f docker-compose.yml -f docker-compose.loadtest.yml --profile redis"
 TOKEN_POOL=1
 cd "$DIR/infra/docker" || { echo "run setup.sh first" >&2; exit 1; }
-. "$(dirname "$0")/lib.sh"
+. "$REPO/scripts/loadtest/wsl/lib.sh" # absolute: the cd above breaks a relative $0
 GW=http://localhost:4444
 RU_ENC=https%3A%2F%2Floadtest.thermis.test%2Fcallback
 pass=0; fail=0
