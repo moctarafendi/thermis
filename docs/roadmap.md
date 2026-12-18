@@ -39,17 +39,21 @@
 | Dashboard: Hydra reachability, provider health, sign-in and token metrics | ✅ |
 | Reconciliation: scheduled detection, explicit repair | ✅ |
 | Automated tests: shared rules, SSRF guard, vault/redaction, login-app helpers, live-Hydra integration suite, federation E2E script | ✅ |
-| Dockerfiles, Docker Compose, Nginx reverse proxy for staging | ✅ written; Compose stack exercised locally (WSL2 load test, Dec 2026) |
-| CI (typecheck, lint, unit, build, live-Hydra integration) | ✅ written; not yet run on GitHub |
-| Prometheus metrics and OpenTelemetry tracing export | ⏭ next |
+| Dockerfiles, Docker Compose, Nginx reverse proxy for staging | ✅ written; Compose stack exercised locally (WSL2 load and Redis outage tests, Dec 2026); not yet deployed to staging |
+| CI (secret scan, typecheck, lint, format, unit, build, integration against PostgreSQL + Hydra + OIDC gateway) | ✅ runs on GitHub on every push to `main` and `refactoring` and on pull requests; green since 17 Dec 2026 |
+| Prometheus metrics (`/metrics` on api, login app, OIDC gateway, SAML bridge; Hydra) and the `observability` Compose profile (Prometheus, Loki, Grafana, Alloy) | ✅ |
+| Alerting (`infra/observability/prometheus/alerts.yml`: service down, error rate, latency, event loop, gateway upstream and token cache, login failure spike, data retention, SAML errors) | ✅ |
 | Alerting on provider health and drift | ⏭ next |
+| OpenTelemetry tracing export | ⏭ next |
+| SAML IdP for SAML-only applications (`tools/saml-bridge`, behind the gateway at `/saml`) | ✅ |
+| Load tests (k6) and the gateway token cache's resilience to Redis outages (`scripts/loadtest/README.md`) | ✅ |
 
 ## Next increments
 
-1. **Run CI and the container stack.** Execute the GitHub workflow and deploy the Compose stack behind Nginx to staging (`infra/nginx/README-STAGING.md`). Keep secrets out of the repository: `infra/docker/.env` on the host, owner-only, or written from Azure Key Vault at deploy time.
-2. **Observability.** Expose `/metrics` (prom-client) on the API and login app. Add OpenTelemetry traces across portal → API → Hydra. Hydra already supports tracing via its `tracing` config.
+1. **Deploy the container stack to staging** behind its reverse proxy (`infra/nginx/README-STAGING.md`) and run `infra/nginx/smoke-test-staging.sh`. Keep secrets out of the repository: `infra/docker/.env` on the host, owner-only, or written from Azure Key Vault at deploy time (it now also needs `REDIS_PASSWORD` and `CACHE_KEY_SECRET`).
+2. **Tracing.** Add OpenTelemetry traces across portal → API → Hydra. Hydra already supports tracing via its `tracing` config. (Metrics and alerts are done, see Phase 4.)
 3. **Ory Kratos adapter** for larger local-identity populations: self-service registration, recovery and MFA. It plugs into the existing `LOCAL` provider type.
-4. **SAML federation** via Ory Polis, registered as a Generic OIDC provider.
+4. **SAML federation with upstream SAML IdPs** via Ory Polis, registered as a Generic OIDC provider. (The other direction, Thermis as the SAML IdP of SAML-only applications, is done: `tools/saml-bridge`.)
 5. **Front- and back-channel logout** (`frontchannel_logout_uri` / `backchannel_logout_uri` are native Hydra client fields), plus upstream RP-initiated logout.
 6. **Granular consent:** let users deselect optional scopes.
 7. **Admin step-up:** require an MFA `acr`/`amr` from the upstream IdP for privileged portal actions.
