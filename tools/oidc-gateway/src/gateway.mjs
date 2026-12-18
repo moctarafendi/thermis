@@ -41,7 +41,7 @@ export function createGateway(config) {
   const rejectedTotal = metrics?.counter("gateway_upstream_rejected_total", "Requests rejected because UPSTREAM_MAX_INFLIGHT was reached.");
   const cacheLookups = metrics?.counter(
     "gateway_token_cache_lookups_total",
-    "Token cache lookups by kind (introspect, userinfo) and result (hit, miss).",
+    "Token cache lookups by kind (introspect, userinfo) and result (hit, fallback = memory while the store cannot answer, miss).",
   );
   const storeDuration = metrics?.histogram(
     "gateway_cache_store_duration_seconds",

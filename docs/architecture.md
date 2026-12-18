@@ -143,10 +143,22 @@ Hydra's endpoint paths are compiled into its binary and cannot be configured. To
     opening a connection counts against the same timeout. The circuit breaker skips the store when
     `CACHE_BREAKER_FAILURE_RATIO` (0.5) of the last `CACHE_BREAKER_MIN_CALLS` (20) calls, all within
     `CACHE_BREAKER_WINDOW_SECONDS` (10), failed, or at once when a connection cannot be opened; one
-    dropped connection counts once. While skipped, memory keeps entries for `TOKEN_CACHE_SECONDS` (not 1 s) and
-    revocation markers cannot be read; after 5, 10, then 30 s a single `PING` decides. Metrics:
+    dropped connection counts once. While skipped, revocation markers cannot be read; after 5, 10, then
+    30 s a single `PING` decides.
+  - **Fallback.** Memory keeps each answer up to `TOKEN_CACHE_SECONDS` after the store (or Hydra) last
+    confirmed it, but serves it on its own only during the first second. When the store cannot answer
+    (a failed call, or the breaker skipping it), an answer confirmed within its fallback age is served
+    instead of asking Hydra; the age is jittered per entry between half and all of
+    `TOKEN_CACHE_SECONDS`. Without it, an outage sent every active token to Hydra within one second, and
+    the replacements expired together again 5 s later (2 vCPU saturated, p95 up to seconds in the load
+    test). A store answer of "gone" or "revoked" removes the memory copy, so it is never a fallback. The
+    age counts from when the answer arrived (a slow Hydra must not hand out half-expired fallbacks); the
+    store entry keeps the time Hydra was asked, for the revocation markers. While the store cannot
+    answer, a revoked token is accepted at most `TOKEN_CACHE_SECONDS` after its last confirmation arrived,
+    including a revocation in the second before the outage. Metrics:
     `gateway_cache_store_breaker_state`, `gateway_cache_store_duration_seconds`,
-    `gateway_cache_store_timeouts_total`, `gateway_singleflight_coalesced_total` (alerts in
+    `gateway_cache_store_timeouts_total`, `gateway_singleflight_coalesced_total`,
+    `gateway_token_cache_lookups_total{result="fallback"}` (alerts in
     `infra/observability/prometheus/alerts.yml`). Load test behind these choices:
     `scripts/loadtest/README.md`.
   - `TOKEN_CACHE_USERINFO=false` keeps userinfo (personal data) out of the cache.

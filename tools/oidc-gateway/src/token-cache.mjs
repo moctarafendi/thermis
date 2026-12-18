@@ -23,6 +23,14 @@
 // CACHE_BREAKER_WINDOW_SECONDS) failed, or at once when a connection cannot be opened at all. One
 // dropped connection counts once, however many commands it failed. After a pause (5 s, then 10 s,
 // then 30 s) a single PING decides whether the store is used again.
+//
+// Fallback (store mode). Memory keeps each answer up to TOKEN_CACHE_SECONDS after the store (or Hydra)
+// last confirmed it, but serves it on its own only for the first second. When the store cannot answer
+// (a failed call, or the breaker skipping it), an answer confirmed within its jittered fallback age
+// (half to all of TOKEN_CACHE_SECONDS) is served instead of asking Hydra. Without it, an outage sent
+// every active token to Hydra within one second, and the replacements expired together again 5 s
+// later (load test, December 2026: 2 vCPU saturated, p95 up to seconds). A store answer of "gone" or
+// "revoked" removes the memory copy, so it never becomes a fallback.
 import { createHmac, randomBytes } from "node:crypto";
 import { createRespClient } from "./resp-client.mjs";
 import { createSingleFlight } from "./singleflight.mjs";
@@ -33,6 +41,8 @@ export const KEY_PREFIX = "thermis:tc:v1:";
 /** Revocation markers written by the management API; keep in step with token-cache-revocations.ts. */
 export const REVOKED_PREFIX = `${KEY_PREFIX}rv:`;
 const MEMORY_LAYER_MS_WITH_STORE = 1_000;
+/** A fallback's age limit is TOKEN_CACHE_SECONDS x (1 - FALLBACK_JITTER x random): half to all of it. */
+const FALLBACK_JITTER = 0.5;
 const BREAKER_PAUSES_MS = [5_000, 10_000, 30_000];
 const BREAKER_STATES = Object.freeze({ closed: "closed", open: "open", probing: "probing" });
 
@@ -72,7 +82,8 @@ export function createTokenCache({
   store = null,
   log = () => {},
   now = Date.now,
-  onLookup = () => {}, // (kind, "hit" | "miss") for metrics
+  random = Math.random, // fallback jitter (tests pass a fixed value)
+  onLookup = () => {}, // (kind, "hit" | "fallback" | "miss") for metrics
   onStoreCall = () => {}, // (operation, "ok" | "error" | "timeout", seconds) for metrics
   onCoalesced = () => {},
 } = {}) {
@@ -88,15 +99,19 @@ export function createTokenCache({
   }
   const secret = keySecret || randomBytes(32).toString("base64url");
   const client = mode === "store" ? (store ?? createRespClient({ url: storeUrl, timeoutMs: storeTimeoutMs })) : null;
-  const memory = new Map(); // key -> { value, until }
+  // key -> { value, until, confirmedAt, fallbackMs }. `until`: never served after it (the token's exp, the
+  // store entry's end, and in store mode at most TOKEN_CACHE_SECONDS after `confirmedAt`, when the store
+  // or Hydra last confirmed the answer). `fallbackMs`: how long after `confirmedAt` it may stand in for
+  // a store that cannot answer (store mode only).
+  const memory = new Map();
   const flights = createSingleFlight({ onCoalesced });
 
   const keyOf = (kind, token) => `${KEY_PREFIX}${kind}:${createHmac("sha256", secret).update(token).digest("base64url")}`;
 
-  const remember = (key, value, until) => {
+  const remember = (key, value, until, confirmedAt = now()) => {
     memory.delete(key);
     if (memory.size >= maxEntries) memory.delete(memory.keys().next().value); // oldest first
-    memory.set(key, { value, until });
+    memory.set(key, { value, until, confirmedAt, fallbackMs: ttlMs * (1 - FALLBACK_JITTER * random()) });
   };
 
   // ───────────── circuit breaker ─────────────
@@ -158,8 +173,18 @@ export function createTokenCache({
     if (state === BREAKER_STATES.open && now() >= openUntil) probe();
     return false;
   };
-  // Memory layer: 1 s in front of a healthy store; the full TOKEN_CACHE_SECONDS while it is skipped.
-  const memoryTtlMs = () => (client && state === BREAKER_STATES.closed ? Math.min(ttlMs, MEMORY_LAYER_MS_WITH_STORE) : ttlMs);
+  // Memory layer in store mode: an answer is served on its own for 1 s after the store (or Hydra)
+  // confirmed it, so a revocation marker reaches it within that second. Older ones are asked from the
+  // store again; only when the store cannot answer (it failed, or the breaker skips it) does memory
+  // stand in, for the entry's jittered fallback age (half to all of TOKEN_CACHE_SECONDS). An outage
+  // then does not send every active token to Hydra in the same second, and the answers that replace the
+  // fallbacks do not expire together either. A revoked token is accepted at most TOKEN_CACHE_SECONDS
+  // after its last confirmation, as before while the store is skipped.
+  const freshMs = Math.min(ttlMs, MEMORY_LAYER_MS_WITH_STORE);
+  const isFresh = (entry, t) => t - entry.confirmedAt < freshMs;
+  const isFallback = (entry, t) => Boolean(entry) && entry.until > t && t - entry.confirmedAt < entry.fallbackMs;
+  // A memory entry in store mode is kept at most TOKEN_CACHE_SECONDS after its confirmation.
+  const memoryUntil = (until, confirmedAt) => Math.min(until, confirmedAt + ttlMs);
 
   /** Runs one store command, reporting its outcome to the breaker and the metrics. */
   const storeCall = async (operation, args) => {
@@ -187,25 +212,39 @@ export function createTokenCache({
     }
   };
 
+  const HIT = "hit";
+  const FALLBACK = "fallback";
+  const MISS = [null, "miss"];
+
+  /** [value, "hit" | "fallback" | "miss"]. */
   async function lookup(kind, token) {
     const key = keyOf(kind, token);
-    const hit = memory.get(key);
-    if (hit) {
-      if (hit.until > now()) return hit.value;
+    const t = now();
+    let hit = memory.get(key);
+    if (hit && !(hit.until > t)) {
       memory.delete(key);
+      hit = undefined;
     }
-    if (!storeUsable()) return null;
+    if (!client) return hit ? [hit.value, HIT] : MISS; // memory mode: `until` is the TTL
+    if (hit && isFresh(hit, t)) return [hit.value, HIT];
+    if (!storeUsable()) return isFallback(hit, t) ? [hit.value, FALLBACK] : MISS;
     return flights.run(key, async () => {
+      let raw;
       try {
-        const raw = await storeCall("lookup", ["EVAL", LOOKUP_SCRIPT, 1, key, REVOKED_PREFIX]);
-        if (typeof raw !== "string") return null;
-        const entry = parseEntry(raw);
-        if (!entry || !(entry.until > now())) return null;
-        remember(key, entry.v, Math.min(entry.until, now() + memoryTtlMs()));
-        return entry.v;
+        raw = await storeCall("lookup", ["EVAL", LOOKUP_SCRIPT, 1, key, REVOKED_PREFIX]);
       } catch {
-        return null;
+        // The store could not answer: the last confirmed answer, if it is recent enough.
+        const last = memory.get(key);
+        return isFallback(last, now()) ? [last.value, FALLBACK] : MISS;
       }
+      const entry = typeof raw === "string" ? parseEntry(raw) : null;
+      const at = now();
+      if (!entry || !(entry.until > at)) {
+        memory.delete(key); // gone or revoked in the store: never a fallback afterwards
+        return MISS;
+      }
+      remember(key, entry.v, memoryUntil(entry.until, at), at);
+      return [entry.v, HIT];
     });
   }
 
@@ -218,8 +257,8 @@ export function createTokenCache({
 
     /** The cached value for `token`, or null. */
     async get(kind, token) {
-      const value = await lookup(kind, token);
-      onLookup(kind, value === null ? "miss" : "hit");
+      const [value, result] = await lookup(kind, token);
+      onLookup(kind, result);
       return value;
     },
 
@@ -242,9 +281,12 @@ export function createTokenCache({
       const clientHash = meta.clientId ? revocationHash(secret, "c", meta.clientId) : "";
       const until = Math.min(t + (subject || clientHash ? storeTtlMs : ttlMs), exp);
       if (until <= t) return;
-      remember(key, value, Math.min(until, t + memoryTtlMs()));
+      // The store entry carries when Hydra was asked (revocation markers compare with it); the memory
+      // age counts from now, when the answer arrived: counting it from fetchedAt let a slow Hydra hand
+      // out half-expired fallbacks, more misses and a slower Hydra still (load test, December 2026).
+      const fetchedAt = Math.floor(Number.isFinite(meta.fetchedAt) ? Math.min(meta.fetchedAt, t) : t);
+      remember(key, value, memoryUntil(until, t), t);
       if (!storeUsable()) return;
-      const fetchedAt = Math.floor(Number.isFinite(meta.fetchedAt) ? meta.fetchedAt : t);
       const entry = `v2:${fetchedAt}:${subject}:${clientHash}:${JSON.stringify({ v: value, until })}`;
       await storeCall("set", ["SET", key, entry, "PX", Math.max(1, Math.ceil(until - t))]).catch(() => {});
     },

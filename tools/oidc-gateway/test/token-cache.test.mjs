@@ -533,7 +533,16 @@ describe("token cache", () => {
         throw new Error("ECONNREFUSED");
       };
       store.ping = () => new Promise(() => {}); // probe never answers: stays "probing"
-      const cache = createTokenCache({ mode: "store", store, keySecret: secret, ttlMs: 5_000, breakerMinCalls: 1, now: () => t });
+      // random 0: no jitter, the fallback age is the whole TOKEN_CACHE_SECONDS.
+      const cache = createTokenCache({
+        mode: "store",
+        store,
+        keySecret: secret,
+        ttlMs: 5_000,
+        breakerMinCalls: 1,
+        now: () => t,
+        random: () => 0,
+      });
       await cache.get("introspect", "x"); // open
       await cache.set("introspect", "m", { active: true }, undefined, { subject: "u1" });
       t += 4_000;
@@ -541,6 +550,164 @@ describe("token cache", () => {
       t += 1_001;
       assert.equal(await cache.get("introspect", "m"), null);
       cache.close();
+    });
+
+    // Fallback: an answer confirmed by the store (or Hydra) in the last TOKEN_CACHE_SECONDS stays in memory
+    // and is served when the store cannot answer, so an outage does not send every active token to Hydra
+    // at once. Its age limit is jittered (half to all of TOKEN_CACHE_SECONDS), so the entries do not all
+    // expire in the same second either.
+    const timeout = () => Object.assign(new Error("cache store timed out after 100 ms"), { timeout: true });
+    const confirmed = async (cache, store, t) => {
+      store.answer = async () => `v2:${t}:s:c:${JSON.stringify({ v: { active: true }, until: t + 300_000 })}`;
+      return cache.get("introspect", "tok"); // confirmed by the store now, kept in memory
+    };
+
+    it("fallback: a failing store call is answered from memory while the last confirmation is recent enough", async () => {
+      let t = 1_000_000;
+      const results = [];
+      const { store } = scripted();
+      const cache = createTokenCache({
+        mode: "store",
+        store,
+        keySecret: secret,
+        ttlMs: 5_000,
+        breakerMinCalls: 100, // the breaker stays closed: this is the store failing before it opens
+        now: () => t,
+        random: () => 0.5, // fallback age 5 s x (1 - 0.5 x 0.5) = 3.75 s
+        onLookup: (kind, result) => results.push(result),
+      });
+      assert.deepEqual(await confirmed(cache, store, t), { active: true });
+      store.answer = async () => {
+        throw timeout();
+      };
+      t += 3_749;
+      assert.deepEqual(await cache.get("introspect", "tok"), { active: true });
+      t += 2;
+      assert.equal(await cache.get("introspect", "tok"), null);
+      assert.deepEqual(results, ["hit", "fallback", "miss"]);
+      cache.close();
+    });
+
+    it("fallback: while the breaker is open, answers confirmed before the outage are served without the store", async () => {
+      let t = 1_000_000;
+      const { store, sent } = scripted();
+      const cache = createTokenCache({ mode: "store", store, keySecret: secret, ttlMs: 5_000, now: () => t, random: () => 0 });
+      await confirmed(cache, store, t);
+      store.answer = async () => {
+        throw Object.assign(new Error("connect ECONNREFUSED"), { connectFailed: true });
+      };
+      t += 1_500;
+      assert.deepEqual(await cache.get("introspect", "tok"), { active: true }, "store failed, breaker opens, fallback served");
+      assert.equal(cache.breakerState(), "open");
+      const before = sent.length;
+      t += 3_000;
+      assert.deepEqual(await cache.get("introspect", "tok"), { active: true });
+      assert.equal(sent.length, before, "the store is not called while open");
+      t += 501; // 5.001 s after the confirmation: never past TOKEN_CACHE_SECONDS
+      assert.equal(await cache.get("introspect", "tok"), null);
+      cache.close();
+    });
+
+    it("fallback: a store answer of 'not there' (expired, revoked) drops the memory copy for good", async () => {
+      let t = 1_000_000;
+      const { store } = scripted();
+      const cache = createTokenCache({
+        mode: "store",
+        store,
+        keySecret: secret,
+        ttlMs: 5_000,
+        breakerMinCalls: 100,
+        now: () => t,
+        random: () => 0,
+      });
+      await confirmed(cache, store, t);
+      t += 1_001;
+      store.answer = async () => null; // e.g. a revocation marker newer than the entry
+      assert.equal(await cache.get("introspect", "tok"), null);
+      store.answer = async () => {
+        throw timeout();
+      };
+      t += 100;
+      assert.equal(await cache.get("introspect", "tok"), null, "a revoked answer is never a fallback");
+      cache.close();
+    });
+
+    it("fallback: a revocation through the gateway removes it too", async () => {
+      let t = 1_000_000;
+      const { store } = scripted();
+      const cache = createTokenCache({
+        mode: "store",
+        store,
+        keySecret: secret,
+        ttlMs: 5_000,
+        breakerMinCalls: 100,
+        now: () => t,
+        random: () => 0,
+      });
+      await confirmed(cache, store, t);
+      store.answer = async () => 1; // DEL
+      await cache.delete("tok");
+      store.answer = async () => {
+        throw timeout();
+      };
+      t += 1_500;
+      assert.equal(await cache.get("introspect", "tok"), null);
+      cache.close();
+    });
+
+    it("fallback: counted from when Hydra's answer arrived, so a slow Hydra does not shorten it", async () => {
+      // fetchedAt (taken before asking Hydra) stays the store entry's time for the revocation markers.
+      // Counting the memory age from it made every slow answer arrive half expired: more misses, a
+      // slower Hydra, still shorter fallbacks (chaos load test, December 2026).
+      let t = 1_000_000;
+      const { store, sent } = scripted();
+      const cache = createTokenCache({
+        mode: "store",
+        store,
+        keySecret: secret,
+        ttlMs: 5_000,
+        breakerMinCalls: 100,
+        now: () => t,
+        random: () => 0,
+      });
+      await cache.set("introspect", "slow", { active: true }, undefined, { subject: "u1", fetchedAt: t - 3_000 });
+      assert.match(sent.at(-1)[2], /^v2:997000:/, "the store entry keeps the time Hydra was asked");
+      store.answer = async () => {
+        throw timeout();
+      };
+      t += 4_999;
+      assert.deepEqual(await cache.get("introspect", "slow"), { active: true });
+      t += 2;
+      assert.equal(await cache.get("introspect", "slow"), null);
+      cache.close();
+    });
+
+    it("fallback: the age limit is jittered between half and all of TOKEN_CACHE_SECONDS", async () => {
+      for (const [random, servedAt, goneAt] of [
+        [() => 0, 4_999, 5_001], // the most: the whole 5 s
+        [() => 0.999_999, 2_499, 2_501], // the least: half of it
+      ]) {
+        let t = 1_000_000;
+        const { store } = scripted();
+        const cache = createTokenCache({
+          mode: "store",
+          store,
+          keySecret: secret,
+          ttlMs: 5_000,
+          breakerMinCalls: 100,
+          now: () => t,
+          random,
+        });
+        await confirmed(cache, store, t);
+        store.answer = async () => {
+          throw timeout();
+        };
+        t += servedAt;
+        assert.deepEqual(await cache.get("introspect", "tok"), { active: true }, `served at ${servedAt} ms`);
+        t += goneAt - servedAt;
+        assert.equal(await cache.get("introspect", "tok"), null, `gone at ${goneAt} ms`);
+        cache.close();
+      }
     });
 
     it("concurrent lookups of one token share one store call", async () => {
