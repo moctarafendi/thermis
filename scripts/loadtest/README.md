@@ -507,7 +507,35 @@ Kesimpulan:
   kebetulan tanpa lonjakan, bukan batas atas.
 
 Sebelum perbaikan, p95 di 10 detik pertama gangguan mencapai 1,2–1,7 detik **di seluruh jendela**, dan
-breaker baru terbuka setelah 7–9 detik. Penyebab lonjakan yang tersisa sedang diselidiki.
+breaker baru terbuka setelah 7–9 detik.
+
+**Penyebab lonjakan tersebut, dan perbaikannya (18 Desember 2026).** Metrik gateway yang diambil ±5 kali
+per detik selama uji gangguan menunjukkan: begitu Redis tidak bisa dipakai, 330–510 cache miss terjadi
+dalam 1–2 detik (semua token aktif × introspect/userinfo), karena memori gateway hanya menyimpan jawaban
+1 detik di depan Redis. Semuanya diteruskan ke Hydra, CPU stack naik ke 183–190% dari 200% (Hydra dan
+Postgres), delay event loop gateway naik ke 94–395 ms, dan jawaban penggantinya habis serentak lagi 5 detik
+kemudian. Perbaikan di `tools/oidc-gateway/src/token-cache.mjs`: memori menyimpan jawaban sampai
+`TOKEN_CACHE_SECONDS` sebagai cadangan, yang dipakai hanya saat Redis tidak bisa menjawab, dengan batas
+umur acak 50–100% dari `TOKEN_CACHE_SECONDS` (lihat `docs/architecture.md`, bagian OIDC gateway).
+Sesudahnya (3 run, Redis 8.2):
+
+| Run | Request >100 ms saat pause / stop | p95 terburuk per 10 dtk | Request terlama | CPU stack puncak | Error |
+|---|---|---|---|---|---|
+| 1 | 30 / 0 | 6 ms | 144 ms | 69% | 0 |
+| 2 | 31 / 2 | 10 ms | 105 ms | 94% | 1* |
+| 3 | 35 / 0 | 6 ms | 104 ms | 80% | 0 |
+
+Sisa ±30 request lambat adalah request di detik pertama yang menunggu timeout Redis (100 ms) sebelum
+breaker terbuka. Kapasitas saat Redis sehat tidak turun: `store-w1` dua kali ≥1.275 it/s (semua step
+lolos), p95 4,8 dan 4,1 ms, 0 dan 4 dropped.
+
+\* `EOF` pada satu `POST /connect/introspect` di t=16 detik, saat Redis masih sehat dan beban masih naik
+(cache cadangan tidak terlibat). Kemungkinan race koneksi keep-alive: server gateway memakai
+`keepAliveTimeout` bawaan Node (5 detik). Satu kali dalam 16 run (±3,2 juta request); belum diselidiki.
+
+Versi pertama perbaikan menghitung umur cadangan sejak gateway *bertanya* ke Hydra. Saat Hydra melambat,
+jawaban tiba sudah setengah kedaluwarsa, sehingga miss bertambah dan Hydra makin lambat (satu dari tiga run
+melonjak lagi, p95 sampai 3 detik). Umur kini dihitung sejak jawaban *tiba*.
 
 **Pencabutan:** pencabutan sesi lewat portal membuat gateway menjawab `active: false` dalam 1,2 detik,
 walaupun entri cache di Redis masih punya TTL ±299 detik. Token yang dicabut langsung di Hydra admin
