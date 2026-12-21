@@ -233,6 +233,7 @@ export function createInternalServices(ctx: AppContext): InternalServices {
       ctx.env.ADMIN_PORTAL_CLIENT_ID,
     ),
     signIn: new SignInService(repository, { verify: verifyPassword, dummyHash: dummyPasswordHash }, lockout, localMfa),
+    localMfa,
     tokenHook: new TokenHookService(repository, tokenStats),
     saml: { serviceProviders: () => createApplicationServices(ctx).queries.samlServiceProviders() },
     passwordHistory: {

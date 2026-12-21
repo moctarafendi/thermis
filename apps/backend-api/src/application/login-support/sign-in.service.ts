@@ -68,7 +68,12 @@ export class SignInService {
     const account = await this.repository.findLocalAccountById(subject);
     const localProviderId = account ? await this.repository.findLocalProviderId() : null;
     if (!account || !localProviderId) throw AppError.notFound("Identity");
-    return { providerId: localProviderId, providerType: "LOCAL", profile: localProfile(account) };
+    return {
+      providerId: localProviderId,
+      providerType: "LOCAL",
+      profile: localProfile(account),
+      ...(await this.mfa.identityStatus(account.id)),
+    };
   }
 
   /**

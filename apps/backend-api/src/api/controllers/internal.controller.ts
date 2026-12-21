@@ -7,6 +7,7 @@ import { timingSafeEqual } from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import type { Logger } from "pino";
 import { z } from "zod";
+import type { LocalMfaService } from "../../application/login-support/local-mfa.service.js";
 import type { LoginPageService } from "../../application/login-support/login-page.service.js";
 import type { SignInService } from "../../application/login-support/sign-in.service.js";
 import type { TokenHookService } from "../../application/login-support/token-hook.service.js";
@@ -37,6 +38,7 @@ function requireServiceToken(token: string): RequestHandler {
 export interface InternalServices {
   loginPage: LoginPageService;
   signIn: SignInService;
+  localMfa: LocalMfaService;
   tokenHook: TokenHookService;
   passwordHistory: { store: HistoryStore; config: PasswordHistoryConfig };
   /** Service providers of the SAML bridge (tools/saml-bridge). */
@@ -52,6 +54,9 @@ const clientIdQuery = z.string().min(1).max(200);
 const emailBody = z.object({ email: z.string().max(400) });
 /** `lookup: false`: the domain route only, without asking Microsoft Graph (SSO / callback checks). */
 const homeRealmBody = emailBody.extend({ lookup: z.boolean().optional() });
+
+const mfaAccountBody = z.object({ accountId: z.string().uuid() });
+const mfaCodeBody = mfaAccountBody.extend({ code: z.string().max(32) });
 
 const resolveBody = z.object({
   providerId: z.string().uuid(),
@@ -98,7 +103,7 @@ const hookPayload = z.object({
 export function internalController(services: InternalServices, auth: InternalAuth, logger: Logger): Router {
   const r = Router();
   const svc = requireServiceToken(auth.serviceToken);
-  const { loginPage, signIn, tokenHook, passwordHistory, saml } = services;
+  const { loginPage, signIn, localMfa, tokenHook, passwordHistory, saml } = services;
   if (!passwordHistory.config.apiSecret) logger.warn("PASSWORD_HISTORY_API_SECRET is not set: /api/PasswordHistory rejects every call");
 
   // ───────────────────────── login / consent support ─────────────────────────
@@ -122,6 +127,27 @@ export function internalController(services: InternalServices, auth: InternalAut
   r.post("/v1/local/verify", svc, async (req, res) => {
     const body = parse(z.object({ email: z.string().max(320), password: z.string().max(1024) }), req.body);
     res.json(await signIn.verifyLocal(body.email, body.password));
+  });
+  // Two-factor authentication of local accounts. Secrets and codes: never cached, never logged.
+  r.post("/v1/local/mfa/enroll", svc, async (req, res) => {
+    const body = parse(mfaAccountBody, req.body);
+    res.setHeader("cache-control", "no-store");
+    res.json(await localMfa.enroll(body.accountId));
+  });
+  r.post("/v1/local/mfa/confirm", svc, async (req, res) => {
+    const body = parse(mfaCodeBody, req.body);
+    res.setHeader("cache-control", "no-store");
+    res.json(await localMfa.confirm(body.accountId, body.code));
+  });
+  r.post("/v1/local/mfa/verify", svc, async (req, res) => {
+    const body = parse(mfaCodeBody, req.body);
+    res.setHeader("cache-control", "no-store");
+    res.json(await localMfa.verify(body.accountId, body.code));
+  });
+  r.post("/v1/local/mfa/recover", svc, async (req, res) => {
+    const body = parse(mfaCodeBody, req.body);
+    res.setHeader("cache-control", "no-store");
+    res.json(await localMfa.recover(body.accountId, body.code));
   });
   r.post("/v1/federation-transactions/consume", svc, async (req, res) => {
     const body = parse(z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{43}$/), expiresAt: z.iso.datetime() }), req.body);

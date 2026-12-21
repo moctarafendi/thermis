@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import supertest from "supertest";
 import { Prisma } from "../../src/lib/prisma.js";
+import { totpCode, totpStep } from "../../src/domain/login/totp.js";
 import { createHarness, integrationEnabled } from "./harness.js";
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
@@ -287,6 +288,8 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
         name: "IT Local",
         preferred_username: `it-int-local-${suffix}@thermis.test`,
       },
+      mfaRequired: true,
+      mfaEnrolled: false,
     });
     expect((await call("get", "/v1/identities/00000000-0000-4000-8000-000000000000")).status).toBe(404);
     expect((await call("post", "/v1/identities/resolve", { providerId: "nope", upstreamSubject: "x" })).status).toBe(422);
@@ -325,6 +328,54 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
       reason: "invalid_credentials",
     });
     await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { status: "ACTIVE" } });
+  });
+
+  it("enrols, verifies and recovers local-account MFA over the private API", async () => {
+    const email = `it-int-local-${suffix}@thermis.test`;
+    await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { failedAttempts: 0, lockedUntil: null } });
+    const mfa = (action: string, body: object) => call("post", `/v1/local/mfa/${action}`, body);
+
+    for (const action of ["enroll", "confirm", "verify", "recover"]) {
+      const res = await supertest(h.internal).post(`/internal/v1/local/mfa/${action}`).send({ accountId: account.id, code: "123456" });
+      expect(res.status, action).toBe(401);
+    }
+    expect((await mfa("enroll", { accountId: "nope" })).status).toBe(422);
+    expect((await mfa("enroll", { accountId: "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
+
+    expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body.mfa).toBe("enroll");
+    const enroll = await mfa("enroll", { accountId: account.id });
+    expect(enroll.status).toBe(200);
+    expect(enroll.headers["cache-control"]).toBe("no-store");
+    expect(enroll.body.otpauthUri).toMatch(/^otpauth:\/\/totp\//);
+    const secret: string = enroll.body.secret;
+    expect((await mfa("enroll", { accountId: account.id })).body.secret).toBe(secret);
+
+    const bad = await mfa("confirm", { accountId: account.id, code: "000000" });
+    expect(bad.body).toEqual({ ok: false, reason: "invalid_code" });
+    const step = totpStep(new Date());
+    const confirm = await mfa("confirm", { accountId: account.id, code: totpCode(secret, step) });
+    expect(confirm.status).toBe(200);
+    expect(confirm.headers["cache-control"]).toBe("no-store");
+    expect(confirm.body.ok).toBe(true);
+    const recoveryCodes: string[] = confirm.body.recoveryCodes;
+    expect(recoveryCodes).toHaveLength(10);
+    expect((await mfa("enroll", { accountId: account.id })).status).toBe(409);
+
+    expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body.mfa).toBe("verify");
+    const local = await call("get", `/v1/identities/${account.id}`);
+    expect(local.body).toMatchObject({ mfaRequired: true, mfaEnrolled: true });
+
+    // The confirming code is spent; the next step's code is still inside the window.
+    const replay = await mfa("verify", { accountId: account.id, code: totpCode(secret, step) });
+    expect(replay.headers["cache-control"]).toBe("no-store");
+    expect(replay.body).toEqual({ ok: false, reason: "invalid_code" });
+    const verified = await mfa("verify", { accountId: account.id, code: totpCode(secret, step + 1) });
+    expect(verified.body).toEqual({ ok: true });
+
+    const recovered = await mfa("recover", { accountId: account.id, code: recoveryCodes[0] });
+    expect(recovered.headers["cache-control"]).toBe("no-store");
+    expect(recovered.body).toEqual({ ok: true, remaining: 9 });
+    expect((await mfa("recover", { accountId: account.id, code: recoveryCodes[0] })).body).toEqual({ ok: false, reason: "invalid_code" });
   });
 
   it("describes the consent page: every catalog scope and the application's claims", async () => {
