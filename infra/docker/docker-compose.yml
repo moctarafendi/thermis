@@ -424,6 +424,14 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    # /login is a static page: it calls neither the api nor a database, so this checks the portal
+    # alone. /api/* would not: it is forwarded to the api.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
 
   # --- Shared cache (part of the stack; see x-cache-store-url at the top) ----------------------------
