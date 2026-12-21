@@ -5,6 +5,7 @@ import type { ApplicationInput } from "@thermis/shared";
 import { api } from "@/lib/api";
 import { qk } from "@/lib/queries";
 import { useDeleteApplication, useUpdateApplication } from "./applications";
+import { useResetLocalAccountMfa } from "./administrators";
 import { useCreateScope } from "./catalog";
 import { useTestProvider, useUpdateProvider } from "./identity-providers";
 import { useRotateSigningKey, useRevokeSessions } from "./security";
@@ -92,5 +93,14 @@ describe("security mutations", () => {
       method: "POST",
       body: { subject: "s1", clientId: "c1", revokeLoginSessions: false },
     });
+  });
+});
+
+describe("administrator mutations", () => {
+  it("resets the two-step verification of a local account and refreshes the list", async () => {
+    const { result, invalidated } = setup(() => useResetLocalAccountMfa());
+    await act(() => result.current.mutateAsync("acc-1"));
+    expect(apiMock).toHaveBeenCalledWith("/administrators/local-accounts/acc-1/reset-mfa", { method: "POST" });
+    expect(invalidated).toEqual([qk.localAccounts]);
   });
 });

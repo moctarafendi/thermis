@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { KeySquare, Lock, Plus, Trash2, UserCog } from "lucide-react";
+import { KeySquare, Lock, ShieldOff, Plus, Trash2, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { administratorInputSchema, localAccountInputSchema, ROLE_DEFINITIONS, type AdministratorDto, type RoleKey } from "@thermis/shared";
 import { ConfirmAction } from "@/components/common/confirm";
@@ -23,6 +23,7 @@ import {
   useCreateLocalAccount,
   useDeleteAdministrator,
   useInviteAdministrator,
+  useResetLocalAccountMfa,
   useResetLocalPassword,
   useSetLocalAccountStatus,
   useUpdateAdministrator,
@@ -282,6 +283,7 @@ function LocalAccountsTab() {
   const q = useLocalAccounts();
   const createAccount = useCreateLocalAccount();
   const resetPassword = useResetLocalPassword();
+  const resetMfa = useResetLocalAccountMfa();
   const setStatus = useSetLocalAccountStatus();
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
@@ -350,6 +352,7 @@ function LocalAccountsTab() {
                 >
                   <Input id="lpw" type="password" autoComplete="new-password" {...form.register("password")} />
                 </Field>
+                <p className="text-sm text-muted-foreground">The account must set up an authenticator app at its first sign-in.</p>
                 <DialogFooter>
                   <Button type="submit" disabled={form.formState.isSubmitting}>
                     Create account
@@ -366,6 +369,7 @@ function LocalAccountsTab() {
             <TableRow>
               <TableHead>Account</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>MFA</TableHead>
               <TableHead className="hidden md:table-cell">Password changed</TableHead>
               <TableHead className="w-32" />
             </TableRow>
@@ -387,6 +391,7 @@ function LocalAccountsTab() {
                     <StatusBadge status={a.status} />
                   )}
                 </TableCell>
+                <TableCell className="text-sm">{a.mfa === "ACTIVE" ? "Active" : "Not enrolled"}</TableCell>
                 <TableCell className="hidden text-sm md:table-cell">{formatDate(a.passwordChangedAt)}</TableCell>
                 <TableCell>
                   {can("identity-providers:write") && (
@@ -408,6 +413,20 @@ function LocalAccountsTab() {
                           window.prompt("New password (copy it now, it is not shown again):", pw);
                         }}
                       />
+                      {a.mfa === "ACTIVE" && (
+                        <ConfirmAction
+                          destructive={false}
+                          trigger={
+                            <Button variant="ghost" size="icon" aria-label={`Reset MFA of ${a.email}`}>
+                              <ShieldOff className="size-4" />
+                            </Button>
+                          }
+                          title={`Reset MFA for ${a.email}?`}
+                          description="The account must set up an authenticator app at its next sign-in. Its current sessions are signed out."
+                          confirmLabel="Reset MFA"
+                          onConfirm={() => act(() => resetMfa.mutateAsync(a.id), "Two-step verification reset")}
+                        />
+                      )}
                       <Button
                         variant="ghost"
                         size="sm"

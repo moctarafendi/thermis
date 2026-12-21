@@ -34,3 +34,5 @@ export const useSetLocalAccountStatus = () =>
       api(`/administrators/local-accounts/${id}/status`, { method: "POST", body: { status } }),
     [qk.localAccounts],
   );
+export const useResetLocalAccountMfa = () =>
+  useApiMutation((id: string) => api(`/administrators/local-accounts/${id}/reset-mfa`, { method: "POST" }), [qk.localAccounts]);
