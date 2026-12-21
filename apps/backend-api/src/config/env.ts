@@ -106,6 +106,9 @@ const schema = z
       .max(24 * 60)
       .default(15),
 
+    /** Local accounts: "required" = a second factor (TOTP) is demanded at every sign-in; "off" = password only. */
+    LOCAL_ACCOUNT_MFA: z.enum(["required", "off"]).default("required"),
+
     /** An administrator has this long to finish signing in to the portal (seconds; Hydra's own limit is 30 minutes). */
     ADMIN_LOGIN_TRANSACTION_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
     /** Drift between Thermis and Hydra is checked this often (minutes). */

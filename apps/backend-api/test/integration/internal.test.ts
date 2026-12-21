@@ -303,6 +303,7 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
       ok: true,
       account: { id: account.id, email: `it-int-local-${suffix}@thermis.test`, displayName: "IT Local" },
       providerId: localProviderId,
+      mfa: "enroll",
     });
 
     const reasons: string[] = [];
@@ -315,7 +316,8 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
 
     await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { lockedUntil: null, failedAttempts: 3 } });
     expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body.ok).toBe(true);
-    expect((await h.ctx.db.localAccount.findUniqueOrThrow({ where: { id: account.id } })).failedAttempts).toBe(0);
+    // MFA is required by default, so a correct password alone does not reset the counter.
+    expect((await h.ctx.db.localAccount.findUniqueOrThrow({ where: { id: account.id } })).failedAttempts).toBe(3);
 
     await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { status: "DISABLED" } });
     expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body).toEqual({

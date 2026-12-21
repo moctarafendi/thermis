@@ -77,6 +77,14 @@ describe("loadEnv: local-account lockout and password history validity", () => {
   });
 });
 
+describe("loadEnv: LOCAL_ACCOUNT_MFA", () => {
+  it("defaults to required, accepts off and refuses anything else", () => {
+    expect(loadEnv(required).LOCAL_ACCOUNT_MFA).toBe("required");
+    expect(loadEnv({ ...required, LOCAL_ACCOUNT_MFA: "off" }).LOCAL_ACCOUNT_MFA).toBe("off");
+    expect(() => loadEnv({ ...required, LOCAL_ACCOUNT_MFA: "optional" })).toThrow(/LOCAL_ACCOUNT_MFA/);
+  });
+});
+
 describe("loadEnv: NODE_ENV=production on every server", () => {
   const prod = { ...required, NODE_ENV: "production" };
   it("accepts an https portal origin, and http only for localhost (local Docker stack, load tests)", () => {

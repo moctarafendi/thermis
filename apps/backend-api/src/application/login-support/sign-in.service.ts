@@ -2,11 +2,12 @@
 // profile of a subject, and the authentication event log.
 import { afterFailedSignIn, federatedProfile, localProfile, type LockoutPolicy } from "../../domain/login/login.js";
 import { AppError } from "../../lib/errors.js";
+import type { LocalMfaService, MfaStage } from "./local-mfa.service.js";
 import type { AuthEventType, LoginSupportRepository, PasswordVerifier } from "./ports.js";
 
 export type LocalVerifyResult =
   | { ok: false; reason: "invalid_credentials" | "locked" }
-  | { ok: true; account: { id: string; email: string; displayName: string }; providerId: string | null };
+  | { ok: true; account: { id: string; email: string; displayName: string }; providerId: string | null; mfa: MfaStage };
 
 /** A federation transaction is remembered at most this long, whatever expiry the caller sends. */
 const MAX_TRANSACTION_LIFETIME_MS = 60 * 60 * 1000;
@@ -20,6 +21,7 @@ export class SignInService {
     private readonly repository: LoginSupportRepository,
     private readonly passwords: PasswordVerifier,
     private readonly lockout: LockoutPolicy,
+    private readonly mfa: Pick<LocalMfaService, "stageFor" | "identityStatus">,
   ) {}
 
   /**
@@ -58,7 +60,10 @@ export class SignInService {
   /** Provider and profile claims of a subject: a federated identity, else a local account. */
   async profile(subject: string) {
     const identity = await this.repository.findFederatedIdentity(subject);
-    if (identity) return { providerId: identity.providerId, providerType: identity.providerType, profile: federatedProfile(identity) };
+    if (identity) {
+      const base = { providerId: identity.providerId, providerType: identity.providerType, profile: federatedProfile(identity) };
+      return identity.providerType === "LOCAL" ? { ...base, ...(await this.mfa.identityStatus(identity.upstreamSubject)) } : base;
+    }
     // Local accounts use their own id as the Hydra subject.
     const account = await this.repository.findLocalAccountById(subject);
     const localProviderId = account ? await this.repository.findLocalProviderId() : null;
@@ -89,11 +94,15 @@ export class SignInService {
       );
       return { ok: false, reason: next.locked ? "locked" : "invalid_credentials" };
     }
-    await this.repository.setSignInState(account.id, { failedAttempts: 0, lockedUntil: null });
+    // With a second factor the counter is reset only after the correct code, so a stolen password
+    // cannot be used to wipe the failed-code count.
+    const mfa = this.mfa.stageFor(account);
+    if (mfa === "none") await this.repository.setSignInState(account.id, { failedAttempts: 0, lockedUntil: null });
     return {
       ok: true,
       account: { id: account.id, email: account.email, displayName: account.displayName },
       providerId: await this.repository.findLocalProviderId(),
+      mfa,
     };
   }
 

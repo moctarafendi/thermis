@@ -14,6 +14,7 @@ import { TokenService } from "./application/security/token.service.js";
 import { DashboardQueryService } from "./application/dashboard/dashboard-query.service.js";
 import { AdminSignInService } from "./application/auth/admin-sign-in.service.js";
 import { LoginPageService } from "./application/login-support/login-page.service.js";
+import { LocalMfaService } from "./application/login-support/local-mfa.service.js";
 import { SignInService } from "./application/login-support/sign-in.service.js";
 import { TokenHookService } from "./application/login-support/token-hook.service.js";
 import type { InternalServices } from "./api/controllers/internal.controller.js";
@@ -39,6 +40,7 @@ import { PrismaDashboardReadModel } from "./infrastructure/persistence/prisma-da
 import { PrismaAdminSessionRepository, PrismaLoginTransactionStore } from "./infrastructure/persistence/prisma-admin-sign-in.repository.js";
 import { DirectoryLookup } from "./infrastructure/microsoft-graph/directory-lookup.js";
 import { PrismaLoginSupportRepository } from "./infrastructure/persistence/prisma-login-support.repository.js";
+import { PrismaLocalMfaRepository } from "./infrastructure/persistence/prisma-local-mfa.repository.js";
 import { prismaHistoryStore } from "./infrastructure/persistence/prisma-password-history.store.js";
 import { TokenIssuanceBuffer } from "./infrastructure/persistence/token-issuance-buffer.js";
 import { PrismaApiResourceRepository } from "./infrastructure/persistence/prisma-api-resource.repository.js";
@@ -219,6 +221,8 @@ export function createInternalServices(ctx: AppContext): InternalServices {
   const repository = new PrismaLoginSupportRepository(ctx.db);
   const directory = new DirectoryLookup(ctx.logger.child({ component: "directory-lookup" }), ctx.env.DIRECTORY_LOOKUP_TIMEOUT_MS);
   const tokenStats = ctx.tokenStats ?? new TokenIssuanceBuffer(ctx.db, ctx.logger).start();
+  const lockout = { maxFailedSignIns: ctx.env.LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS, lockMinutes: ctx.env.LOCAL_ACCOUNT_LOCKOUT_MINUTES };
+  const localMfa = new LocalMfaService(new PrismaLocalMfaRepository(ctx.db), ctx.vault, ctx.hydra, lockout, ctx.env.LOCAL_ACCOUNT_MFA);
   return {
     loginPage: new LoginPageService(
       repository,
@@ -228,11 +232,7 @@ export function createInternalServices(ctx: AppContext): InternalServices {
       ctx.logger,
       ctx.env.ADMIN_PORTAL_CLIENT_ID,
     ),
-    signIn: new SignInService(
-      repository,
-      { verify: verifyPassword, dummyHash: dummyPasswordHash },
-      { maxFailedSignIns: ctx.env.LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS, lockMinutes: ctx.env.LOCAL_ACCOUNT_LOCKOUT_MINUTES },
-    ),
+    signIn: new SignInService(repository, { verify: verifyPassword, dummyHash: dummyPasswordHash }, lockout, localMfa),
     tokenHook: new TokenHookService(repository, tokenStats),
     saml: { serviceProviders: () => createApplicationServices(ctx).queries.samlServiceProviders() },
     passwordHistory: {
