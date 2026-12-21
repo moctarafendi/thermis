@@ -48,9 +48,23 @@ describe("ProvidersSection: local accounts", () => {
     withForm({ providerIds: [] }, { isAdminPortal: true });
     expect(screen.getByLabelText(/Local accounts/)).toBeTruthy();
   });
+
+  it("shows local accounts that are still selected outside the admin portal, so they can be unchecked", async () => {
+    const { form } = withForm({ providerIds: [LOCAL, B2C], defaultProviderId: B2C });
+    expect(screen.getByText("Local accounts sign in to the admin portal only.")).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("checkbox", { name: /Local accounts/ })));
+    expect(form.getValues("identityProviders.providerIds")).toEqual([B2C]);
+    expect(screen.queryByLabelText(/Local accounts/)).toBeNull();
+  });
 });
 
 describe("ProvidersSection: unknown-domain provider", () => {
+  it("says unregistered domains are refused outside the admin portal", async () => {
+    withForm({ providerIds: [B2C, ENTRA] });
+    await act(async () => openFallbackSelect());
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["— (refuse)", "Vendors B2C", "Astra Entra"]);
+  });
+
   it("offers only checked, non-local providers as unknown-domain provider", async () => {
     withForm({ providerIds: [LOCAL, B2C, ENTRA] }, { isAdminPortal: true });
     expect(screen.getByText("E-mail addresses whose domain is not registered are sent to this provider.")).toBeTruthy();

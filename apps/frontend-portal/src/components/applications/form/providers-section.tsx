@@ -26,7 +26,11 @@ export function ProvidersSection({ form, isAdminPortal = false }: { form: AppFor
       </Hint>
     );
   }
-  const available = (providers.data ?? []).filter((p) => p.status !== "DISABLED" && (isAdminPortal || p.type !== "LOCAL"));
+  // Local accounts are offered on the admin portal only. An application that still has them (e.g. with
+  // THERMIS_AUTO_SEED=false) shows them while selected, so they can be unchecked and the form saved.
+  const available = (providers.data ?? []).filter(
+    (p) => p.status !== "DISABLED" && (isAdminPortal || p.type !== "LOCAL" || selected.includes(p.id)),
+  );
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">
@@ -101,7 +105,7 @@ export function ProvidersSection({ form, isAdminPortal = false }: { form: AppFor
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NO_FALLBACK}>— (local accounts or error)</SelectItem>
+            <SelectItem value={NO_FALLBACK}>{isAdminPortal ? "— (local accounts or error)" : "— (refuse)"}</SelectItem>
             {unknownDomainCandidates(available, selected).map((p) => (
               <SelectItem key={p.id} value={p.id}>
                 {p.name}

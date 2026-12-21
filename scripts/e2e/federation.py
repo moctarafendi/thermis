@@ -73,7 +73,7 @@ ok(f"saved provider test: {health['status']} ({', '.join(c['id'] + '=' + c['stat
 resources = call("GET", "/api-resources")[1]
 customer = next(r for r in resources if r["name"] == "Customer API")
 local = next(p for p in call("GET", "/identity-providers")[1] if p["type"] == "LOCAL")
-s, reg = call("POST", "/applications", {
+application = {
     "general": {"name": "Fleet Portal (e2e)", "type": "WEB", "owner": "Fleet Team", "businessDomain": "Vehicle", "environment": "DEVELOPMENT"},
     "oauth": {"tokenEndpointAuthMethod": "client_secret_basic", "grantTypes": ["authorization_code", "refresh_token"],
               "redirectUris": [APP_REDIRECT], "scopes": ["openid", "profile", "email", "offline_access", "customer.read"],
@@ -81,7 +81,12 @@ s, reg = call("POST", "/applications", {
     "identityProviders": {"providerIds": [idp["id"], local["id"]], "defaultProviderId": idp["id"]},
     "token": {"claims": [{"claimName": "tenant", "source": "STATIC", "value": "fleet", "target": "BOTH"},
                          {"claimName": "teams", "source": "USER_CLAIM", "value": "groups", "target": "ID_TOKEN"}]},
-})
+}
+# Local accounts sign in to the admin portal only: any other application refuses the LOCAL provider.
+s, err = call("POST", "/applications", application)
+assert s == 422, (s, err)
+application["identityProviders"] = {"providerIds": [idp["id"]], "defaultProviderId": idp["id"]}
+s, reg = call("POST", "/applications", application)
 assert s == 201, reg
 client_id, client_secret, app_id = reg["clientId"], reg["clientSecret"], reg["application"]["id"]
 ok(f"application registered, client_id {client_id[:8]}…, secret shown once")
@@ -99,11 +104,11 @@ def authorize(user):
 
 user = Browser()
 status, url, page, verifier, state, stop = authorize(user)
-assert "Mock Corp SSO" in page and "Sign in with a local account" in page, text(page)[:300]
-ok("login app shows both assigned providers")
-fed = re.search(r'href="(/login/federate[^"]+)"', page).group(1).replace("&amp;", "&")
-status, url, page = user.go("http://localhost:3001" + fed, stop=stop)
-assert url.startswith("http://localhost:5556/interaction/"), url
+# The only assigned provider (no e-mail domains, no local accounts) is chosen without a choice page.
+assert any(loc == "http://localhost:3001/login/federate" for _, loc in user.trail), user.trail
+assert url.startswith("http://localhost:5556/interaction/"), (url, text(page)[:300])
+assert "Sign in with a local account" not in page and 'action="/login/local"' not in page
+ok("login app went straight to the only assigned provider; no local-account sign-in outside the portal")
 # drive the upstream IdP's own interaction screens (login, then its consent)
 for _ in range(4):
     if not url.startswith("http://localhost:5556/") or "<form" not in page:

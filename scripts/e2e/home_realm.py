@@ -72,7 +72,7 @@ assert s == 201
 ok("e-mail domains: validation, normalisation (@Mock-Corp.TEST -> mock-corp.test), duplicates refused")
 
 # ── two SPAs ──
-local = next(p for p in call("GET", "/identity-providers")[1] if p["type"] == "LOCAL")
+# Local accounts sign in to the admin portal only, so the SPAs get just the upstream provider.
 def register_spa(name, port):
     origin = f"http://localhost:{port}"
     s, reg = call("POST", "/applications", {
@@ -80,7 +80,7 @@ def register_spa(name, port):
         "oauth": {"tokenEndpointAuthMethod": "none", "grantTypes": ["authorization_code"],
                   "redirectUris": [f"{origin}/callback"], "postLogoutRedirectUris": [f"{origin}/"], "allowedCorsOrigins": [origin],
                   "scopes": ["openid", "profile", "email"], "requireConsent": False, "requirePkce": True},
-        "identityProviders": {"providerIds": [idp["id"], local["id"]], "defaultProviderId": idp["id"]},
+        "identityProviders": {"providerIds": [idp["id"]], "defaultProviderId": idp["id"]},
     })
     assert s == 201, reg
     assert not reg.get("clientSecret"), "an SPA must not receive a client secret"
@@ -103,7 +103,8 @@ user = Browser()
 url, page, verifier, stop = authorize(user, client_a, origin_a)
 assert 'action="/login/identify"' in page and "Use your company e-mail address" in page, text(page)[:300]
 assert 'action="/login/local"' not in page, "the local form must not be shown before the e-mail step"
-ok("login page is e-mail first (home-realm discovery)")
+assert "Sign in with a local account" not in page, "local accounts sign in to the admin portal only"
+ok("login page is e-mail first (home-realm discovery), without a local-account sign-in")
 fields = form_fields(page)
 
 def identify(email, action="login", stop=None):
@@ -113,11 +114,12 @@ _, _, p = identify("budi")
 assert "Enter a valid e-mail address" in p
 _, _, p = identify("budi@retired.test")
 assert "Invalid e-mail domain" in p, text(p)[:300]
+INVALID_DOMAIN = "Invalid e-mail domain. Use your company e-mail address."
 _, _, p = identify("admin@thermis.local")
-assert "Enter the password for" in p and 'name="step" value="password"' in p, text(p)[:300]
+assert INVALID_DOMAIN in p and 'name="password"' not in p and 'action="/login/local"' not in p, text(p)[:300]
 _, _, p = identify("admin@thermis.local", "forgot")
-assert "contact your administrator" in p
-ok("invalid e-mail / inactive domain refused; unregistered domain -> local password step")
+assert INVALID_DOMAIN in p, text(p)[:300]
+ok("invalid e-mail / inactive / unregistered domain refused (no local password step outside the portal)")
 
 s, h, _ = user.request(f"{LOGIN}/login/identify", {**fields, "email": "alice@mock-corp.test", "action": "forgot"})
 assert s == 303 and h["Location"] == "http://localhost:5556/password-reset", (s, h["Location"])
