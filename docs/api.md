@@ -174,7 +174,7 @@ permission `User.Read.All`), `passwordResetUrl` (target of "Forgot password?") a
 | GET | `/internal/v1/identities/{subject}` | login app | bearer. For a `LOCAL` subject also `mfaRequired` and `mfaEnrolled` (the login app forces an unenrolled local SSO session to sign in again) |
 | POST | `/internal/v1/local/verify` | login app | bearer. A correct password answers `mfa: "none" \| "enroll" \| "verify"`; `none` only when `LOCAL_ACCOUNT_MFA=off` |
 | POST | `/internal/v1/local/mfa/enroll` | login app | bearer. `{ accountId }` → `{ secret, otpauthUri }` (the pending secret is reused until confirmed) |
-| POST | `/internal/v1/local/mfa/confirm` | login app | bearer. `{ accountId, code }` → `{ ok: true, recoveryCodes[10] }` (shown once; the account's Hydra login sessions are revoked) or `{ ok: false, reason: invalid_code \| locked }` |
+| POST | `/internal/v1/local/mfa/confirm` | login app | bearer. `{ accountId, code }` → `{ ok: true, recoveryCodes[10] }` (shown once; the account's Hydra login sessions are revoked first) or `{ ok: false, reason: invalid_code \| locked \| already_enabled }` (`already_enabled`: TOTP is on already, e.g. a double submit) |
 | POST | `/internal/v1/local/mfa/verify` | login app | bearer. `{ accountId, code }` → `{ ok: true }` or `{ ok: false, reason: invalid_code \| locked \| not_enrolled }`. A code is accepted once (±1 step) |
 | POST | `/internal/v1/local/mfa/recover` | login app | bearer. `{ accountId, code }` → `{ ok: true, remaining }` (one-time code) or `{ ok: false, reason }` as above |
 | GET | `/internal/v1/consent-context?client_id` | login app | bearer |

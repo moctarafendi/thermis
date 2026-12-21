@@ -323,11 +323,17 @@ case.
 
    **Rollout order for local-account MFA** (two parts, deployed one after the other):
    1. Run the query above and note which applications lose local sign-in.
-   2. Deploy part 1 (local accounts only for the portal; the seed detaches `LOCAL` elsewhere).
+   2. Deploy part 1 (local accounts only for the portal; the seed detaches `LOCAL` elsewhere): the commits up to
+      and including "Portal: pilihan akun lokal hanya di aplikasi portal; dokumentasi".
    3. The DBA runs the manual DDL `apps/backend-api/prisma/manual/20261222_local_account_totp.sql` on the
       `thermis` database (then `prisma migrate resolve --applied 20261222090000_local_account_totp` if
       `_prisma_migrations` is tracked).
    4. Deploy part 2 (`LOCAL_ACCOUNT_MFA` defaults to `required`; set `off` only as an emergency switch).
+      **Not before step 3:** the API of part 2 reads the new columns (Prisma selects `totpEnabledAt`), so
+      without the DDL every local sign-in and the Local accounts list in the portal fail.
+      **Do not roll back the login app on its own** after part 2: an older login app ignores the `mfa` answer
+      and accepts local accounts with the password only. Roll back the API and the login app together (or set
+      `LOCAL_ACCOUNT_MFA=off` deliberately).
    5. The bootstrap administrator signs in, enrols an authenticator and stores the recovery codes in the
       team password vault.
 

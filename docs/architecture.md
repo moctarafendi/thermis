@@ -275,15 +275,19 @@ Because local accounts reach the admin portal, a password alone is not enough. W
 (the default) every local sign-in ends in a TOTP step (RFC 6238: HMAC-SHA1, 6 digits, 30 s, ±1 step):
 
 1. `POST /login/local` checks the password through `/internal/v1/local/verify`, which answers `mfa: enroll` (no
-   confirmed authenticator yet) or `mfa: verify`. The login app stores the pending state in the signed cookie
-   `thermis_mfa` (5 minutes, bound to the login challenge) and redirects to `/login/mfa`. Hydra is not told
-   anything yet.
-2. **Enrol:** QR code and the secret in groups of four, then a code to confirm. Confirmation activates TOTP, shows
-   10 one-time recovery codes once, and revokes the account's Hydra login sessions. **Verify:** a 6-digit code, or
+   confirmed authenticator yet) or `mfa: verify`. The login app stores the pending state in the encrypted and
+   authenticated cookie `thermis_mfa` (JWE `dir`/`A256GCM`; named `__Host-thermis_mfa` under HTTPS; 5 minutes,
+   bound to the login challenge) and redirects to `/login/mfa`. Hydra is not told anything yet.
+2. **Enrol:** QR code and the secret in groups of four, then a code to confirm. Confirmation revokes the account's
+   Hydra login sessions, then activates TOTP and shows 10 one-time recovery codes once. A second confirmation (a
+   double submit, or enrolment finished in another tab) answers `already_enabled`: the login app moves on to the
+   code step with a hint to ask an administrator for a reset if the recovery codes were not saved. **Verify:** a 6-digit code, or
    `Use a recovery code`. A used TOTP step cannot be replayed.
 3. Only after that does the login app accept the login in Hydra, with `amr = ["pwd", "otp"]`.
 4. Wrong codes count towards the same lockout as wrong passwords; a correct password alone no longer clears the
-   counter (otherwise an attacker could reset the count by alternating). The code is checked in the API
+   counter (otherwise an attacker could reset the count by alternating). Every password and code reserves its
+   attempt atomically in the database before it is checked (one `UPDATE … RETURNING`), so parallel guesses
+   cannot get past `LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS`. The code is checked in the API
    (`application/login-support/local-mfa.service.ts`); secrets are encrypted with the vault, recovery codes stored
    as SHA-256 hashes.
 5. An SSO session of a local account that has not enrolled is not honoured: the login app forces one sign-in again.
@@ -418,7 +422,7 @@ history and audit apply as for an edit in the portal.
 | Password hashing (scrypt parameters) | `security/password.ts` (injected as the `PasswordHasher` port) |
 | TOTP codes, enrolment, recovery codes, MFA lockout | `application/login-support/local-mfa.service.ts`; TOTP maths in `domain/login/totp.ts` |
 | MFA pages (`/login/mfa*`), `thermis_mfa` cookie | `apps/backend-auth/src/api/routes/mfa.routes.ts`, `cookies.ts` |
-| Reset MFA (portal) and the emergency script | `application/administrators/local-account.service.ts`, `scripts/reset-local-mfa.ts` |
+| Reset MFA (portal) and the emergency script | `application/login-support/local-mfa.service.ts` (`reset`), `scripts/reset-local-mfa.ts` |
 
 Local accounts are served under `/api/administrators/local-accounts` but use the
 identity-provider permissions. Known quirk kept by the refactor: reset-password and status change
