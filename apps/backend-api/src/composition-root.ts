@@ -220,7 +220,14 @@ export function createInternalServices(ctx: AppContext): InternalServices {
   const directory = new DirectoryLookup(ctx.logger.child({ component: "directory-lookup" }), ctx.env.DIRECTORY_LOOKUP_TIMEOUT_MS);
   const tokenStats = ctx.tokenStats ?? new TokenIssuanceBuffer(ctx.db, ctx.logger).start();
   return {
-    loginPage: new LoginPageService(repository, ctx.vault, directory, ctx.env.ALLOW_INSECURE_DISCOVERY, ctx.logger),
+    loginPage: new LoginPageService(
+      repository,
+      ctx.vault,
+      directory,
+      ctx.env.ALLOW_INSECURE_DISCOVERY,
+      ctx.logger,
+      ctx.env.ADMIN_PORTAL_CLIENT_ID,
+    ),
     signIn: new SignInService(
       repository,
       { verify: verifyPassword, dummyHash: dummyPasswordHash },

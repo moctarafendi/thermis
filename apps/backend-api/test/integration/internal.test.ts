@@ -145,7 +145,10 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
       unknownDomainFallback: false,
       passwordResetUrl: "https://reset.example.com",
     });
-    expect(res.body.providers.find((x: { id: string }) => x.id === localProviderId)).toMatchObject({ isDefault: true, type: "LOCAL" });
+    // The database holds LOCAL for this app, but the login context offers local accounts to the admin portal only.
+    expect(res.body.providers.some((x: { id: string }) => x.id === localProviderId)).toBe(false);
+    const portal = await call("get", `/v1/login-context?client_id=${h.env.ADMIN_PORTAL_CLIENT_ID}`);
+    expect(portal.body.providers.find((x: { id: string }) => x.id === localProviderId)).toMatchObject({ type: "LOCAL" });
 
     expect((await call("get", `/v1/login-context?client_id=it-unknown-${suffix}`)).body).toEqual({ registered: false });
     expect((await call("get", "/v1/login-context")).status).toBe(422);
@@ -180,7 +183,7 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
       unknownDomainFallback: true,
       passwordResetUrl: "https://reset.example.com",
     });
-    expect(ctx.body.providers.find((x: { id: string }) => x.id === localProviderId)).toMatchObject({ unknownDomainFallback: false });
+    expect(ctx.body.providers.some((x: { id: string }) => x.id === localProviderId)).toBe(false);
   });
 
   it("routes an e-mail to the provider that owns its domain", async () => {

@@ -20,6 +20,7 @@ export class LoginPageService {
     private readonly directory: DirectoryLookupPort,
     private readonly allowInsecureDiscovery: boolean,
     private readonly log: Warner,
+    private readonly adminPortalClientId: string,
   ) {}
 
   /** The application behind `clientId` and its active providers (cached for a few seconds). */
@@ -41,6 +42,8 @@ export class LoginPageService {
       application: row.application,
       providers: row.providers
         .filter((p) => p.status === "ACTIVE")
+        // Local accounts sign in to the admin portal only, whatever the database holds.
+        .filter((p) => p.type !== "LOCAL" || clientId === this.adminPortalClientId)
         .map((p) => ({
           id: p.id,
           slug: p.slug,
