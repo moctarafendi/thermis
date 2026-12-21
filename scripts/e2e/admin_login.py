@@ -2,6 +2,7 @@
 import json, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from browser import Browser, form_fields, text
+from mfa import complete_mfa
 
 env = dict(l.strip().split("=", 1) for l in open(os.path.join(os.path.dirname(__file__), "../../apps/backend-api/.env")) if "=" in l and not l.startswith("#"))
 # The portal (port 3000) proxies /api to the API (port 4000); talk to the API directly here.
@@ -18,6 +19,7 @@ assert status == 401 and "Incorrect e-mail or password" in page, (status, text(p
 
 fields = form_fields(page)
 status, url, page = b.go("http://localhost:3001/login/local", {**fields, "email": env["BOOTSTRAP_ADMIN_EMAIL"], "password": env["BOOTSTRAP_ADMIN_PASSWORD"]})
+status, url, page = complete_mfa(b, status, url, page, form_fields)
 print("final:", status, url)
 print("trail:", " -> ".join(f"{s} {u}" for s, u in b.trail[-8:]))
 status, _, me = b.request("http://localhost:4000/api/auth/me")

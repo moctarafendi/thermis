@@ -4,6 +4,7 @@ and the tokens Hydra issues are validated. Requires the local stack and tools/mo
 import base64, hashlib, json, os, re, secrets, sys, urllib.parse
 sys.path.insert(0, os.path.dirname(__file__))
 from browser import Browser, form_fields, text
+from mfa import complete_mfa
 
 ROOT = os.path.join(os.path.dirname(__file__), "../..")
 def envfile(p):
@@ -17,7 +18,8 @@ ok = lambda m: print(f"  ✓ {m}")
 # ── 1. administrator session ──
 admin = Browser(rewrite={"http://localhost:3000/api/": "http://localhost:4000/api/"})
 _, _, page = admin.go(f"{API}/auth/login")
-admin.go("http://localhost:3001/login/local", {**form_fields(page), "email": api_env["BOOTSTRAP_ADMIN_EMAIL"], "password": api_env["BOOTSTRAP_ADMIN_PASSWORD"]})
+st, u, pg = admin.go("http://localhost:3001/login/local", {**form_fields(page), "email": api_env["BOOTSTRAP_ADMIN_EMAIL"], "password": api_env["BOOTSTRAP_ADMIN_PASSWORD"]})
+complete_mfa(admin, st, u, pg, form_fields)
 csrf = json.loads(admin.request(f"{API}/auth/me")[2])["csrfToken"]
 
 def call(method, path, body=None):

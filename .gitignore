@@ -20,3 +20,4 @@ next-env.d.ts
 # Python bytecode cache (scripts/e2e)
 __pycache__/
 *.py[cod]
+scripts/e2e/.totp-secret
