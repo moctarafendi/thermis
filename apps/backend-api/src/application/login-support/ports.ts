@@ -1,5 +1,7 @@
 // Contracts behind the private API of the login app and Hydra's token hook
 // (≈ Thermis.Application/LoginSupport/Interfaces).
+import type { Actor } from "../../context.js";
+import type { AuditEntry } from "../../domain/audit/audit-entry.js";
 import type { DirectoryTarget, LookupProvider } from "../../domain/login/login.js";
 import type { ClientPolicy } from "../../domain/token-hook/token-hook.js";
 
@@ -83,6 +85,39 @@ export interface LocalAccountRow {
   status: string;
   failedAttempts: number;
   lockedUntil: Date | null;
+  totpEnabledAt: Date | null;
+}
+
+export interface LocalMfaState {
+  id: string;
+  email: string;
+  status: string;
+  failedAttempts: number;
+  lockedUntil: Date | null;
+  totpSecretEnc: string | null;
+  totpEnabledAt: Date | null;
+  totpLastUsedStep: number | null;
+}
+
+/** TOTP state and recovery codes of local accounts. */
+export interface LocalMfaRepository {
+  findMfaState(accountId: string): Promise<LocalMfaState | null>;
+  setPendingTotpSecret(accountId: string, secretEnc: string): Promise<void>;
+  /** Atomic: stores `step` only when totpLastUsedStep is NULL or lower; false when another request won. */
+  claimTotpStep(accountId: string, step: number): Promise<boolean>;
+  /** One transaction: totpEnabledAt, totpLastUsedStep, old codes deleted, new hashes inserted, failedAttempts 0, lockedUntil NULL. */
+  enableTotp(accountId: string, at: Date, step: number, recoveryCodeHashes: string[]): Promise<void>;
+  /** Atomic: marks an unused code used. */
+  useRecoveryCode(accountId: string, codeHash: string, at: Date): Promise<{ used: boolean; remaining: number }>;
+  /** Clears the three columns and deletes the codes; null when the account does not exist. */
+  resetTotp(accountId: string): Promise<{ email: string } | null>;
+  findLocalAccountIdByEmail(email: string): Promise<string | null>;
+  /** FederatedIdentity.id of the account under the LOCAL provider, or null before its first sign-in. */
+  findLocalSubject(accountId: string): Promise<string | null>;
+  /** Revokes the portal sessions of the administrator whose subject this is; returns how many. */
+  revokeAdminSessions(subject: string, at: Date): Promise<number>;
+  setSignInState(accountId: string, state: { failedAttempts: number; lockedUntil: Date | null }): Promise<void>;
+  audit(actor: Actor, entry: AuditEntry): Promise<void>;
 }
 
 export type AuthEventType = "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "LOGIN_REJECTED" | "CONSENT_GRANTED" | "CONSENT_DENIED" | "LOGOUT";
@@ -108,9 +143,14 @@ export interface LoginSupportRepository {
     profile: Record<string, unknown> | undefined;
     at: Date;
   }): Promise<string>;
-  findFederatedIdentity(
-    id: string,
-  ): Promise<{ providerId: string; providerType: string; profileClaims: unknown; email: string | null; displayName: string | null } | null>;
+  findFederatedIdentity(id: string): Promise<{
+    providerId: string;
+    providerType: string;
+    upstreamSubject: string;
+    profileClaims: unknown;
+    email: string | null;
+    displayName: string | null;
+  } | null>;
   findLocalAccountById(id: string): Promise<LocalAccountRow | null>;
   findLocalAccountByEmail(email: string): Promise<LocalAccountRow | null>;
   setSignInState(accountId: string, state: { failedAttempts: number; lockedUntil: Date | null }): Promise<void>;

@@ -532,6 +532,23 @@ model LocalAccount {
   passwordChangedAt DateTime      @default(now())
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
+
+  // TOTP MFA (RFC 6238). totpSecretEnc set + totpEnabledAt NULL = enrolment pending.
+  totpSecretEnc    String? // Base32 secret, encrypted by the vault
+  totpEnabledAt    DateTime?
+  totpLastUsedStep Int? // last accepted 30 s step; blocks replay of a code
+  recoveryCodes    LocalAccountRecoveryCode[]
+}
+
+model LocalAccountRecoveryCode {
+  id             String       @id @default(uuid()) @db.Uuid
+  localAccountId String       @db.Uuid
+  localAccount   LocalAccount @relation(fields: [localAccountId], references: [id], onDelete: Cascade)
+  codeHash       String // SHA-256 (hex) of the normalised code
+  usedAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([localAccountId])
 }
 
 // ───────────────────────────── Administration / RBAC ─────────────────────────────

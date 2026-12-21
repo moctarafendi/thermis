@@ -20,6 +20,7 @@ const localAccountColumns = {
   status: true,
   failedAttempts: true,
   lockedUntil: true,
+  totpEnabledAt: true,
 } as const;
 
 export class PrismaLoginSupportRepository implements LoginSupportRepository {
@@ -144,6 +145,7 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
       ? {
           providerId: identity.providerId,
           providerType: identity.provider.type,
+          upstreamSubject: identity.upstreamSubject,
           profileClaims: identity.profileClaims,
           email: identity.email,
           displayName: identity.displayName,
