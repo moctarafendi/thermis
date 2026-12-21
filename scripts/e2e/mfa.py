@@ -30,4 +30,10 @@ def complete_mfa(b, status, url, page, form_fields):
         return b.go(f"{LOGIN}/login/mfa/continue", form_fields(page))
     with open(SECRET_FILE) as f:  # verify
         secret = f.read().strip()
-    return b.go(f"{LOGIN}/login/mfa/verify", {**form_fields(page), "code": totp(secret)})
+    result = b.go(f"{LOGIN}/login/mfa/verify", {**form_fields(page), "code": totp(secret)})
+    if result[0] == 401:
+        # A code is accepted once: right after enrolment (or a previous sign-in) the current 30 s step is
+        # spent, so wait for the next one and try again.
+        time.sleep(30 - time.time() % 30 + 1)
+        result = b.go(f"{LOGIN}/login/mfa/verify", {**form_fields(result[2]), "code": totp(secret)})
+    return result
