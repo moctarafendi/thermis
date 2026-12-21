@@ -167,14 +167,26 @@ export function createDataRetentionService(ctx: AppContext): DataRetentionServic
 export interface AdministratorServices {
   administrators: AdministratorService;
   localAccounts: LocalAccountService;
+  localMfa: LocalMfaService;
 }
 
 export function createAdministratorServices(ctx: AppContext): AdministratorServices {
   return {
     administrators: new AdministratorService(new PrismaAdministratorRepository(ctx.db)),
     localAccounts: new LocalAccountService(new PrismaLocalAccountRepository(ctx.db), { hash: hashPassword }),
+    localMfa: createLocalMfaService(ctx),
   };
 }
+
+/** Local-account MFA; shared wiring of the login app's internal API and the management API. */
+export function createLocalMfaService(ctx: AppContext): LocalMfaService {
+  return new LocalMfaService(new PrismaLocalMfaRepository(ctx.db), ctx.vault, ctx.hydra, lockoutPolicy(ctx), ctx.env.LOCAL_ACCOUNT_MFA);
+}
+
+const lockoutPolicy = (ctx: AppContext) => ({
+  maxFailedSignIns: ctx.env.LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS,
+  lockMinutes: ctx.env.LOCAL_ACCOUNT_LOCKOUT_MINUTES,
+});
 
 /** Hydra-backed key, token and session operations; Hydra itself is passed as each narrow port. */
 export function createSecurityServices(ctx: AppContext) {
@@ -221,8 +233,8 @@ export function createInternalServices(ctx: AppContext): InternalServices {
   const repository = new PrismaLoginSupportRepository(ctx.db);
   const directory = new DirectoryLookup(ctx.logger.child({ component: "directory-lookup" }), ctx.env.DIRECTORY_LOOKUP_TIMEOUT_MS);
   const tokenStats = ctx.tokenStats ?? new TokenIssuanceBuffer(ctx.db, ctx.logger).start();
-  const lockout = { maxFailedSignIns: ctx.env.LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS, lockMinutes: ctx.env.LOCAL_ACCOUNT_LOCKOUT_MINUTES };
-  const localMfa = new LocalMfaService(new PrismaLocalMfaRepository(ctx.db), ctx.vault, ctx.hydra, lockout, ctx.env.LOCAL_ACCOUNT_MFA);
+  const lockout = lockoutPolicy(ctx);
+  const localMfa = createLocalMfaService(ctx);
   return {
     loginPage: new LoginPageService(
       repository,

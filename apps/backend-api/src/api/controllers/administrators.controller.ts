@@ -4,13 +4,18 @@ import { Router, type Request } from "express";
 import { administratorInputSchema, administratorUpdateSchema, localAccountInputSchema } from "@thermis/shared";
 import { z } from "zod";
 import type { AdministratorService } from "../../application/administrators/administrator.service.js";
+import type { LocalMfaService } from "../../application/login-support/local-mfa.service.js";
 import type { LocalAccountService } from "../../application/administrators/local-account.service.js";
 import type { Caller } from "../../domain/administrators/administrator.js";
 import { actorOf, parse, requirePermission, uuidParam } from "../../http/middleware.js";
 
 const callerOf = (req: Request): Caller => ({ id: req.admin!.id, roles: req.admin!.roles });
 
-export function administratorsController(admins: AdministratorService, localAccounts: LocalAccountService): Router {
+export function administratorsController(
+  admins: AdministratorService,
+  localAccounts: LocalAccountService,
+  localMfa: LocalMfaService,
+): Router {
   const r = Router();
 
   r.get("/roles", requirePermission("administrators:read"), (_req, res) => res.json(admins.roles()));
@@ -38,6 +43,10 @@ export function administratorsController(admins: AdministratorService, localAcco
     const id = uuidParam(req);
     const { password } = parse(localAccountInputSchema.pick({ password: true }), req.body);
     await localAccounts.resetPassword(id, password, actorOf(req));
+    res.json({ ok: true });
+  });
+  r.post("/local-accounts/:id/reset-mfa", requirePermission("identity-providers:write"), async (req, res) => {
+    await localMfa.reset(uuidParam(req), actorOf(req));
     res.json({ ok: true });
   });
   r.post("/local-accounts/:id/status", requirePermission("identity-providers:write"), async (req, res) => {

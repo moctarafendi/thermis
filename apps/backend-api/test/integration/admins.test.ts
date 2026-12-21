@@ -229,11 +229,12 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
       "id",
       "locked",
       "lockedUntil",
+      "mfa",
       "passwordChangedAt",
       "status",
       "updatedAt",
     ]);
-    expect(mine).toMatchObject({ locked: true, failedAttempts: 5, status: "ACTIVE" });
+    expect(mine).toMatchObject({ locked: true, failedAttempts: 5, status: "ACTIVE", mfa: "NOT_ENROLLED" });
     expect(JSON.stringify(res.body)).not.toContain("scrypt$");
     await h.ctx.db.localAccount.update({ where: { id: account.id }, data: { lockedUntil: new Date(Date.now() - 1000) } });
     const later = await auditor.get("/api/administrators/local-accounts");
@@ -263,6 +264,31 @@ describe.skipIf(!integrationEnabled)("administrators and local accounts", () => 
     expect((await identityAdmin.post(`/api/administrators/local-accounts/${account.id}/reset-password`, { password: "weak" })).status).toBe(
       422,
     );
+  });
+
+  it("shows the MFA state and resets it (403 without identity-providers:write, 404 for unknown ids)", async () => {
+    const url = `/api/administrators/local-accounts/${account.id}/reset-mfa`;
+    await h.ctx.db.localAccount.update({
+      where: { id: account.id },
+      data: { totpSecretEnc: "x", totpEnabledAt: new Date(), totpLastUsedStep: 7 },
+    });
+    const listed = async () =>
+      (await auditor.get("/api/administrators/local-accounts")).body.find((a: { id: string }) => a.id === account.id);
+    expect((await listed()).mfa).toBe("ACTIVE");
+
+    expect((await auditor.post(url, {})).status).toBe(403);
+    expect((await listed()).mfa).toBe("ACTIVE");
+
+    const res = await su.post(url, {});
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    const after = await h.ctx.db.localAccount.findUniqueOrThrow({ where: { id: account.id } });
+    expect(after).toMatchObject({ totpSecretEnc: null, totpEnabledAt: null, totpLastUsedStep: null });
+    expect((await listed()).mfa).toBe("NOT_ENROLLED");
+    expect((await lastAudit(account.id, "local_account.mfa_reset")).targetName).toBe(email("local"));
+
+    const missing = await su.post(`/api/administrators/local-accounts/00000000-0000-4000-8000-000000000000/reset-mfa`, {});
+    expect(missing.status).toBe(404);
   });
 
   it("disables and enables a local account", async () => {

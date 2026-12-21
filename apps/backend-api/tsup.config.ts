@@ -13,7 +13,7 @@ const workspaceDeps = ["../../packages/shared", "../../packages/server-kit"].fla
 );
 
 export default defineConfig({
-  entry: ["src/server.ts", "src/scripts/seed.ts", "src/scripts/reconcile.ts"],
+  entry: ["src/server.ts", "src/scripts/seed.ts", "src/scripts/reconcile.ts", "src/scripts/reset-local-mfa.ts"],
   format: ["esm"],
   platform: "node",
   target: "node22",

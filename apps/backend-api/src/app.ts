@@ -131,7 +131,7 @@ export function createApiApp(ctx: AppContext): Express {
   );
   api.use("/audit-logs", auditLogsController(createAuditLogQueryService(ctx)));
   const admins = createAdministratorServices(ctx);
-  api.use("/administrators", administratorsController(admins.administrators, admins.localAccounts));
+  api.use("/administrators", administratorsController(admins.administrators, admins.localAccounts, admins.localMfa));
   api.use("/reconciliation", reconciliationController(createReconciliationService(ctx)));
   api.use(() => {
     throw AppError.notFound("Endpoint");

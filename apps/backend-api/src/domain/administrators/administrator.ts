@@ -52,6 +52,8 @@ export interface LocalAccount {
   status: LocalAccountStatus;
   failedAttempts: number;
   lockedUntil: Date | null;
+  /** Set once TOTP enrolment is confirmed. */
+  totpEnabledAt: Date | null;
   passwordChangedAt: Date;
   createdAt: Date;
   updatedAt: Date;

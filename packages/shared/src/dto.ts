@@ -428,6 +428,8 @@ export interface LocalAccountDto {
   locked: boolean;
   failedAttempts: number;
   lockedUntil: string | null;
+  /** TOTP second factor: confirmed ("ACTIVE") or not (yet) set up. */
+  mfa: "ACTIVE" | "NOT_ENROLLED";
   passwordChangedAt: string;
   createdAt: string;
   updatedAt: string;

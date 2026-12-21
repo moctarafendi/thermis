@@ -20,6 +20,7 @@ export function toLocalAccountRow(a: LocalAccount, now: Date): LocalAccountDto {
     locked: isLocked(a, now),
     failedAttempts: a.failedAttempts,
     lockedUntil: a.lockedUntil?.toISOString() ?? null,
+    mfa: a.totpEnabledAt ? "ACTIVE" : "NOT_ENROLLED",
     passwordChangedAt: a.passwordChangedAt.toISOString(),
     createdAt: a.createdAt.toISOString(),
     updatedAt: a.updatedAt.toISOString(),
