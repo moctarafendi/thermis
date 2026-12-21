@@ -16,6 +16,7 @@ describe.skipIf(!integrationEnabled)("SAML bridge reads what the API registered 
   let internal: Server;
   let baseUrl: string;
   let appId = "";
+  let providerId = "";
   const suffix = Date.now().toString(36);
   const entityId = `https://contract-${suffix}.example.com/saml`;
   const acsUrl = `https://contract-${suffix}.example.com/saml/acs`;
@@ -30,12 +31,17 @@ describe.skipIf(!integrationEnabled)("SAML bridge reads what the API registered 
 
   afterAll(async () => {
     if (appId) await admin.del(`/api/applications/${appId}`);
+    if (providerId) await h?.ctx.db.identityProvider.delete({ where: { id: providerId } }).catch(() => undefined);
     internal?.close();
     await h?.close();
   });
 
   it("every setting arrives in the bridge's service provider; disabling removes it", async () => {
-    const local = await h.ctx.db.identityProvider.findUniqueOrThrow({ where: { slug: "local" } });
+    // local accounts are reserved for the admin portal, so the application uses another provider
+    const local = await h.ctx.db.identityProvider.create({
+      data: { name: "IT contract IdP", slug: `it-contract-${suffix}`, type: "AZURE_AD_B2C", status: "DRAFT" },
+    });
+    providerId = local.id;
     const res = await admin.post("/api/applications", {
       general: { name: `IT contract ${suffix}`, type: "SAML", owner: "QA", businessDomain: "Contract", environment: "UAT" },
       oauth: { tokenEndpointAuthMethod: "private_key_jwt", grantTypes: ["authorization_code"], scopes: ["openid"] },

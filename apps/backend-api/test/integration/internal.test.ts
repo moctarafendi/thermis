@@ -65,12 +65,15 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
         scopes: ["openid", "profile", "email", "offline_access"],
         requirePkce: true,
       },
-      identityProviders: { providerIds: [localProviderId, provider.id], defaultProviderId: localProviderId },
+      identityProviders: { providerIds: [provider.id], defaultProviderId: provider.id },
       token: { claims: [{ claimName: "tenant", source: "STATIC", value: "acme", target: "BOTH" }] },
     });
     expect(web.status, JSON.stringify(web.body)).toBe(201);
     webApp = { id: web.body.application.id, clientId: web.body.clientId };
     apps.push(webApp.id);
+    // The API only lets the admin portal use local accounts; these login-context tests need the local provider assigned.
+    await h.ctx.db.applicationIdentityProvider.updateMany({ where: { applicationId: webApp.id }, data: { isDefault: false } });
+    await h.ctx.db.applicationIdentityProvider.create({ data: { applicationId: webApp.id, providerId: localProviderId, isDefault: true } });
 
     const perm = await h.ctx.db.resourcePermission.findFirstOrThrow({ where: { name: "customer:export" } });
     const customerApi = await h.ctx.db.apiResource.findFirstOrThrow({ where: { name: "Customer API" } });
@@ -167,10 +170,11 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
         scopes: ["openid", "email"],
         requirePkce: true,
       },
-      identityProviders: { providerIds: [localProviderId, provider.id], unknownDomainProviderId: provider.id },
+      identityProviders: { providerIds: [provider.id], unknownDomainProviderId: provider.id },
     });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     apps.push(res.body.application.id);
+    await h.ctx.db.applicationIdentityProvider.create({ data: { applicationId: res.body.application.id, providerId: localProviderId } });
     const ctx = await call("get", `/v1/login-context?client_id=${res.body.clientId}`);
     expect(ctx.body.providers.find((x: { id: string }) => x.id === provider.id)).toMatchObject({
       unknownDomainFallback: true,

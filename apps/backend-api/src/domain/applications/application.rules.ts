@@ -74,9 +74,9 @@ export function newClientSecret(): string {
 /**
  * Validates the scopes, audiences, identity providers and token policy referenced by `data`
  * against the catalog, and computes the effective token settings.
- * Throws a validation error listing every problem at once.
+ * Local accounts may only sign in to the admin portal. Throws a validation error listing every problem at once.
  */
-export function resolveReferences(data: ApplicationData, catalog: CatalogReferences): ResolvedReferences {
+export function resolveReferences(data: ApplicationData, catalog: CatalogReferences, opts: { isAdminPortal: boolean }): ResolvedReferences {
   const { scopes, apiResources: resources, providers, tokenPolicy: policy } = catalog;
   const issues: { path: string; message: string }[] = [];
 
@@ -97,6 +97,12 @@ export function resolveReferences(data: ApplicationData, catalog: CatalogReferen
     const prov = providers.find((x) => x.id === p);
     if (!prov) issues.push({ path: `identityProviders.providerIds.${i}`, message: "Unknown identity provider" });
     else if (prov.status === "DISABLED") issues.push({ path: `identityProviders.providerIds.${i}`, message: `'${prov.name}' is disabled` });
+    else if (prov.type === "LOCAL" && !opts.isAdminPortal) {
+      issues.push({
+        path: `identityProviders.providerIds.${i}`,
+        message: `'${prov.name}' is the local account provider; local accounts can only sign in to the admin portal`,
+      });
+    }
   });
   // Unknown e-mail domains may go to any assigned provider (DRAFT included, like the assignment
   // itself) except local accounts and disabled providers. Shared validation checks it is assigned.

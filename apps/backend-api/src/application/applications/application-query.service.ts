@@ -21,6 +21,7 @@ export class ApplicationQueryService {
     private readonly clients: Pick<OAuthClientRegistry, "getClient">,
     private readonly oidc: OidcEndpointsProvider,
     private readonly samlBridge: SamlBridgeSettings | null = null,
+    private readonly adminPortalClientId: string = "",
   ) {}
 
   async list(query: ApplicationListQuery): Promise<Paginated<ApplicationSummary>> {
@@ -32,7 +33,7 @@ export class ApplicationQueryService {
   async get(id: string): Promise<ApplicationDetail> {
     const app = await this.load(id);
     const live = app.oauthClient ? await this.clients.getClient(app.oauthClient.hydraClientId) : null;
-    return toApplicationDetail(app, live, await this.oidc.endpoints(), this.samlBridge);
+    return toApplicationDetail(app, live, await this.oidc.endpoints(), this.samlBridge, this.adminPortalClientId);
   }
 
   /** Active SAML applications, as the SAML bridge needs them (internal API). */

@@ -40,11 +40,12 @@ export class ApplicationCommandService {
     private readonly logger: ErrorLogger,
     private readonly samlBridge: SamlBridgeSettings | null = null,
     private readonly tokenCache: TokenCacheInvalidation = noTokenCacheInvalidation,
+    private readonly adminPortalClientId: string = "",
   ) {}
 
   /** Registers an application and its Hydra client. The secret is returned only here. */
   async create(input: ApplicationData, actor: Actor): Promise<IssuedCredentials> {
-    const { data, refs } = await this.prepare(input);
+    const { data, refs } = await this.prepare(input, undefined, false);
     const app = await this.repository.inTransaction(async (uow) => {
       const created = await uow.createApplication({
         ...toApplicationColumns(data, refs),
@@ -67,7 +68,8 @@ export class ApplicationCommandService {
   async update(id: string, input: ApplicationData, expectedVersion: number, actor: Actor): Promise<ApplicationDetail | IssuedCredentials> {
     const app = await this.queries.load(id);
     if (app.type !== input.general.type) assertCanUpdate(app, input, expectedVersion); // the type check comes first
-    const { data, refs } = await this.prepare(input, id);
+    const isAdminPortal = app.oauthClient?.hydraClientId === this.adminPortalClientId;
+    const { data, refs } = await this.prepare(input, id, isAdminPortal);
     assertCanUpdate(app, data, expectedVersion);
 
     if (!app.oauthClient) {
@@ -259,8 +261,8 @@ export class ApplicationCommandService {
 
   // ─────────────────────────────── helpers ───────────────────────────────
 
-  private async resolve(data: ApplicationData): Promise<ResolvedReferences> {
-    return resolveReferences(data, await this.repository.findCatalogReferences(data));
+  private async resolve(data: ApplicationData, isAdminPortal: boolean): Promise<ResolvedReferences> {
+    return resolveReferences(data, await this.repository.findCatalogReferences(data), { isAdminPortal });
   }
 
   /**
@@ -268,8 +270,12 @@ export class ApplicationCommandService {
    * get the OAuth client Thermis manages for them, and their SP metadata is checked; an entityID may
    * belong to one application only.
    */
-  private async prepare(input: ApplicationData, applicationId?: string): Promise<{ data: ApplicationData; refs: ResolvedReferences }> {
-    if (input.general.type !== "SAML") return { data: input, refs: await this.resolve(input) };
+  private async prepare(
+    input: ApplicationData,
+    applicationId: string | undefined,
+    isAdminPortal: boolean,
+  ): Promise<{ data: ApplicationData; refs: ResolvedReferences }> {
+    if (input.general.type !== "SAML") return { data: input, refs: await this.resolve(input, isAdminPortal) };
     if (!this.samlBridge) {
       throw AppError.conflict("The SAML bridge is not configured in the API (SAML_BRIDGE_PUBLIC_URL, SAML_BRIDGE_JWKS_URI)");
     }
@@ -281,7 +287,7 @@ export class ApplicationCommandService {
       ]);
     }
     const data = withManagedSamlClient(input, this.samlBridge);
-    const refs = await this.resolve(data);
+    const refs = await this.resolve(data, isAdminPortal);
     return { data, refs: { ...refs, saml: { entityId: metadata.entityId, acsUrl: metadata.acsUrl } } };
   }
 

@@ -61,6 +61,8 @@ function input(
   } as ApplicationData;
 }
 
+const notPortal = { isAdminPortal: false };
+
 const catalog = (over: Partial<CatalogReferences> = {}): CatalogReferences => ({
   scopes: [{ id: "s-openid", name: "openid", apiResource: null }],
   apiResources: [],
@@ -123,7 +125,7 @@ function app(over: Partial<Application> = {}): Application {
 
 describe("resolveReferences", () => {
   it("applies the token policy defaults", () => {
-    const refs = resolveReferences(input(), catalog());
+    const refs = resolveReferences(input(), catalog(), notPortal);
     expect(refs.tokenPolicyId).toBe("policy-1");
     expect(refs.token).toEqual({
       accessTokenTtl: 3600,
@@ -136,12 +138,16 @@ describe("resolveReferences", () => {
   });
 
   it("uses the access token TTL for client_credentials tokens of M2M apps", () => {
-    const refs = resolveReferences(input({ general: { type: "M2M" }, token: { accessTokenTtl: 600 } }), catalog());
+    const refs = resolveReferences(input({ general: { type: "M2M" }, token: { accessTokenTtl: 600 } }), catalog(), notPortal);
     expect(refs.token.clientCredentialsTtl).toBe(600);
   });
 
   it("never issues refresh tokens without the refresh_token grant", () => {
-    const refs = resolveReferences(input({ oauth: { grantTypes: ["authorization_code"] }, token: { issueRefreshToken: true } }), catalog());
+    const refs = resolveReferences(
+      input({ oauth: { grantTypes: ["authorization_code"] }, token: { issueRefreshToken: true } }),
+      catalog(),
+      notPortal,
+    );
     expect(refs.token.issueRefreshToken).toBe(false);
   });
 
@@ -151,6 +157,7 @@ describe("resolveReferences", () => {
       resolveReferences(
         data,
         catalog({ apiResources: [{ id: "r-1", name: "Customer API", audience: "aud", enabled: false }], tokenPolicy: null }),
+        notPortal,
       );
       expect.unreachable();
     } catch (err) {
@@ -160,6 +167,31 @@ describe("resolveReferences", () => {
         "token.tokenPolicyId",
       ]);
     }
+  });
+});
+
+describe("local account provider", () => {
+  const local = { id: "local", name: "Local Identity", type: "LOCAL" as const, status: "ACTIVE" as const };
+  const entra = { id: "entra", name: "Entra", type: "ENTRA_ID" as const, status: "ACTIVE" as const };
+  const c = catalog({ providers: [local, entra] });
+  const withProviders = (ids: string[]) => ({ ...input(), identityProviders: { providerIds: ids } }) as ApplicationData;
+
+  it("refuses the local account provider outside the admin portal", () => {
+    expect(() => resolveReferences(withProviders(["local"]), c, { isAdminPortal: false })).toThrow(
+      expect.objectContaining({
+        details: [
+          {
+            path: "identityProviders.providerIds.0",
+            message: "'Local Identity' is the local account provider; local accounts can only sign in to the admin portal",
+          },
+        ],
+      }),
+    );
+  });
+
+  it("accepts the local account provider on the admin portal, and a portal without it", () => {
+    expect(resolveReferences(withProviders(["local"]), c, { isAdminPortal: true }).providerIds).toEqual(["local"]);
+    expect(resolveReferences(withProviders(["entra"]), c, { isAdminPortal: true }).providerIds).toEqual(["entra"]);
   });
 });
 
@@ -184,19 +216,19 @@ describe("unknown-domain provider", () => {
 
   it("refuses the local provider as unknown-domain provider", () => {
     const c = catalog({ providers: [prov("local", "LOCAL", "ACTIVE"), prov("b2c", "AZURE_AD_B2C", "ACTIVE")] });
-    expect(pathsOf(() => resolveReferences(data(["local", "b2c"], "local"), c))).toEqual([
+    expect(pathsOf(() => resolveReferences(data(["local", "b2c"], "local"), c, notPortal))).toEqual([
       "'LOCAL' is the local account provider; unknown e-mail domains cannot go to it",
     ]);
   });
 
   it("refuses a disabled unknown-domain provider", () => {
     const c = catalog({ providers: [prov("b2c", "AZURE_AD_B2C", "DISABLED")] });
-    expect(pathsOf(() => resolveReferences(data(["b2c"], "b2c"), c))).toEqual(["'B2C' is disabled"]);
+    expect(pathsOf(() => resolveReferences(data(["b2c"], "b2c"), c, notPortal))).toEqual(["'B2C' is disabled"]);
   });
 
   it("accepts a DRAFT unknown-domain provider", () => {
     const c = catalog({ providers: [prov("b2c", "AZURE_AD_B2C", "DRAFT")] });
-    expect(() => resolveReferences(data(["b2c"], "b2c"), c)).not.toThrow();
+    expect(() => resolveReferences(data(["b2c"], "b2c"), c, notPortal)).not.toThrow();
   });
 });
 

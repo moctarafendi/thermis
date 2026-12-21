@@ -87,6 +87,7 @@ export function toApplicationDetail(
   live: OAuth2Client | null,
   endpoints: OidcEndpoints,
   samlBridge: SamlBridgeSettings | null = null,
+  adminPortalClientId = "",
 ): ApplicationDetail {
   const oc = app.oauthClient;
   const p = app.tokenPolicy;
@@ -112,6 +113,7 @@ export function toApplicationDetail(
     version: app.version,
     status: app.status,
     statusReason: app.statusReason,
+    isAdminPortal: oc?.hydraClientId === adminPortalClientId,
     general: {
       name: app.name,
       description: app.description ?? "",

@@ -68,7 +68,7 @@ export function createApplicationServices(ctx: AppContext): ApplicationServices 
   const auditTrail = new PrismaAuditTrail(ctx.db);
   const oidc = new GatewayOidcEndpointsProvider(ctx.hydra);
   const samlBridge = samlBridgeSettings(ctx);
-  const queries = new ApplicationQueryService(repository, ctx.hydra, oidc, samlBridge);
+  const queries = new ApplicationQueryService(repository, ctx.hydra, oidc, samlBridge, ctx.env.ADMIN_PORTAL_CLIENT_ID);
   const provisioner = new ApplicationProvisioner(repository, ctx.hydra, auditTrail, ctx.logger);
   const commands = new ApplicationCommandService(
     repository,
@@ -79,6 +79,7 @@ export function createApplicationServices(ctx: AppContext): ApplicationServices 
     ctx.logger,
     samlBridge,
     tokenCacheInvalidation(ctx),
+    ctx.env.ADMIN_PORTAL_CLIENT_ID,
   );
   return { queries, commands };
 }

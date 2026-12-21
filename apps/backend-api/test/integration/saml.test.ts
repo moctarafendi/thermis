@@ -8,7 +8,7 @@ type Harness = Awaited<ReturnType<typeof createHarness>>;
 describe.skipIf(!integrationEnabled)("SAML applications (SAML bridge service providers)", () => {
   let h: Harness;
   let admin: Awaited<ReturnType<Harness["sessionFor"]>>;
-  let localProviderId: string;
+  let idpId: string;
   const created: string[] = [];
   const suffix = Date.now().toString(36);
   const entityId = `https://ul360-${suffix}.example.com/saml`;
@@ -16,11 +16,17 @@ describe.skipIf(!integrationEnabled)("SAML applications (SAML bridge service pro
   beforeAll(async () => {
     h = await createHarness();
     admin = await h.sessionFor("SUPER_ADMIN", "it-super@thermis.test");
-    localProviderId = (await h.ctx.db.identityProvider.findUniqueOrThrow({ where: { slug: "local" } })).id;
+    // local accounts are reserved for the admin portal, so the SAML applications use another provider
+    idpId = (
+      await h.ctx.db.identityProvider.create({
+        data: { name: "IT SAML IdP", slug: `it-saml-${suffix}`, type: "AZURE_AD_B2C", status: "DRAFT" },
+      })
+    ).id;
   });
 
   afterAll(async () => {
     for (const id of created) await admin.del(`/api/applications/${id}`);
+    if (idpId) await h?.ctx.db.identityProvider.delete({ where: { id: idpId } }).catch(() => undefined);
     await h?.close();
   });
 
@@ -28,7 +34,7 @@ describe.skipIf(!integrationEnabled)("SAML applications (SAML bridge service pro
     general: { name, type: "SAML", owner: "EHS", businessDomain: "Sustainability", environment: "UAT" },
     // Whatever the portal sends here is replaced by the bridge's managed client.
     oauth: { tokenEndpointAuthMethod: "private_key_jwt", grantTypes: ["authorization_code"], scopes: ["openid"] },
-    identityProviders: { providerIds: [localProviderId], defaultProviderId: localProviderId },
+    identityProviders: { providerIds: [idpId], defaultProviderId: idpId },
     saml: {
       metadataXml: spMetadata({ entityId, acs: [{ url: `https://ul360-${suffix}.example.com/saml/acs` }] }),
       nameIdFormat: "emailAddress",

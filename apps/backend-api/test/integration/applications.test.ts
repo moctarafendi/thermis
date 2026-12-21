@@ -9,6 +9,8 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
   let admin: Awaited<ReturnType<Harness["sessionFor"]>>;
   let auditor: Awaited<ReturnType<Harness["sessionFor"]>>;
   let localProviderId: string;
+  // A provider the test applications may use: local accounts are reserved for the admin portal.
+  let providerId: string;
   const created: string[] = [];
 
   beforeAll(async () => {
@@ -16,10 +18,16 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     admin = await h.sessionFor("SUPER_ADMIN", "it-super@thermis.test");
     auditor = await h.sessionFor("AUDITOR", "it-auditor@thermis.test");
     localProviderId = (await h.ctx.db.identityProvider.findUniqueOrThrow({ where: { slug: "local" } })).id;
+    providerId = (
+      await h.ctx.db.identityProvider.create({
+        data: { name: "IT Apps IdP", slug: `it-apps-${Date.now().toString(36)}`, type: "AZURE_AD_B2C", status: "DRAFT" },
+      })
+    ).id;
   });
 
   afterAll(async () => {
     for (const id of created) await admin.del(`/api/applications/${id}`);
+    if (providerId) await h?.ctx.db.identityProvider.delete({ where: { id: providerId } }).catch(() => undefined);
     await h?.close();
   });
 
@@ -34,7 +42,7 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
       requireConsent: true,
       requirePkce: true,
     },
-    identityProviders: { providerIds: [localProviderId], defaultProviderId: localProviderId },
+    identityProviders: { providerIds: [providerId], defaultProviderId: providerId },
     token: { accessTokenTtl: 1200, claims: [{ claimName: "tenant", source: "STATIC", value: "acme", target: "BOTH" }] },
   });
 
@@ -70,6 +78,38 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     const hydra = await h.ctx.hydra.getClient(res.body.clientId);
     expect(hydra?.token_endpoint_auth_method).toBe("none");
     expect(hydra?.allowed_cors_origins).toEqual(["https://app.example.com"]);
+  });
+
+  it("refuses the local account provider on a registered application", async () => {
+    const res = await admin.post("/api/applications", {
+      ...webApp("IT Local Refused"),
+      identityProviders: { providerIds: [localProviderId], defaultProviderId: localProviderId },
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(422);
+    expect(res.body.error.details[0].path).toBe("identityProviders.providerIds.0");
+  });
+
+  it("flags the admin portal application, which keeps its local account provider on update", async () => {
+    const portal = await h.ctx.db.application.findFirstOrThrow({ where: { oauthClient: { hydraClientId: h.env.ADMIN_PORTAL_CLIENT_ID } } });
+    const detail = await admin.get(`/api/applications/${portal.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.isAdminPortal).toBe(true);
+    expect(detail.body.identityProviders.providerIds).toContain(localProviderId);
+
+    const upd = await admin.put(`/api/applications/${portal.id}`, {
+      general: detail.body.general,
+      oauth: detail.body.oauth,
+      identityProviders: detail.body.identityProviders,
+      token: detail.body.token,
+      version: detail.body.version,
+    });
+    expect(upd.status, JSON.stringify(upd.body)).toBe(200);
+    expect(upd.body.isAdminPortal).toBe(true);
+
+    const other = await admin.post("/api/applications", webApp("IT Not Portal"));
+    expect(other.status, JSON.stringify(other.body)).toBe(201);
+    created.push(other.body.application.id);
+    expect(other.body.application.isAdminPortal).toBe(false);
   });
 
   it("rejects invalid profiles before touching Hydra", async () => {
@@ -168,7 +208,7 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     };
     const withProviders = (name: string, providerIds: string[], unknownDomainProviderId: string) => ({
       ...webApp(name),
-      identityProviders: { providerIds, defaultProviderId: localProviderId, unknownDomainProviderId },
+      identityProviders: { providerIds, defaultProviderId: providerId, unknownDomainProviderId },
     });
     let appId: string;
     let a: string;
@@ -177,7 +217,7 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     it("stores and returns the unknown-domain provider", async () => {
       a = await draftProvider("A");
       b = await draftProvider("B");
-      const res = await admin.post("/api/applications", withProviders("IT Unknown Domain", [localProviderId, a, b], b));
+      const res = await admin.post("/api/applications", withProviders("IT Unknown Domain", [providerId, a, b], b));
       expect(res.status, JSON.stringify(res.body)).toBe(201);
       appId = res.body.application.id;
       created.push(appId);
@@ -190,7 +230,7 @@ describe.skipIf(!integrationEnabled)("applications against live Hydra", () => {
     it("keeps at most one unknown-domain provider", async () => {
       const detail = await admin.get(`/api/applications/${appId}`);
       const upd = await admin.put(`/api/applications/${appId}`, {
-        ...withProviders("IT Unknown Domain", [localProviderId, a, b], a),
+        ...withProviders("IT Unknown Domain", [providerId, a, b], a),
         version: detail.body.version,
       });
       expect(upd.status, JSON.stringify(upd.body)).toBe(200);

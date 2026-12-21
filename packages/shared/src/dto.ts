@@ -92,6 +92,8 @@ export interface ApplicationDetail {
   version: number;
   status: ApplicationStatus;
   statusReason: string | null;
+  /** True for the admin portal's own application, the only one that may use the local account provider. */
+  isAdminPortal: boolean;
   general: {
     name: string;
     description: string;
