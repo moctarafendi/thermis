@@ -253,6 +253,26 @@ sign in again (`session_domain_not_allowed_reauth`), then refuses (`session_doma
 A callback is refused with `email_domain_not_allowed`. Identities without an e-mail are let through
 and logged.
 
+### Local accounts are for the admin portal only
+
+Local accounts (the built-in `LOCAL` provider) sign in to the admin portal and nowhere else; they are the
+bootstrap and break-glass accounts. The portal application is the one whose Hydra client ID equals
+`ADMIN_PORTAL_CLIENT_ID` (default `thermis-admin-portal`). Three layers enforce this:
+
+- **Save rule** (`resolveReferences`): assigning `LOCAL` to any other application is refused with 422
+  (see `docs/api.md`). The portal hides the option there (`ApplicationDetail.isAdminPortal`).
+- **Login context guard** (`LoginPageService.loadLoginContext`): `LOCAL` is dropped from the providers of
+  every client except the portal. So the local form, the *Sign in with a local account* link and local SSO
+  sessions are closed on other applications even if the data is wrong (an unregistered domain becomes
+  `invalidDomain`, or goes to the unknown-domain provider; a local SSO session triggers the usual one-time re-login).
+- **Seed** (`scripts/detach-local-provider.ts`): detaches `LOCAL` from every non-portal application, idempotent,
+  logging each affected application and warning when it is left with no provider. With `THERMIS_AUTO_SEED=false`
+  the guard still holds; the portal refuses to save such an application until `LOCAL` is removed manually.
+
+This supersedes part of `docs/superpowers/specs/2026-12-15-unknown-domain-fallback-design.md`: the goal that local
+accounts keep working on applications with an unknown-domain provider, and the non-goal of locking admins out of
+such applications, now apply to the portal only.
+
 ### Administrator sign-in (dogfooding)
 
 The portal is itself a Hydra client (`thermis-admin-portal`), seeded on deploy (`apps/backend-api/src/scripts/seed.ts`:

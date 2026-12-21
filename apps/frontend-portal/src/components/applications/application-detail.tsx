@@ -444,7 +444,7 @@ export function ApplicationDetailView() {
         <TabsContent value="providers" className="mt-6">
           <Section title="Identity providers" description="Sign-in methods offered to users of this application.">
             <EditableTab form={form} saving={saving} onSave={save} canEdit={canEdit}>
-              <ProvidersSection form={form} />
+              <ProvidersSection form={form} isAdminPortal={d.isAdminPortal} />
             </EditableTab>
           </Section>
         </TabsContent>

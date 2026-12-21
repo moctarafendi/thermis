@@ -11,7 +11,7 @@ import { useProviders } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { Hint, type AppForm } from "./form-utils";
 
-export function ProvidersSection({ form }: { form: AppForm }) {
+export function ProvidersSection({ form, isAdminPortal = false }: { form: AppForm; isAdminPortal?: boolean }) {
   const { control, formState } = form;
   const type = useWatch({ control, name: "general.type" });
   const providers = useProviders();
@@ -26,12 +26,13 @@ export function ProvidersSection({ form }: { form: AppForm }) {
       </Hint>
     );
   }
-  const available = (providers.data ?? []).filter((p) => p.status !== "DISABLED");
+  const available = (providers.data ?? []).filter((p) => p.status !== "DISABLED" && (isAdminPortal || p.type !== "LOCAL"));
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">
         Users of this application can sign in with any of the selected providers. Only active providers are shown on the sign-in page.
       </p>
+      {!isAdminPortal && <p className="text-sm text-muted-foreground">Local accounts sign in to the admin portal only.</p>}
       {errAt(formState.errors, "identityProviders.providerIds") && (
         <p className="text-sm text-destructive" role="alert">
           {errAt(formState.errors, "identityProviders.providerIds")}

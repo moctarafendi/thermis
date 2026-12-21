@@ -56,6 +56,12 @@ Base URL: `/api`. Browsers reach it only through the portal's same-origin proxy.
 | NATIVE | public | `none` | `authorization_code` (+`refresh_token`) | required (RFC 8252 forms) | always |
 | M2M | confidential | `client_secret_basic`, `client_secret_post`, `private_key_jwt` | `client_credentials` | forbidden | n/a |
 
+**Local accounts:** the built-in `LOCAL` identity provider can be assigned only to the admin portal application
+(client ID `ADMIN_PORTAL_CLIENT_ID`, default `thermis-admin-portal`). `GET /applications/{id}` returns
+`isAdminPortal: boolean` for this. On any other application, `POST` / `PUT` with a `LOCAL` provider in
+`identityProviders.providerIds` fails with 422 on `identityProviders.providerIds.<i>`: `'<name>' is the local account
+provider; local accounts can only sign in to the admin portal`. Removing `LOCAL` from the portal is still allowed.
+
 **Redirect URI rules:**
 
 * Exact match, absolute URIs only.

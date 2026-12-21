@@ -308,6 +308,19 @@ case.
    `REDIS_PASSWORD` (hex) and `CACHE_KEY_SECRET` in `.env` first, or `docker compose` refuses to start.
    It is built from `infra/redis/source` (`infra/redis/README.md`) by `docker compose build redis`;
    set `REDIS_BASE_IMAGE` to the Harbor mirror of `alpine:3.22`.
+   Before deploying, check which applications still have local accounts assigned (the seed detaches them from
+   every application except the portal). Replace `thermis-admin-portal` if `ADMIN_PORTAL_CLIENT_ID` differs;
+   any row returned is an application that will lose its local sign-in:
+
+   ```sql
+   SELECT a.name, oc."hydraClientId"
+   FROM "ApplicationIdentityProvider" aip
+   JOIN "IdentityProvider" ip ON ip.id = aip."providerId" AND ip.type = 'LOCAL'
+   JOIN "Application" a ON a.id = aip."applicationId"
+   LEFT JOIN "OAuthClient" oc ON oc."applicationId" = a.id
+   WHERE oc."hydraClientId" IS DISTINCT FROM 'thermis-admin-portal';
+   ```
+
 4. Firewall (section 7).
 5. On the Nginx server: render and enable the config (section 3).
 6. Register the Entra redirect URI(s) (section 9).

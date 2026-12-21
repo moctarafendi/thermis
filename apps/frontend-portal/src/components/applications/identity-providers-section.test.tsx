@@ -23,12 +23,12 @@ vi.mock("@/lib/queries", async (original) => ({
   }),
 }));
 
-function withForm(providers: ApplicationInput["identityProviders"]) {
+function withForm(providers: ApplicationInput["identityProviders"], props: { isAdminPortal?: boolean } = {}) {
   const ref: { form?: AppForm } = {};
   function Harness() {
     const form = useForm<ApplicationInput>({ defaultValues: { ...emptyApplication("WEB"), identityProviders: providers } });
     ref.form = form;
-    return <ProvidersSection form={form} />;
+    return <ProvidersSection form={form} {...props} />;
   }
   render(<Harness />);
   return ref as { form: AppForm };
@@ -37,23 +37,36 @@ function withForm(providers: ApplicationInput["identityProviders"]) {
 const openFallbackSelect = () =>
   fireEvent.keyDown(screen.getByRole("combobox", { name: "Unknown e-mail domains go to" }), { key: "ArrowDown" });
 
+describe("ProvidersSection: local accounts", () => {
+  it("hides local accounts outside the admin portal and explains why", () => {
+    withForm({ providerIds: [] });
+    expect(screen.queryByLabelText(/Local accounts/)).toBeNull();
+    expect(screen.getByText("Local accounts sign in to the admin portal only.")).toBeTruthy();
+  });
+
+  it("offers local accounts on the admin portal", () => {
+    withForm({ providerIds: [] }, { isAdminPortal: true });
+    expect(screen.getByLabelText(/Local accounts/)).toBeTruthy();
+  });
+});
+
 describe("ProvidersSection: unknown-domain provider", () => {
   it("offers only checked, non-local providers as unknown-domain provider", async () => {
-    withForm({ providerIds: [LOCAL, B2C, ENTRA] });
+    withForm({ providerIds: [LOCAL, B2C, ENTRA] }, { isAdminPortal: true });
     expect(screen.getByText("E-mail addresses whose domain is not registered are sent to this provider.")).toBeTruthy();
     await act(async () => openFallbackSelect());
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["— (local accounts or error)", "Vendors B2C", "Astra Entra"]);
   });
 
   it("clears the unknown-domain provider when its provider is unchecked", async () => {
-    const { form } = withForm({ providerIds: [LOCAL, B2C], unknownDomainProviderId: B2C });
+    const { form } = withForm({ providerIds: [LOCAL, B2C], unknownDomainProviderId: B2C }, { isAdminPortal: true });
     await act(async () => fireEvent.click(screen.getByRole("checkbox", { name: /Vendors B2C/ })));
     expect(form.getValues("identityProviders.providerIds")).toEqual([LOCAL]);
     expect(form.getValues("identityProviders.unknownDomainProviderId")).toBeUndefined();
   });
 
   it("submits unknownDomainProviderId", async () => {
-    const { form } = withForm({ providerIds: [LOCAL, B2C] });
+    const { form } = withForm({ providerIds: [LOCAL, B2C] }, { isAdminPortal: true });
     await act(async () => openFallbackSelect());
     await act(async () => fireEvent.click(screen.getByRole("option", { name: "Vendors B2C" })));
     expect(form.getValues("identityProviders.unknownDomainProviderId")).toBe(B2C);
