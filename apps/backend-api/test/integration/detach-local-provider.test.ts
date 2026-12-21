@@ -11,6 +11,7 @@ describe.skipIf(!integrationEnabled)("detachLocalProvider", () => {
   let h: Harness;
   const nameA = `it-detach-a-${suffix}`;
   const nameB = `it-detach-b-${suffix}`;
+  const nameC = `it-detach-c-${suffix}`;
   const clientA = `it-detach-a-client-${suffix}`;
   const clientB = `it-detach-b-client-${suffix}`;
   const slug = `it-detach-oidc-${suffix}`;
@@ -22,6 +23,17 @@ describe.skipIf(!integrationEnabled)("detachLocalProvider", () => {
     portalClientId = h.ctx.env.ADMIN_PORTAL_CLIENT_ID;
     const local = await db.identityProvider.findFirstOrThrow({ where: { type: "LOCAL" } });
     const other = await db.identityProvider.create({ data: { name: slug, slug, type: "GENERIC_OIDC" } });
+    // Application without any client: the null relation must not slip through the filter.
+    await db.application.create({
+      data: {
+        name: nameC,
+        type: "WEB",
+        owner: "it",
+        businessDomain: "it",
+        environment: "DEVELOPMENT",
+        identityProviders: { create: [{ providerId: local.id, isDefault: true }] },
+      },
+    });
     for (const [name, clientId, providerIds] of [
       [nameA, clientA, [local.id, other.id]],
       [nameB, clientB, [local.id]],
@@ -49,7 +61,7 @@ describe.skipIf(!integrationEnabled)("detachLocalProvider", () => {
   });
 
   afterAll(async () => {
-    await h?.ctx.db.application.deleteMany({ where: { name: { in: [nameA, nameB] } } });
+    await h?.ctx.db.application.deleteMany({ where: { name: { in: [nameA, nameB, nameC] } } });
     await h?.ctx.db.identityProvider.deleteMany({ where: { slug } });
     await h?.close();
   });
@@ -61,6 +73,7 @@ describe.skipIf(!integrationEnabled)("detachLocalProvider", () => {
       expect.arrayContaining([
         { name: nameA, clientId: clientA, remainingProviders: 1 },
         { name: nameB, clientId: clientB, remainingProviders: 0 },
+        { name: nameC, clientId: null, remainingProviders: 0 },
       ]),
     );
     const portalLocal = await db.applicationIdentityProvider.count({
