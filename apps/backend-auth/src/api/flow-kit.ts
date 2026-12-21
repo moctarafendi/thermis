@@ -5,10 +5,11 @@ import type { Request, Response } from "express";
 import type { Logger } from "pino";
 import { LoginGate, type AppInfo } from "../application/login-gate.js";
 import type { HydraAdminPort, LoginContext, ManagementApi } from "../application/ports.js";
+import type { Profile } from "../domain/federation.js";
 import type { LoginSessionContext } from "../domain/consent-session.js";
 import { domainCheckApplies, sessionDomainAllowed, usesHomeRealmDiscovery, type Providers } from "../domain/home-realm.js";
 import type { AuthEnv } from "../env.js";
-import { Csrf, TransactionStore } from "./cookies.js";
+import { Csrf, MfaPendingStore, TransactionStore } from "./cookies.js";
 import { publicPath, publicUrl } from "./public-path.js";
 import { html, layout, type Raw } from "./views.js";
 
@@ -40,6 +41,7 @@ export type FlowKit = ReturnType<typeof createFlowKit>;
 export function createFlowKit({ env, hydra, api, logger }: FlowDeps) {
   const csrf = new Csrf(env.secureCookies);
   const txStore = new TransactionStore(env.COOKIE_SECRET, env.secureCookies, env.FEDERATION_TRANSACTION_SECONDS);
+  const mfaStore = new MfaPendingStore(env.COOKIE_SECRET, env.secureCookies);
   const gate = new LoginGate(hydra, api);
   // Routes are mounted at the root (the reverse proxy strips the public prefix), so every URL a browser
   // follows is built with `pub()`, which puts the prefix back (/auth/login, /auth/consent, ...).
@@ -129,6 +131,31 @@ export function createFlowKit({ env, hydra, api, logger }: FlowDeps) {
   ) {
     const redirectTo = await gate.accept(challenge, subject, ctx, { remember, rememberFor: env.REMEMBER_LOGIN_SECONDS, amr, clientId });
     res.redirect(303, redirectTo);
+  }
+
+  /** Accepts the login of a verified local account: its Hydra subject, the local profile, then Hydra. */
+  async function acceptLocal(
+    res: Response,
+    challenge: string,
+    account: { id: string; email: string; displayName: string },
+    providerId: string,
+    remember: boolean,
+    amr: string[],
+    clientId: string | null,
+  ) {
+    const { subject } = await api.resolveIdentity({
+      providerId,
+      upstreamSubject: account.id,
+      email: account.email,
+      displayName: account.displayName,
+    });
+    const profile: Profile = {
+      email: account.email,
+      email_verified: true,
+      name: account.displayName,
+      preferred_username: account.email,
+    };
+    return acceptLogin(res, challenge, subject, { providerId, providerType: "LOCAL", profile }, remember, amr, clientId);
   }
 
   const federateHref = (challenge: string, slug: string) =>
@@ -295,6 +322,7 @@ export function createFlowKit({ env, hydra, api, logger }: FlowDeps) {
   return {
     csrf,
     txStore,
+    mfaStore,
     pub,
     callbackUrl,
     page,
@@ -302,6 +330,7 @@ export function createFlowKit({ env, hydra, api, logger }: FlowDeps) {
     deny,
     loginGate,
     acceptLogin,
+    acceptLocal,
     federateHref,
     renderLogin,
     resetCookie,

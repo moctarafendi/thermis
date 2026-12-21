@@ -162,7 +162,8 @@ label {
   margin-bottom: 6px;
 }
 input[type="email"],
-input[type="password"] {
+input[type="password"],
+input[type="text"] {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--border);
@@ -232,4 +233,31 @@ input[type="password"] {
 code {
   font-size: 12px;
   word-break: break-all;
+}
+.qr {
+  display: block;
+  width: 192px;
+  height: 192px;
+  margin: 12px auto;
+  background: #ffffff;
+  border-radius: 8px;
+}
+.secret {
+  display: block;
+  text-align: center;
+  letter-spacing: 0.08em;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+.recovery-codes {
+  list-style: none;
+  padding: 12px;
+  margin: 0 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
 }

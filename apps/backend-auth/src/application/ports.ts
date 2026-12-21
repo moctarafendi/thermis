@@ -102,9 +102,33 @@ export interface ManagementApi {
   verifyLocal(
     email: string,
     password: string,
-  ): Promise<{ ok: boolean; reason?: string; account?: { id: string; email: string; displayName: string }; providerId?: string | null }>;
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    account?: { id: string; email: string; displayName: string };
+    providerId?: string | null;
+    /** Second step after the password; absent is the same as "none". */
+    mfa?: "none" | "enroll" | "verify";
+  }>;
+  /** Starts (or repeats) TOTP enrolment: the pending secret, which stays the same until confirmed. */
+  mfaEnroll(accountId: string): Promise<{ secret: string; otpauthUri: string }>;
+  mfaConfirm(
+    accountId: string,
+    code: string,
+  ): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; reason: "invalid_code" | "locked" }>;
+  mfaVerify(accountId: string, code: string): Promise<{ ok: true } | { ok: false; reason: "invalid_code" | "locked" | "not_enrolled" }>;
+  mfaRecover(
+    accountId: string,
+    code: string,
+  ): Promise<{ ok: true; remaining: number } | { ok: false; reason: "invalid_code" | "locked" | "not_enrolled" }>;
   /** Provider and last known profile behind a Hydra subject; null when unknown or unreachable. */
-  identity(subject: string): Promise<{ providerId: string; providerType: string; profile: Record<string, unknown> } | null>;
+  identity(subject: string): Promise<{
+    providerId: string;
+    providerType: string;
+    profile: Record<string, unknown>;
+    mfaRequired?: boolean;
+    mfaEnrolled?: boolean;
+  } | null>;
   passwordHistory(body: { username: unknown; password: unknown; apiKey: unknown }): Promise<PasswordHistoryResult>;
   changePasswordTarget(email: string): Promise<ChangePasswordTarget>;
   consentContext(clientId: string): Promise<ConsentContext>;

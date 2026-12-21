@@ -78,6 +78,63 @@ export class TransactionStore {
   }
 }
 
+/**
+ * "Password accepted, second step pending" of a local account: kept in one encrypted + authenticated
+ * cookie (JWE dir/A256GCM), valid for a few minutes. It binds the second step to the login challenge
+ * and to the account whose password was verified, so the steps cannot be reached without the password.
+ */
+export interface MfaPending {
+  challenge: string;
+  accountId: string;
+  email: string;
+  displayName: string;
+  providerId: string;
+  remember: boolean;
+  stage: "enroll" | "verify" | "codes_shown";
+}
+
+export class MfaPendingStore {
+  private readonly key: Uint8Array;
+
+  constructor(
+    secretB64: string,
+    private readonly secure: boolean,
+    private readonly ttlSeconds = 300,
+  ) {
+    this.key = new Uint8Array(Buffer.from(secretB64, "base64"));
+  }
+
+  private get name() {
+    return `${this.secure ? "__Host-" : ""}thermis_mfa`;
+  }
+
+  async save(res: Response, p: MfaPending) {
+    const jwe = await new EncryptJWT({ ...p })
+      .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
+      .setIssuedAt()
+      .setExpirationTime(`${this.ttlSeconds}s`)
+      .encrypt(this.key);
+    res.cookie(this.name, jwe, { httpOnly: true, secure: this.secure, sameSite: "lax", path: "/", maxAge: this.ttlSeconds * 1000 });
+  }
+
+  /** The pending second step; null when the cookie is absent, expired or cannot be decrypted. */
+  async read(req: Request): Promise<MfaPending | null> {
+    const value = req.cookies?.[this.name] as string | undefined;
+    if (!value) return null;
+    try {
+      const { payload } = await jwtDecrypt(value, this.key);
+      const p = payload as unknown as MfaPending;
+      return typeof p.challenge === "string" && typeof p.accountId === "string" ? p : null;
+    } catch {
+      return null;
+    }
+  }
+
+  clear(res: Response) {
+    res.clearCookie(this.name, { httpOnly: true, secure: this.secure, sameSite: "lax", path: "/" });
+  }
+}
+
 /** Double-submit CSRF token for the login, consent and logout forms. */
 export class Csrf {
   constructor(private readonly secure: boolean) {}

@@ -69,20 +69,43 @@ export class InternalApi implements ManagementApi {
       reason?: string;
       account?: { id: string; email: string; displayName: string };
       providerId?: string | null;
+      mfa?: "none" | "enroll" | "verify";
     }>(`/v1/local/verify`, {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
   }
+  mfaEnroll(accountId: string) {
+    return this.call<{ secret: string; otpauthUri: string }>(`/v1/local/mfa/enroll`, {
+      method: "POST",
+      body: JSON.stringify({ accountId }),
+    });
+  }
+  mfaConfirm(accountId: string, code: string) {
+    return this.call<{ ok: true; recoveryCodes: string[] } | { ok: false; reason: "invalid_code" | "locked" }>(`/v1/local/mfa/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ accountId, code }),
+    });
+  }
+  mfaVerify(accountId: string, code: string) {
+    return this.call<{ ok: true } | { ok: false; reason: "invalid_code" | "locked" | "not_enrolled" }>(`/v1/local/mfa/verify`, {
+      method: "POST",
+      body: JSON.stringify({ accountId, code }),
+    });
+  }
+  mfaRecover(accountId: string, code: string) {
+    return this.call<{ ok: true; remaining: number } | { ok: false; reason: "invalid_code" | "locked" | "not_enrolled" }>(
+      `/v1/local/mfa/recover`,
+      { method: "POST", body: JSON.stringify({ accountId, code }) },
+    );
+  }
   /**
    * The provider and the last known profile behind a Hydra subject (null if unknown). Used when the
    * Hydra SSO session signs a user in to another application: the claims must still be issued.
    */
-  async identity(subject: string): Promise<{ providerId: string; providerType: string; profile: Record<string, unknown> } | null> {
+  async identity(subject: string): ReturnType<ManagementApi["identity"]> {
     try {
-      return await this.call<{ providerId: string; providerType: string; profile: Record<string, unknown> }>(
-        `/v1/identities/${encodeURIComponent(subject)}`,
-      );
+      return await this.call<NonNullable<Awaited<ReturnType<ManagementApi["identity"]>>>>(`/v1/identities/${encodeURIComponent(subject)}`);
     } catch {
       return null;
     }

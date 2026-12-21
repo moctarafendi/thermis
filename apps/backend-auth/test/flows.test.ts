@@ -88,6 +88,10 @@ const api = {
     if (o !== undefined) calls.push(["homeRealmOptions", o]);
     return typeof state.homeRealm === "function" ? (state.homeRealm as (e: string) => unknown)(e) : state.homeRealm;
   },
+  mfaEnroll: async () => ({ secret: "", otpauthUri: "" }),
+  mfaConfirm: async () => ({ ok: false, reason: "invalid_code" }),
+  mfaVerify: async () => ({ ok: false, reason: "invalid_code" }),
+  mfaRecover: async () => ({ ok: false, reason: "invalid_code" }),
   provider: async (s: string) => (calls.push(["provider", s]), state.provider),
   consentContext: async (c: string) => (calls.push(["consentContext", c]), state.consentContext),
   consumeFederationTransaction: async (id: string, expiresAt: Date) => {

@@ -19,7 +19,8 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
     errorPage,
     deny,
     loginGate,
-    acceptLogin,
+    acceptLocal,
+    mfaStore,
     federateHref,
     renderLogin,
     resetCookie,
@@ -158,27 +159,21 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
         local: req.body?.local === "1",
       });
     }
-    const { subject } = await api.resolveIdentity({
-      providerId: local.id,
-      upstreamSubject: result.account.id,
-      email: result.account.email,
-      displayName: result.account.displayName,
-    });
-    const profile: Profile = {
-      email: result.account.email,
-      email_verified: true,
-      name: result.account.displayName,
-      preferred_username: result.account.email,
-    };
-    return acceptLogin(
-      res,
-      challenge,
-      subject,
-      { providerId: local.id, providerType: "LOCAL", profile },
-      req.body?.remember === "1",
-      ["pwd"],
-      clientId,
-    );
+    const remember = req.body?.remember === "1";
+    if (result.mfa === "enroll" || result.mfa === "verify") {
+      // The password alone does not sign in: a second step follows, remembered in a short-lived cookie.
+      await mfaStore.save(res, {
+        challenge,
+        accountId: result.account.id,
+        email: result.account.email,
+        displayName: result.account.displayName,
+        providerId: local.id,
+        remember,
+        stage: result.mfa,
+      });
+      return res.redirect(303, pub(`/login/mfa?login_challenge=${encodeURIComponent(challenge)}`));
+    }
+    return acceptLocal(res, challenge, result.account, local.id, remember, ["pwd"], clientId);
   });
 
   // Each attempt can query Microsoft Graph and reveals whether a domain is registered:

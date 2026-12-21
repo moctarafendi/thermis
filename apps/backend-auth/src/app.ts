@@ -14,6 +14,7 @@ import { accountRouter } from "./api/routes/account.routes.js";
 import { consentRoutes } from "./api/routes/consent.routes.js";
 import { federationRoutes } from "./api/routes/federation.routes.js";
 import { loginRoutes } from "./api/routes/login.routes.js";
+import { mfaRoutes } from "./api/routes/mfa.routes.js";
 import { logoutRoutes } from "./api/routes/logout.routes.js";
 import { html, layout } from "./api/views.js";
 
@@ -74,6 +75,7 @@ export function createAuthApp(deps: {
   app.use(accountRouter(deps));
   const kit = createFlowKit(deps);
   app.use(loginRoutes(deps, kit));
+  app.use(mfaRoutes(deps, kit));
   app.use(federationRoutes(deps, kit));
   app.use(consentRoutes(deps, kit));
   app.use(logoutRoutes(deps, kit));
