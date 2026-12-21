@@ -15,6 +15,7 @@ import { createLogger } from "../lib/logger.js";
 import { createPrisma } from "../lib/prisma.js";
 import { AesGcmVault } from "../security/vault.js";
 import { seedAzureProviders } from "./azure-providers.js";
+import { detachLocalProvider } from "./detach-local-provider.js";
 import { hashPassword } from "../security/password.js";
 
 const env = loadEnv();
@@ -242,6 +243,11 @@ try {
   await catalog();
   const local = await bootstrapAdmin();
   await adminPortalClient(local.id);
+  // Local accounts are for the admin portal only: drop LOCAL from every other application.
+  for (const a of await detachLocalProvider(db, env.ADMIN_PORTAL_CLIENT_ID))
+    log(
+      `local accounts detached from '${a.name}' (${a.clientId ?? "no client"})${a.remainingProviders === 0 ? " — it has no sign-in method left" : ""}`,
+    );
   // THERMIS_SEED_AZURE_PROVIDERS=false skips it (docker-compose's default: turned on deliberately, see infra/docker/.env.example).
   if (process.env.THERMIS_SEED_AZURE_PROVIDERS?.trim().toLowerCase() === "false")
     log("azure providers: THERMIS_SEED_AZURE_PROVIDERS=false, skipped");
