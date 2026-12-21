@@ -61,7 +61,9 @@ export class LocalMfaService {
     const step = matchTotp(secret, code, now, account.totpLastUsedStep);
     if (step === null) return { ok: false, reason: await this.recordFailure(account) };
     const recoveryCodes = newRecoveryCodes();
-    await this.repository.enableTotp(accountId, now, step, recoveryCodes.map(hashRecoveryCode));
+    // Conditional on the secret that was checked: a double submit or a concurrent reset loses here.
+    const enabled = await this.repository.enableTotp(accountId, account.totpSecretEnc, now, step, recoveryCodes.map(hashRecoveryCode));
+    if (!enabled) return { ok: false, reason: "invalid_code" };
     const subject = await this.repository.findLocalSubject(accountId);
     if (subject) await this.hydra.revokeLoginSessions({ subject });
     await this.repository.audit(SYSTEM_ACTOR, this.auditEntry("local_account.mfa_enrolled", account));

@@ -12,7 +12,9 @@ const ID = "acc-1";
 const SUBJECT = "subj-1";
 const lockout = { maxFailedSignIns: 5, lockMinutes: 15 };
 
-function setup(opts: { mode?: MfaMode; subject?: string | null; state?: Partial<LocalMfaState> } = {}) {
+function setup(
+  opts: { mode?: MfaMode; subject?: string | null; state?: Partial<LocalMfaState>; loseEnableRace?: boolean; staleStep?: boolean } = {},
+) {
   const state: LocalMfaState = {
     id: ID,
     email: "a@x.test",
@@ -29,14 +31,16 @@ function setup(opts: { mode?: MfaMode; subject?: string | null; state?: Partial<
   const audits: { actor: Actor; entry: { action: string; targetId?: string | null; targetName?: string | null } }[] = [];
   const subject = opts.subject === undefined ? SUBJECT : opts.subject;
   const repository: LocalMfaRepository = {
-    findMfaState: async (id) => (id === ID ? { ...state } : null),
+    findMfaState: async (id) =>
+      id === ID ? { ...state, ...(opts.staleStep && state.totpEnabledAt ? { totpLastUsedStep: null } : {}) } : null,
     setPendingTotpSecret: async (_id, enc) => void (state.totpSecretEnc = enc),
     claimTotpStep: async (_id, step) => {
       if (state.totpLastUsedStep !== null && state.totpLastUsedStep >= step) return false;
       state.totpLastUsedStep = step;
       return true;
     },
-    enableTotp: async (_id, at, step, hashes) => {
+    enableTotp: async (_id, secretEnc, at, step, hashes) => {
+      if (opts.loseEnableRace || state.totpEnabledAt || state.totpSecretEnc !== secretEnc) return false;
       calls.push("enableTotp");
       state.totpEnabledAt = at;
       state.totpLastUsedStep = step;
@@ -44,6 +48,7 @@ function setup(opts: { mode?: MfaMode; subject?: string | null; state?: Partial<
       state.lockedUntil = null;
       codes.clear();
       for (const h of hashes) codes.set(h, false);
+      return true;
     },
     useRecoveryCode: async (_id, hash) => {
       if (codes.get(hash) !== false) return { used: false, remaining: [...codes.values()].filter((u) => !u).length };
@@ -152,6 +157,15 @@ describe("LocalMfaService.confirm", () => {
     expect(JSON.stringify(t.audits)).not.toContain(secret);
   });
 
+  it("is invalid_code, with no codes, revoke or audit, when another request enabled TOTP first", async () => {
+    const t = setup({ loseEnableRace: true });
+    const { secret } = await t.svc.enroll(ID);
+    expect(await t.svc.confirm(ID, t.goodCode(secret))).toEqual({ ok: false, reason: "invalid_code" });
+    expect(t.calls).toEqual([]);
+    expect(t.audits).toEqual([]);
+    expect(t.codes.size).toBe(0);
+  });
+
   it("skips the revoke when the account has no identity yet", async () => {
     const t = setup({ subject: null });
     await t.enrol();
@@ -174,6 +188,14 @@ describe("LocalMfaService.verify", () => {
     const code = t.goodCode(secret, 1);
     expect(await t.svc.verify(ID, code)).toEqual({ ok: true });
     expect(await t.svc.verify(ID, code)).toEqual({ ok: false, reason: "invalid_code" });
+  });
+
+  it("treats a lost claimTotpStep race as a wrong code even though the code matches", async () => {
+    // The service reads a stale totpLastUsedStep (null), so matchTotp accepts; the atomic claim then fails.
+    const t = setup({ staleStep: true });
+    const { secret } = await t.enrol();
+    expect(await t.svc.verify(ID, t.goodCode(secret))).toEqual({ ok: false, reason: "invalid_code" });
+    expect(t.state.failedAttempts).toBe(1);
   });
 
   it("is not_enrolled before enrolment and invalid_code for unknown or disabled accounts", async () => {

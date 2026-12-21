@@ -36,17 +36,19 @@ export class PrismaLocalMfaRepository implements LocalMfaRepository {
     return count === 1;
   }
 
-  async enableTotp(accountId: string, at: Date, step: number, recoveryCodeHashes: string[]): Promise<void> {
-    await this.db.$transaction([
-      this.db.localAccountRecoveryCode.deleteMany({ where: { localAccountId: accountId } }),
-      this.db.localAccountRecoveryCode.createMany({
-        data: recoveryCodeHashes.map((codeHash) => ({ localAccountId: accountId, codeHash })),
-      }),
-      this.db.localAccount.update({
-        where: { id: accountId },
+  async enableTotp(accountId: string, secretEnc: string, at: Date, step: number, recoveryCodeHashes: string[]): Promise<boolean> {
+    return this.db.$transaction(async (tx) => {
+      const { count } = await tx.localAccount.updateMany({
+        where: { id: accountId, totpEnabledAt: null, totpSecretEnc: secretEnc },
         data: { totpEnabledAt: at, totpLastUsedStep: step, failedAttempts: 0, lockedUntil: null },
-      }),
-    ]);
+      });
+      if (count !== 1) return false;
+      await tx.localAccountRecoveryCode.deleteMany({ where: { localAccountId: accountId } });
+      await tx.localAccountRecoveryCode.createMany({
+        data: recoveryCodeHashes.map((codeHash) => ({ localAccountId: accountId, codeHash })),
+      });
+      return true;
+    });
   }
 
   async useRecoveryCode(accountId: string, codeHash: string, at: Date): Promise<{ used: boolean; remaining: number }> {

@@ -37,7 +37,8 @@ describe.skipIf(!integrationEnabled)("PrismaLocalMfaRepository", () => {
 
   it("useRecoveryCode lets exactly one parallel use win and lowers the remaining count", async () => {
     const a = await newAccount("recovery");
-    await repo.enableTotp(a.id, new Date(), 5, ["h1", "h2", "h3"]);
+    await repo.setPendingTotpSecret(a.id, "enc");
+    await repo.enableTotp(a.id, "enc", new Date(), 5, ["h1", "h2", "h3"]);
     const results = await Promise.all([repo.useRecoveryCode(a.id, "h1", new Date()), repo.useRecoveryCode(a.id, "h1", new Date())]);
     expect(results.filter((r) => r.used)).toHaveLength(1);
     expect(await repo.useRecoveryCode(a.id, "h1", new Date())).toEqual({ used: false, remaining: 2 });
@@ -51,22 +52,41 @@ describe.skipIf(!integrationEnabled)("PrismaLocalMfaRepository", () => {
     expect(await repo.findMfaState(a.id)).toMatchObject({ totpSecretEnc: "enc-secret", totpEnabledAt: null });
     await repo.setSignInState(a.id, { failedAttempts: 4, lockedUntil: new Date(Date.now() + 60_000) });
     const at = new Date();
-    await repo.enableTotp(a.id, at, 7, ["old1", "old2"]);
-    await repo.enableTotp(a.id, at, 8, ["new1"]);
+    expect(await repo.enableTotp(a.id, "enc-secret", at, 7, ["c1", "c2"])).toBe(true);
     expect(await repo.findMfaState(a.id)).toMatchObject({
       totpEnabledAt: at,
-      totpLastUsedStep: 8,
+      totpLastUsedStep: 7,
       failedAttempts: 0,
       lockedUntil: null,
     });
     const codes = await h.ctx.db.localAccountRecoveryCode.findMany({ where: { localAccountId: a.id } });
-    expect(codes.map((c) => c.codeHash)).toEqual(["new1"]);
+    expect(codes.map((c) => c.codeHash).sort()).toEqual(["c1", "c2"]);
+  });
+
+  it("enableTotp is conditional: a second call with the same secret, or a changed secret, returns false and keeps the codes", async () => {
+    const a = await newAccount("enable-race");
+    await repo.setPendingTotpSecret(a.id, "enc-1");
+    const results = await Promise.all([
+      repo.enableTotp(a.id, "enc-1", new Date(), 7, ["a1"]),
+      repo.enableTotp(a.id, "enc-1", new Date(), 7, ["b1"]),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await repo.enableTotp(a.id, "enc-1", new Date(), 9, ["late"])).toBe(false);
+    const codes = await h.ctx.db.localAccountRecoveryCode.findMany({ where: { localAccountId: a.id } });
+    expect(codes).toHaveLength(1);
+    expect(codes[0]!.codeHash).not.toBe("late");
+
+    const b = await newAccount("enable-changed");
+    await repo.setPendingTotpSecret(b.id, "enc-new");
+    expect(await repo.enableTotp(b.id, "enc-old", new Date(), 1, ["x"])).toBe(false);
+    expect(await repo.findMfaState(b.id)).toMatchObject({ totpEnabledAt: null });
+    expect(await h.ctx.db.localAccountRecoveryCode.count({ where: { localAccountId: b.id } })).toBe(0);
   });
 
   it("resetTotp clears the columns and the codes; unknown account gives null", async () => {
     const a = await newAccount("reset");
     await repo.setPendingTotpSecret(a.id, "enc");
-    await repo.enableTotp(a.id, new Date(), 3, ["c1"]);
+    await repo.enableTotp(a.id, "enc", new Date(), 3, ["c1"]);
     expect(await repo.resetTotp(a.id)).toEqual({ email: a.email });
     expect(await repo.findMfaState(a.id)).toMatchObject({ totpSecretEnc: null, totpEnabledAt: null, totpLastUsedStep: null });
     expect(await h.ctx.db.localAccountRecoveryCode.count({ where: { localAccountId: a.id } })).toBe(0);

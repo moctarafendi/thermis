@@ -105,8 +105,12 @@ export interface LocalMfaRepository {
   setPendingTotpSecret(accountId: string, secretEnc: string): Promise<void>;
   /** Atomic: stores `step` only when totpLastUsedStep is NULL or lower; false when another request won. */
   claimTotpStep(accountId: string, step: number): Promise<boolean>;
-  /** One transaction: totpEnabledAt, totpLastUsedStep, old codes deleted, new hashes inserted, failedAttempts 0, lockedUntil NULL. */
-  enableTotp(accountId: string, at: Date, step: number, recoveryCodeHashes: string[]): Promise<void>;
+  /**
+   * Atomic and conditional: only while TOTP is not enabled and the stored secret is still `secretEnc` (the
+   * value the code was checked against). Then, in one transaction: totpEnabledAt, totpLastUsedStep, old
+   * codes deleted, new hashes inserted, failedAttempts 0, lockedUntil NULL. False when another request won.
+   */
+  enableTotp(accountId: string, secretEnc: string, at: Date, step: number, recoveryCodeHashes: string[]): Promise<boolean>;
   /** Atomic: marks an unused code used. */
   useRecoveryCode(accountId: string, codeHash: string, at: Date): Promise<{ used: boolean; remaining: number }>;
   /** Clears the three columns and deletes the codes; null when the account does not exist. */
