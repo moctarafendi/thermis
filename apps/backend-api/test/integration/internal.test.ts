@@ -113,6 +113,7 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     for (const id of apps) await admin.del(`/api/applications/${id}`);
     if (domainId) await admin.del(`/api/email-domains/${domainId}`);
     if (provider) await admin.del(`/api/identity-providers/${provider.id}`);
+    if (account) await h.ctx.db.federatedIdentity.deleteMany({ where: { upstreamSubject: account.id } });
     await h.ctx.db.localAccount.deleteMany({ where: { email: { startsWith: `it-int-local-${suffix}` } } });
     await h.ctx.db.federatedIdentity.deleteMany({ where: { upstreamSubject: { startsWith: `it-int-${suffix}` } } });
     await h.ctx.db.authEvent.deleteMany({ where: { clientId: `it-int-${suffix}` } });
@@ -343,6 +344,16 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     expect((await mfa("enroll", { accountId: "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
 
     expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body.mfa).toBe("enroll");
+    // Real logins use a FederatedIdentity subject (provider LOCAL, upstreamSubject = account id).
+    const resolved = await call("post", "/v1/identities/resolve", { providerId: localProviderId, upstreamSubject: account.id, email });
+    expect(resolved.status, JSON.stringify(resolved.body)).toBe(200);
+    const identitySubject: string = resolved.body.subject;
+    expect(identitySubject).not.toBe(account.id);
+    expect((await call("get", `/v1/identities/${identitySubject}`)).body).toMatchObject({
+      providerType: "LOCAL",
+      mfaRequired: true,
+      mfaEnrolled: false,
+    });
     const enroll = await mfa("enroll", { accountId: account.id });
     expect(enroll.status).toBe(200);
     expect(enroll.headers["cache-control"]).toBe("no-store");
@@ -364,6 +375,11 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body.mfa).toBe("verify");
     const local = await call("get", `/v1/identities/${account.id}`);
     expect(local.body).toMatchObject({ mfaRequired: true, mfaEnrolled: true });
+    expect((await call("get", `/v1/identities/${identitySubject}`)).body).toMatchObject({
+      providerType: "LOCAL",
+      mfaRequired: true,
+      mfaEnrolled: true,
+    });
 
     // The confirming code is spent; the next step's code is still inside the window.
     const replay = await mfa("verify", { accountId: account.id, code: totpCode(secret, step) });
