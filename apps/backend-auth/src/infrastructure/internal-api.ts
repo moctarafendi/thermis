@@ -35,12 +35,14 @@ export class InternalApi implements ManagementApi {
     this.fetch = serviceFetch({ timeoutMs });
   }
 
-  private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  /** `nullOn`: an HTTP status that is an expected answer (returned as null) rather than a failure. */
+  private async call<T>(path: string, init: RequestInit = {}, nullOn?: number): Promise<T> {
     const res = await this.fetch(`${this.baseUrl.replace(/\/$/, "")}/internal${path}`, {
       ...init,
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json", ...(init.headers ?? {}) },
     });
     if (res.status === 204) return undefined as T;
+    if (nullOn !== undefined && res.status === nullOn) return null as T;
     if (!res.ok) throw new Error(`Internal API ${path.split("?")[0]} failed with HTTP ${res.status}`);
     return (await res.json()) as T;
   }
@@ -76,16 +78,18 @@ export class InternalApi implements ManagementApi {
     });
   }
   mfaEnroll(accountId: string) {
-    return this.call<{ secret: string; otpauthUri: string }>(`/v1/local/mfa/enroll`, {
-      method: "POST",
-      body: JSON.stringify({ accountId }),
-    });
+    // 409: TOTP is already enabled.
+    return this.call<{ secret: string; otpauthUri: string } | null>(
+      `/v1/local/mfa/enroll`,
+      { method: "POST", body: JSON.stringify({ accountId }) },
+      409,
+    );
   }
   mfaConfirm(accountId: string, code: string) {
-    return this.call<{ ok: true; recoveryCodes: string[] } | { ok: false; reason: "invalid_code" | "locked" }>(`/v1/local/mfa/confirm`, {
-      method: "POST",
-      body: JSON.stringify({ accountId, code }),
-    });
+    return this.call<{ ok: true; recoveryCodes: string[] } | { ok: false; reason: "invalid_code" | "locked" | "already_enabled" }>(
+      `/v1/local/mfa/confirm`,
+      { method: "POST", body: JSON.stringify({ accountId, code }) },
+    );
   }
   mfaVerify(accountId: string, code: string) {
     return this.call<{ ok: true } | { ok: false; reason: "invalid_code" | "locked" | "not_enrolled" }>(`/v1/local/mfa/verify`, {

@@ -11,13 +11,15 @@ import { html, type Raw } from "../views.js";
 const WRONG_CODE = "That code is not valid. Try again.";
 const LOCKED = "This account is temporarily locked after repeated failed attempts. Try again later.";
 const TOO_LONG = "Your sign-in took too long. Enter your password again.";
+const ALREADY_ENABLED =
+  "Two-step verification is already set up. If you did not save the recovery codes, ask an administrator to reset two-step verification.";
 const LOW_RECOVERY_CODES = 3;
 
-/** The code as typed: spaces ignored, bounded. */
+/** The code as typed: spaces ignored, bounded by what the management API accepts (32 characters). */
 const codeOf = (v: unknown) =>
   String(v ?? "")
     .replace(/\s+/g, "")
-    .slice(0, 64);
+    .slice(0, 32);
 
 /** Authenticator secrets are easier to type in groups of four. */
 const groups = (secret: string) => secret.replace(/\s+/g, "").replace(/(.{4})(?=.)/g, "$1 ");
@@ -97,7 +99,7 @@ export function mfaRoutes(deps: FlowDeps, kit: FlowKit) {
               required
               inputmode="numeric"
               autocomplete="one-time-code"
-              maxlength="6"
+              maxlength="7"
               pattern="[0-9 ]*"
               autofocus
             />`}
@@ -109,7 +111,9 @@ export function mfaRoutes(deps: FlowDeps, kit: FlowKit) {
   const alertOf = (error?: string) => (error ? html`<div class="alert" role="alert">${error}</div>` : "");
 
   async function enrollPage(req: Request, res: Response, step: NonNullable<Awaited<ReturnType<typeof guard>>>, error?: string) {
-    const { secret, otpauthUri } = await api.mfaEnroll(step.pending.accountId);
+    const enrolment = await api.mfaEnroll(step.pending.accountId);
+    if (!enrolment) return alreadyEnabled(req, res, step);
+    const { secret, otpauthUri } = enrolment;
     return page(
       res,
       error ? 401 : 200,
@@ -124,10 +128,16 @@ export function mfaRoutes(deps: FlowDeps, kit: FlowKit) {
     );
   }
 
-  function verifyPage(req: Request, res: Response, step: NonNullable<Awaited<ReturnType<typeof guard>>>, error?: string) {
+  function verifyPage(
+    req: Request,
+    res: Response,
+    step: NonNullable<Awaited<ReturnType<typeof guard>>>,
+    error?: string,
+    status = error ? 401 : 200,
+  ) {
     return page(
       res,
-      error ? 401 : 200,
+      status,
       "Two-step verification",
       html`<h1>Two-step verification</h1>
         <p class="muted">Enter the 6-digit code from your authenticator app.</p>
@@ -179,6 +189,16 @@ export function mfaRoutes(deps: FlowDeps, kit: FlowKit) {
 
   const lockedOrWrong = (reason: string) => (reason === "locked" ? LOCKED : WRONG_CODE);
 
+  /**
+   * TOTP turned out to be on already (a double submit of "Activate", or enrolment finished in another
+   * tab): not a failure. The pending sign-in moves on to the code step.
+   */
+  async function alreadyEnabled(req: Request, res: Response, step: NonNullable<Awaited<ReturnType<typeof guard>>>) {
+    const pending: MfaPending = { ...step.pending, stage: "verify" };
+    await mfaStore.save(res, pending);
+    return verifyPage(req, res, { ...step, pending }, ALREADY_ENABLED, 200);
+  }
+
   r.get("/login/mfa", async (req, res) => {
     const step = await guard(req, res, "GET");
     if (!step) return;
@@ -206,6 +226,7 @@ export function mfaRoutes(deps: FlowDeps, kit: FlowKit) {
     if (step.pending.stage !== "enroll") return res.redirect(303, mfaHref(step.challenge));
     const result = await api.mfaConfirm(step.pending.accountId, codeOf(req.body?.code));
     if (!result.ok) {
+      if (result.reason === "already_enabled") return alreadyEnabled(req, res, step);
       failure(step.clientId, step.pending, result.reason === "locked" ? "mfa_locked" : "mfa_invalid_code");
       return enrollPage(req, res, step, lockedOrWrong(result.reason));
     }

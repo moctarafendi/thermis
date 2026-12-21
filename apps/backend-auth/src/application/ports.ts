@@ -110,12 +110,16 @@ export interface ManagementApi {
     /** Second step after the password; absent is the same as "none". */
     mfa?: "none" | "enroll" | "verify";
   }>;
-  /** Starts (or repeats) TOTP enrolment: the pending secret, which stays the same until confirmed. */
-  mfaEnroll(accountId: string): Promise<{ secret: string; otpauthUri: string }>;
+  /**
+   * Starts (or repeats) TOTP enrolment: the pending secret, which stays the same until confirmed.
+   * null when TOTP is already enabled (the API's 409), e.g. after enrolling in another tab.
+   */
+  mfaEnroll(accountId: string): Promise<{ secret: string; otpauthUri: string } | null>;
+  /** `already_enabled`: TOTP is on already (a double submit whose twin won); the codes went to that request. */
   mfaConfirm(
     accountId: string,
     code: string,
-  ): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; reason: "invalid_code" | "locked" }>;
+  ): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; reason: "invalid_code" | "locked" | "already_enabled" }>;
   mfaVerify(accountId: string, code: string): Promise<{ ok: true } | { ok: false; reason: "invalid_code" | "locked" | "not_enrolled" }>;
   mfaRecover(
     accountId: string,

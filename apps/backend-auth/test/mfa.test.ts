@@ -136,6 +136,7 @@ beforeEach(() => {
     consentContext: null,
     logoutRequest: { client: { client_id: "client-1", client_name: "Demo App" }, subject: "subject-1" },
     txStoreDown: false,
+    mfaEnroll: { secret: "ABCDEFGHIJKLMNOP", otpauthUri: "otpauth://totp/Thermis:a%40b.c?secret=ABCDEFGHIJKLMNOP&issuer=Thermis" },
     mfaConfirm: { ok: true, recoveryCodes: Array.from({ length: 10 }, (_, i) => `RCODE-${i}-XXXX`) },
     mfaVerify: { ok: true },
     mfaRecover: { ok: true, remaining: 7 },
@@ -167,6 +168,8 @@ const ACCOUNT = { id: "acc-1", email: "a@b.c", displayName: "Ana" };
 const WRONG = "That code is not valid. Try again.";
 const LOCKED = "This account is temporarily locked after repeated failed attempts. Try again later.";
 const TOO_LONG = "Your sign-in took too long. Enter your password again.";
+const ALREADY_ENABLED =
+  "Two-step verification is already set up. If you did not save the recovery codes, ask an administrator to reset two-step verification.";
 const NO_ACTIVE_CONTENT = /<script|\sstyle=|\son[a-z]+=/i;
 const cookieOf = (res: Response, name: string) => setCookies(res).find((c) => c.startsWith(`${name}=`));
 const pair = (c: string | undefined) => c!.split(";")[0]!;
@@ -215,7 +218,27 @@ describe("GET /login/mfa", () => {
     expect(text).toContain("Activate");
     expect(text).toMatch(/inputmode="numeric"/);
     expect(text).toMatch(/autocomplete="one-time-code"/);
+    // Room for "123 456": spaces are allowed by the pattern and removed before the check.
+    expect(text).toContain('maxlength="7"');
     expect(text).not.toMatch(NO_ACTIVE_CONTENT);
+  });
+
+  it("moves on to the code step when TOTP was enabled meanwhile (409 from enrol), without a failure", async () => {
+    const { cookies, token } = await passwordStep("enroll");
+    state.mfaEnroll = null;
+    const res = await mfaPage(cookies);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain(ALREADY_ENABLED);
+    expect(text).toContain("Two-step verification");
+    expect(text).toContain("Use a recovery code");
+    expect(text).not.toMatch(NO_ACTIVE_CONTENT);
+    expect(events.filter((e) => e[0] === "LOGIN_FAILURE")).toEqual([]);
+    // The pending sign-in is now at the verify stage: a code signs in.
+    const next = [cookies.split("; ")[0], pair(cookieOf(res, "thermis_mfa"))].join("; ");
+    const done = await post("/login/mfa/verify", form(token, "123456"), next);
+    expect(done.status).toBe(303);
+    expect(done.headers.get("location")).toBe("https://hydra.test/after-login");
   });
 
   it("shows the code form and the recovery link at the verify stage", async () => {
@@ -277,6 +300,24 @@ describe("POST /login/mfa/enroll", () => {
     expect(cookieOf(done, "thermis_mfa")).toMatch(/thermis_mfa=;/);
   });
 
+  it("treats already_enabled (a double submit) as the code step, not as a failure or a 500", async () => {
+    const { cookies, token } = await passwordStep("enroll");
+    state.mfaConfirm = { ok: false, reason: "already_enabled" };
+    state.mfaEnroll = null; // the API would answer 409 to a new enrolment
+    const res = await post("/login/mfa/enroll", form(token, "123456"), cookies);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain(ALREADY_ENABLED);
+    expect(text).toContain('action="/login/mfa/verify"');
+    expect(text).not.toMatch(NO_ACTIVE_CONTENT);
+    expect(named("mfaEnroll")).toEqual([]);
+    expect(events.filter((e) => e[0] === "LOGIN_FAILURE")).toEqual([]);
+    expect(named("acceptLogin")).toEqual([]);
+    const next = [cookies.split("; ")[0], pair(cookieOf(res, "thermis_mfa"))].join("; ");
+    const verify = await mfaPage(next);
+    expect(await verify.text()).toContain("Use a recovery code");
+  });
+
   it("does not let continue through before the codes were shown", async () => {
     const { cookies, token } = await passwordStep("enroll");
     const res = await post("/login/mfa/continue", { _csrf: token, login_challenge: CH }, cookies);
@@ -296,6 +337,12 @@ describe("POST /login/mfa/verify", () => {
     const accepted = named("acceptLogin")[0] as { acceptOAuth2LoginRequest: { amr: string[]; remember: boolean } };
     expect(accepted.acceptOAuth2LoginRequest.amr).toEqual(["pwd", "otp"]);
     expect(accepted.acceptOAuth2LoginRequest.remember).toBe(false);
+  });
+
+  it("never sends the API more than 32 characters", async () => {
+    const { cookies, token } = await passwordStep("verify");
+    await post("/login/mfa/verify", form(token, "1".repeat(40)), cookies);
+    expect(named("mfaVerify")).toEqual([["acc-1", "1".repeat(32)]]);
   });
 
   it("answers a wrong code with 401 and the error", async () => {
