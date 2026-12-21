@@ -429,6 +429,36 @@ describe("GET /login", () => {
       "Your current session was established with a sign-in method that this application does not accept.",
     );
   });
+
+  describe("local account SSO session and MFA enrolment", () => {
+    const forcedUrl = "https://id.test/oauth2/auth?client_id=client-1&code_challenge=abc&code_challenge_method=S256&prompt=login";
+    const localSession = (mfaEnrolled: boolean) => {
+      state.loginRequest = { ...(state.loginRequest as object), skip: true, subject: "sub-1" };
+      state.identity = { providerId: "id-local", providerType: "LOCAL", profile: {}, mfaRequired: true, mfaEnrolled };
+    };
+
+    it("asks Hydra to re-authenticate once when MFA is required but not enrolled, then denies", async () => {
+      localSession(false);
+      const res = await get(`/login?login_challenge=${CH}`);
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location")).toContain("prompt=login");
+      expect(events).toEqual([
+        ["LOGIN_REJECTED", { clientId: "client-1", providerId: "id-local", reason: "mfa_enrollment_required_reauth" }],
+      ]);
+
+      state.loginRequest = { ...(state.loginRequest as object), request_url: forcedUrl };
+      const denied = await get(`/login?login_challenge=${CH}`);
+      expect(denied.status).toBe(403);
+      expect(await denied.text()).toContain("Two-step verification must be set up. Sign in again with your password.");
+      expect(events.at(-1)).toEqual(["LOGIN_REJECTED", { clientId: "client-1", reason: "mfa_enrollment_required" }]);
+    });
+
+    it("accepts the SSO session once MFA is enrolled", async () => {
+      localSession(true);
+      const res = await get(`/login?login_challenge=${CH}`);
+      expect(res.headers.get("location")).toBe("https://hydra.test/after-login");
+    });
+  });
 });
 
 describe("POST /login/local", () => {

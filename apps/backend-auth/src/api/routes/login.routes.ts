@@ -77,6 +77,24 @@ export function loginRoutes(deps: FlowDeps, kit: FlowKit): Router {
         }
         return deny(res, challenge, clientId, "session_domain_not_allowed", MESSAGES.invalidDomain, ctx.application);
       }
+      // A local account that must use two-step verification but has not set it up yet (for example
+      // a session created before the feature existed) cannot ride on the SSO session: it has to sign
+      // in again with its password, which leads into enrolment.
+      if (known?.providerType === "LOCAL" && known.mfaRequired && !known.mfaEnrolled) {
+        const again = reauthenticationUrl(lr.request_url);
+        if (again) {
+          api.event("LOGIN_REJECTED", { clientId, providerId: known.providerId, reason: "mfa_enrollment_required_reauth" });
+          return res.redirect(303, again);
+        }
+        return deny(
+          res,
+          challenge,
+          clientId,
+          "mfa_enrollment_required",
+          "Two-step verification must be set up. Sign in again with your password.",
+          ctx.application,
+        );
+      }
       // Carry the profile over so this application's id_token gets the same claims as the first one.
       const context: LoginSessionContext | undefined = known
         ? { providerId: known.providerId, providerType: known.providerType, profile: known.profile as Profile }
