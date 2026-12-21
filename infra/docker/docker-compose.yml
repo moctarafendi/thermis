@@ -80,6 +80,8 @@ x-api-env: &api-env
   # Local accounts: wrong passwords in a row before the account is locked, and for how long.
   LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS: ${LOCAL_ACCOUNT_LOCKOUT_ATTEMPTS:-5}
   LOCAL_ACCOUNT_LOCKOUT_MINUTES: ${LOCAL_ACCOUNT_LOCKOUT_MINUTES:-15}
+  # Two-step verification (TOTP) for local accounts. "off" switches it off entirely (emergency switch).
+  LOCAL_ACCOUNT_MFA: ${LOCAL_ACCOUNT_MFA:-required}
   INTERNAL_HOST: 0.0.0.0
   THERMIS_ENCRYPTION_KEYS: ${THERMIS_ENCRYPTION_KEYS}
   INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN}

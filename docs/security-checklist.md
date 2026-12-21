@@ -64,6 +64,11 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 | Private signing keys never leave the API | ✅ | `toPublicJwk`; verified against live keys |
 | Logs and audit: passwords, tokens, client secrets, private keys and JWT-shaped strings redacted | ✅ | `security/redact.ts`, pino `redact`, access-log serializers without query strings |
 | Local passwords: scrypt N=2^17, timing-equalised for unknown users, lockout after 5 failures | ☑️ | `security/password.ts`, `/local/verify` |
+| Local accounts sign in only to the admin portal | ✅ | save rule, login-context guard, seed (`docs/architecture.md`) |
+| Two-step verification (TOTP) for local accounts: encrypted secret, hashed one-time recovery codes, replay guard, shared lockout | ✅ | `local-mfa.service.ts`, `/login/mfa*` |
+| `LOCAL_ACCOUNT_MFA=off` is an emergency switch only; switching back to `required` does not revoke sessions made while `off` | ☑️ | revoke them from the portal Security page if needed |
+| First enrolment is trusted: whoever first signs in with the password of an unenrolled account registers their phone | ☑️ risk accepted | create accounts with a temporary password sent over a separate channel and enrol straight away |
+| Bootstrap administrator's recovery codes are stored in the team's password vault | 🔧 | shown once at enrolment; emergency reset: `reset-local-mfa.js <email>` |
 
 ## Login app (browser surface)
 

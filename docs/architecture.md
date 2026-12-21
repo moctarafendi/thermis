@@ -269,6 +269,33 @@ bootstrap and break-glass accounts. The portal application is the one whose Hydr
   logging each affected application and warning when it is left with no provider. With `THERMIS_AUTO_SEED=false`
   the guard still holds; the portal refuses to save such an application until `LOCAL` is removed manually.
 
+#### Two-step verification (TOTP) for local accounts
+
+Because local accounts reach the admin portal, a password alone is not enough. With `LOCAL_ACCOUNT_MFA=required`
+(the default) every local sign-in ends in a TOTP step (RFC 6238: HMAC-SHA1, 6 digits, 30 s, ±1 step):
+
+1. `POST /login/local` checks the password through `/internal/v1/local/verify`, which answers `mfa: enroll` (no
+   confirmed authenticator yet) or `mfa: verify`. The login app stores the pending state in the signed cookie
+   `thermis_mfa` (5 minutes, bound to the login challenge) and redirects to `/login/mfa`. Hydra is not told
+   anything yet.
+2. **Enrol:** QR code and the secret in groups of four, then a code to confirm. Confirmation activates TOTP, shows
+   10 one-time recovery codes once, and revokes the account's Hydra login sessions. **Verify:** a 6-digit code, or
+   `Use a recovery code`. A used TOTP step cannot be replayed.
+3. Only after that does the login app accept the login in Hydra, with `amr = ["pwd", "otp"]`.
+4. Wrong codes count towards the same lockout as wrong passwords; a correct password alone no longer clears the
+   counter (otherwise an attacker could reset the count by alternating). The code is checked in the API
+   (`application/login-support/local-mfa.service.ts`); secrets are encrypted with the vault, recovery codes stored
+   as SHA-256 hashes.
+5. An SSO session of a local account that has not enrolled is not honoured: the login app forces one sign-in again.
+
+Recovery: an administrator with `identity-providers:write` uses **Reset MFA** in Administrators -> Local accounts
+(`POST /administrators/local-accounts/{id}/reset-mfa`). If no administrator can sign in, run
+`docker compose exec api node dist/scripts/reset-local-mfa.js <email>` on the host.
+
+`LOCAL_ACCOUNT_MFA=off` is an emergency switch: TOTP is skipped for everyone and `local/verify` answers `mfa: none`.
+Switching back to `required` does not revoke sessions created while it was `off`; they end after
+`REMEMBER_LOGIN_SECONDS`, or revoke them from the portal's Security page.
+
 This supersedes part of `docs/superpowers/specs/2026-12-15-unknown-domain-fallback-design.md`: the goal that local
 accounts keep working on applications with an unknown-domain provider, and the non-goal of locking admins out of
 such applications, now apply to the portal only.
@@ -389,6 +416,9 @@ history and audit apply as for an edit in the portal.
 | Local account create / reset password / enable-disable, list without the hash | `application/administrators/local-account.service.ts` |
 | Wrong query, roles not saved, sessions not revoked | `infrastructure/persistence/prisma-administrator.repository.ts`, `prisma-local-account.repository.ts` |
 | Password hashing (scrypt parameters) | `security/password.ts` (injected as the `PasswordHasher` port) |
+| TOTP codes, enrolment, recovery codes, MFA lockout | `application/login-support/local-mfa.service.ts`; TOTP maths in `domain/login/totp.ts` |
+| MFA pages (`/login/mfa*`), `thermis_mfa` cookie | `apps/backend-auth/src/api/routes/mfa.routes.ts`, `cookies.ts` |
+| Reset MFA (portal) and the emergency script | `application/administrators/local-account.service.ts`, `scripts/reset-local-mfa.ts` |
 
 Local accounts are served under `/api/administrators/local-accounts` but use the
 identity-provider permissions. Known quirk kept by the refactor: reset-password and status change

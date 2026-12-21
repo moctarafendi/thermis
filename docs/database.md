@@ -15,7 +15,7 @@ The schema source of truth is [`apps/backend-api/prisma/schema.prisma`](../apps/
 | Scopes & APIs | `ApiResource`, `Scope`, `ApplicationScope`, `ApplicationAudience`, `ResourcePermission`, `ApplicationPermission`, `ApplicationClaim` | OAuth scopes (delegated access) are kept separate from `ResourcePermission` (application entitlements emitted as the `permissions` claim). |
 | Token policy | `TokenPolicy` | Templates. Per-application overrides live on `Application`. Effective values are written to Hydra per client. |
 | Identity providers | `IdentityProvider`, `OidcProviderConfig`, `EntraIdConfig`, `AzureB2CConfig`, `EntraExternalIdConfig`, `ProviderClaimMapping`, `ProviderHealthCheck`, `ApplicationIdentityProvider` | Generic OIDC relying-party settings are shared. Each Microsoft product has its own isolated table. The client secret is an AES-256-GCM envelope bound to the provider id (AAD). |
-| Identities | `FederatedIdentity`, `LocalAccount` | `FederatedIdentity.id` **is** the Hydra `sub`, unique per (provider, upstream subject); there is no e-mail auto-linking. `LocalAccount` uses scrypt (N=2^17) with lockout. |
+| Identities | `FederatedIdentity`, `LocalAccount` | `FederatedIdentity.id` **is** the Hydra `sub`, unique per (provider, upstream subject); there is no e-mail auto-linking. `LocalAccount` uses scrypt (N=2^17) with lockout, and optional TOTP: `totpSecretEnc` (vault-encrypted Base32 secret; set with `totpEnabledAt` NULL = enrolment pending), `totpEnabledAt`, `totpLastUsedStep` (replay guard). `LocalAccountRecoveryCode` holds SHA-256 hashes of the one-time recovery codes (`usedAt`), deleted with the account. Migration `20261222090000_local_account_totp`; manual DDL `apps/backend-api/prisma/manual/20261222_local_account_totp.sql`. |
 | RBAC | `Administrator`, `Role`, `Permission`, `RolePermission`, `AdministratorRole`, `AdminSession`, `AdminLoginTransaction` | Sessions store a SHA-256 of the opaque cookie value only. |
 | Audit & history | `AuditLog`, `ConfigurationHistory` | Details and snapshots pass through the redactor before insert. History is versioned per entity (`entityType`, `entityId`, `version`). |
 | Activity | `AuthEvent`, `TokenIssuanceStat` | Written by the login app and the Hydra token hook. Hourly counters, no token material. |
@@ -258,8 +258,18 @@ erDiagram
     Int failedAttempts
     DateTime lockedUntil
     DateTime passwordChangedAt
+    String totpSecretEnc
+    DateTime totpEnabledAt
+    Int totpLastUsedStep
     DateTime createdAt
     DateTime updatedAt
+  }
+  LocalAccountRecoveryCode {
+    String id PK
+    String localAccountId FK
+    String codeHash
+    DateTime usedAt
+    DateTime createdAt
   }
   Administrator {
     String id PK

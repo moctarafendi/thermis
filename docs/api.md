@@ -62,6 +62,9 @@ Base URL: `/api`. Browsers reach it only through the portal's same-origin proxy.
 `identityProviders.providerIds` fails with 422 on `identityProviders.providerIds.<i>`: `'<name>' is the local account
 provider; local accounts can only sign in to the admin portal`. Removing `LOCAL` from the portal is still allowed.
 
+`LocalAccountDto.mfa` (in `GET /administrators/local-accounts`) is `"ACTIVE"` when the account has confirmed a TOTP
+authenticator, otherwise `"NOT_ENROLLED"` (never enrolled, or enrolment started but not confirmed).
+
 **Redirect URI rules:**
 
 * Exact match, absolute URIs only.
@@ -155,6 +158,7 @@ permission `User.Read.All`), `passwordResetUrl` (target of "Forgot password?") a
 | PUT / DELETE | `/administrators/{id}` | `administrators:manage` (cannot suspend/demote/delete yourself) |
 | GET | `/administrators/local-accounts` | `identity-providers:read` |
 | POST | `/administrators/local-accounts`, `…/{id}/reset-password`, `…/{id}/status` | `identity-providers:write` |
+| POST | `/administrators/local-accounts/{id}/reset-mfa` | `identity-providers:write`. Clears the TOTP secret and recovery codes, revokes the account's Hydra login sessions and portal sessions; the account enrols again at its next sign-in. Audited (`local_account.mfa_reset`). 404 when the account does not exist |
 | POST | `/reconciliation/run` | `system:reconcile` |
 | POST | `/reconciliation/applications/{id}/restore` | `system:reconcile` |
 | DELETE | `/reconciliation/orphans/{clientId}` | `system:reconcile` |
@@ -167,8 +171,12 @@ permission `User.Read.All`), `passwordResetUrl` (target of "Forgot password?") a
 | GET | `/internal/v1/providers/by-slug/{slug}` | login app | bearer (only listener that ever returns a decrypted IdP secret) |
 | POST | `/internal/v1/home-realm` | login app | bearer. `{ email }` → `invalid_email` / `unknown_domain` / `inactive_domain` / `ok` with provider, lookup (`found`, `not_found`, `unavailable`, `skipped`) and password reset URL |
 | POST | `/internal/v1/identities/resolve` | login app | bearer |
-| GET | `/internal/v1/identities/{subject}` | login app | bearer |
-| POST | `/internal/v1/local/verify` | login app | bearer |
+| GET | `/internal/v1/identities/{subject}` | login app | bearer. For a `LOCAL` subject also `mfaRequired` and `mfaEnrolled` (the login app forces an unenrolled local SSO session to sign in again) |
+| POST | `/internal/v1/local/verify` | login app | bearer. A correct password answers `mfa: "none" \| "enroll" \| "verify"`; `none` only when `LOCAL_ACCOUNT_MFA=off` |
+| POST | `/internal/v1/local/mfa/enroll` | login app | bearer. `{ accountId }` → `{ secret, otpauthUri }` (the pending secret is reused until confirmed) |
+| POST | `/internal/v1/local/mfa/confirm` | login app | bearer. `{ accountId, code }` → `{ ok: true, recoveryCodes[10] }` (shown once; the account's Hydra login sessions are revoked) or `{ ok: false, reason: invalid_code \| locked }` |
+| POST | `/internal/v1/local/mfa/verify` | login app | bearer. `{ accountId, code }` → `{ ok: true }` or `{ ok: false, reason: invalid_code \| locked \| not_enrolled }`. A code is accepted once (±1 step) |
+| POST | `/internal/v1/local/mfa/recover` | login app | bearer. `{ accountId, code }` → `{ ok: true, remaining }` (one-time code) or `{ ok: false, reason }` as above |
 | GET | `/internal/v1/consent-context?client_id` | login app | bearer |
 | POST | `/internal/v1/auth-events` | login app | bearer |
 | POST | `/internal/v1/hooks/token` | Hydra | `X-Thermis-Hook-Key` |

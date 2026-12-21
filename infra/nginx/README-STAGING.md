@@ -321,6 +321,24 @@ case.
    WHERE oc."hydraClientId" IS DISTINCT FROM 'thermis-admin-portal';
    ```
 
+   **Rollout order for local-account MFA** (two parts, deployed one after the other):
+   1. Run the query above and note which applications lose local sign-in.
+   2. Deploy part 1 (local accounts only for the portal; the seed detaches `LOCAL` elsewhere).
+   3. The DBA runs the manual DDL `apps/backend-api/prisma/manual/20261222_local_account_totp.sql` on the
+      `thermis` database (then `prisma migrate resolve --applied 20261222090000_local_account_totp` if
+      `_prisma_migrations` is tracked).
+   4. Deploy part 2 (`LOCAL_ACCOUNT_MFA` defaults to `required`; set `off` only as an emergency switch).
+   5. The bootstrap administrator signs in, enrols an authenticator and stores the recovery codes in the
+      team password vault.
+
+   If an administrator is locked out of TOTP and no other administrator can use Reset MFA in the portal:
+
+   ```bash
+   docker compose exec api node dist/scripts/reset-local-mfa.js admin@example.com
+   ```
+
+   The next sign-in of that account goes through enrolment again.
+
 4. Firewall (section 7).
 5. On the Nginx server: render and enable the config (section 3).
 6. Register the Entra redirect URI(s) (section 9).
