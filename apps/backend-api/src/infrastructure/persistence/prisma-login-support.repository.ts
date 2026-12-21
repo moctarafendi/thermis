@@ -10,7 +10,8 @@ import type {
   ProviderConfigRow,
 } from "../../application/login-support/ports.js";
 import type { ClientPolicy } from "../../domain/token-hook/token-hook.js";
-import type { Db, Prisma } from "../../lib/prisma.js";
+import type { Prisma } from "../../lib/prisma.js";
+import { PrismaSignInAttempts } from "./prisma-sign-in-attempts.js";
 
 const localAccountColumns = {
   id: true,
@@ -23,9 +24,7 @@ const localAccountColumns = {
   totpEnabledAt: true,
 } as const;
 
-export class PrismaLoginSupportRepository implements LoginSupportRepository {
-  constructor(private readonly db: Db) {}
-
+export class PrismaLoginSupportRepository extends PrismaSignInAttempts implements LoginSupportRepository {
   async findLoginContext(clientId: string): Promise<LoginContextRow | null> {
     const oc = await this.db.oAuthClient.findUnique({
       where: { hydraClientId: clientId },
@@ -159,10 +158,6 @@ export class PrismaLoginSupportRepository implements LoginSupportRepository {
 
   findLocalAccountByEmail(email: string): Promise<LocalAccountRow | null> {
     return this.db.localAccount.findUnique({ where: { email }, select: localAccountColumns });
-  }
-
-  async setSignInState(accountId: string, state: { failedAttempts: number; lockedUntil: Date | null }): Promise<void> {
-    await this.db.localAccount.update({ where: { id: accountId }, data: state });
   }
 
   async findLocalProviderId(): Promise<string | null> {

@@ -22,8 +22,13 @@ export function afterFailedSignIn(
 ): { failedAttempts: number; lockedUntil: Date | null; locked: boolean } {
   const failed = failedAttempts + 1;
   return failed >= policy.maxFailedSignIns
-    ? { failedAttempts: 0, lockedUntil: new Date(now.getTime() + policy.lockMinutes * 60_000), locked: true }
+    ? { failedAttempts: 0, lockedUntil: lockoutEnd(now, policy), locked: true }
     : { failedAttempts: failed, lockedUntil: null, locked: false };
+}
+
+/** When a lock that starts at `now` ends. */
+export function lockoutEnd(now: Date, policy: LockoutPolicy): Date {
+  return new Date(now.getTime() + policy.lockMinutes * 60_000);
 }
 
 // ─────────── profile of a signed-in subject ───────────

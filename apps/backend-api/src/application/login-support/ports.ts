@@ -99,8 +99,29 @@ export interface LocalMfaState {
   totpLastUsedStep: number | null;
 }
 
+/**
+ * The failed-attempt counter of a local account, shared by passwords and MFA codes. Every method is one
+ * atomic statement and none writes back a value read earlier, so parallel attempts are never undercounted
+ * and cannot clear a lock another request has just set.
+ */
+export interface SignInAttemptStore {
+  /**
+   * Reserves one attempt BEFORE the password or code is checked: failedAttempts + 1, unless the account is
+   * locked at `now`. If the counter already stood at `maxAttempts` (the last allowed attempt is still being
+   * checked or never finished), this attempt locks the account until `lockUntil` (counter 0) instead.
+   * Returns the attempt number (1..maxAttempts), or null when the account is (now) locked or does not exist.
+   */
+  reserveSignInAttempt(accountId: string, maxAttempts: number, now: Date, lockUntil: Date): Promise<number | null>;
+  /** Gives a reservation back (a correct password that does not finish the sign-in): failedAttempts - 1, never below 0. */
+  releaseSignInAttempt(accountId: string): Promise<void>;
+  /** Locks the account until `until` and resets the counter (the failure that used the last allowed attempt). */
+  lockSignIn(accountId: string, until: Date): Promise<void>;
+  /** A finished sign-in: failedAttempts 0, lockedUntil NULL. */
+  clearSignInAttempts(accountId: string): Promise<void>;
+}
+
 /** TOTP state and recovery codes of local accounts. */
-export interface LocalMfaRepository {
+export interface LocalMfaRepository extends SignInAttemptStore {
   findMfaState(accountId: string): Promise<LocalMfaState | null>;
   setPendingTotpSecret(accountId: string, secretEnc: string): Promise<void>;
   /** Atomic: stores `step` only when totpLastUsedStep is NULL or lower; false when another request won. */
@@ -120,14 +141,13 @@ export interface LocalMfaRepository {
   findLocalSubject(accountId: string): Promise<string | null>;
   /** Revokes the portal sessions of the administrator whose subject this is; returns how many. */
   revokeAdminSessions(subject: string, at: Date): Promise<number>;
-  setSignInState(accountId: string, state: { failedAttempts: number; lockedUntil: Date | null }): Promise<void>;
   audit(actor: Actor, entry: AuditEntry): Promise<void>;
 }
 
 export type AuthEventType = "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "LOGIN_REJECTED" | "CONSENT_GRANTED" | "CONSENT_DENIED" | "LOGOUT";
 
 /** Queries and writes of the login-support use cases. */
-export interface LoginSupportRepository {
+export interface LoginSupportRepository extends SignInAttemptStore {
   findLoginContext(clientId: string): Promise<LoginContextRow | null>;
   findEmailDomainRoute(domain: string): Promise<EmailDomainRoute | null>;
   /** The provider of the domain (whatever its state), or null when the domain is not registered. */
@@ -157,7 +177,6 @@ export interface LoginSupportRepository {
   } | null>;
   findLocalAccountById(id: string): Promise<LocalAccountRow | null>;
   findLocalAccountByEmail(email: string): Promise<LocalAccountRow | null>;
-  setSignInState(accountId: string, state: { failedAttempts: number; lockedUntil: Date | null }): Promise<void>;
   /** The active LOCAL identity provider, if any. */
   findLocalProviderId(): Promise<string | null>;
   recordAuthEvent(e: {

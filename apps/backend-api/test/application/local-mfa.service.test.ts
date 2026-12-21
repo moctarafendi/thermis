@@ -13,7 +13,14 @@ const SUBJECT = "subj-1";
 const lockout = { maxFailedSignIns: 5, lockMinutes: 15 };
 
 function setup(
-  opts: { mode?: MfaMode; subject?: string | null; state?: Partial<LocalMfaState>; loseEnableRace?: boolean; staleStep?: boolean } = {},
+  opts: {
+    mode?: MfaMode;
+    subject?: string | null;
+    state?: Partial<LocalMfaState>;
+    loseEnableRace?: boolean;
+    staleStep?: boolean;
+    hydraFails?: boolean;
+  } = {},
 ) {
   const state: LocalMfaState = {
     id: ID,
@@ -40,7 +47,11 @@ function setup(
       return true;
     },
     enableTotp: async (_id, secretEnc, at, step, hashes) => {
-      if (opts.loseEnableRace || state.totpEnabledAt || state.totpSecretEnc !== secretEnc) return false;
+      if (opts.loseEnableRace) {
+        state.totpEnabledAt = at; // a parallel request enabled TOTP first
+        return false;
+      }
+      if (state.totpEnabledAt || state.totpSecretEnc !== secretEnc) return false;
       calls.push("enableTotp");
       state.totpEnabledAt = at;
       state.totpLastUsedStep = step;
@@ -67,14 +78,34 @@ function setup(
     findLocalAccountIdByEmail: async (email) => (email === state.email ? ID : null),
     findLocalSubject: async () => subject,
     revokeAdminSessions: async (s) => (calls.push(`revokeAdminSessions:${s}`), 1),
-    setSignInState: async (_id, s) => {
-      state.failedAttempts = s.failedAttempts;
-      state.lockedUntil = s.lockedUntil;
+    // Same semantics as the atomic statements of PrismaSignInAttempts.
+    reserveSignInAttempt: async (_id, max, now, lockUntil) => {
+      if (state.lockedUntil && state.lockedUntil > now) return null;
+      if (state.failedAttempts >= max) {
+        state.failedAttempts = 0;
+        state.lockedUntil = lockUntil;
+        return null;
+      }
+      return ++state.failedAttempts;
+    },
+    releaseSignInAttempt: async () => void (state.failedAttempts = Math.max(state.failedAttempts - 1, 0)),
+    lockSignIn: async (_id, until) => {
+      state.failedAttempts = 0;
+      state.lockedUntil = until;
+    },
+    clearSignInAttempts: async () => {
+      state.failedAttempts = 0;
+      state.lockedUntil = null;
     },
     audit: async (actor, entry) => void audits.push({ actor, entry }),
   };
   const vault = { encrypt: (p: string, c: string) => `enc:${c}:${p}`, decrypt: (e: string, c: string) => e.slice(`enc:${c}:`.length) };
-  const hydra = { revokeLoginSessions: async (p: { subject: string }) => void calls.push(`revokeLoginSessions:${p.subject}`) };
+  const hydra = {
+    revokeLoginSessions: async (p: { subject: string }) => {
+      if (opts.hydraFails) throw new Error("hydra down");
+      calls.push(`revokeLoginSessions:${p.subject}`);
+    },
+  };
   const svc = new LocalMfaService(repository, vault, hydra, lockout, opts.mode ?? "required", () => NOW);
   const goodCode = (secret: string, offset = 0) => totpCode(secret, totpStep(NOW) + offset);
   /** Enrols through the service and returns the secret and the recovery codes. */
@@ -144,12 +175,13 @@ describe("LocalMfaService.confirm", () => {
     expect(t.state.totpEnabledAt).toBeNull();
   });
 
-  it("enables TOTP with 10 recovery codes, revokes Hydra sessions and audits", async () => {
+  it("enables TOTP with 10 recovery codes after revoking Hydra sessions, and audits", async () => {
     const t = setup();
     const { secret } = await t.svc.enroll(ID);
     const done = await t.svc.confirm(ID, t.goodCode(secret));
     expect(done.ok && done.recoveryCodes).toHaveLength(10);
-    expect(t.calls).toEqual(["enableTotp", `revokeLoginSessions:${SUBJECT}`]);
+    expect(t.calls).toEqual([`revokeLoginSessions:${SUBJECT}`, "enableTotp"]);
+    expect(t.state.failedAttempts).toBe(0);
     expect(t.state.totpEnabledAt).toEqual(NOW);
     expect(t.audits).toHaveLength(1);
     expect(t.audits[0]!.actor).toBe(SYSTEM_ACTOR);
@@ -157,13 +189,24 @@ describe("LocalMfaService.confirm", () => {
     expect(JSON.stringify(t.audits)).not.toContain(secret);
   });
 
-  it("is invalid_code, with no codes, revoke or audit, when another request enabled TOTP first", async () => {
+  it("is already_enabled, with no new codes, audit or counted failure, when another request enabled TOTP first", async () => {
     const t = setup({ loseEnableRace: true });
     const { secret } = await t.svc.enroll(ID);
-    expect(await t.svc.confirm(ID, t.goodCode(secret))).toEqual({ ok: false, reason: "invalid_code" });
-    expect(t.calls).toEqual([]);
+    expect(await t.svc.confirm(ID, t.goodCode(secret))).toEqual({ ok: false, reason: "already_enabled" });
+    expect(t.calls).toEqual([`revokeLoginSessions:${SUBJECT}`]);
     expect(t.audits).toEqual([]);
     expect(t.codes.size).toBe(0);
+    expect(t.state.failedAttempts).toBe(0);
+  });
+
+  it("leaves TOTP off and the code uncounted when revoking the Hydra sessions fails", async () => {
+    const t = setup({ hydraFails: true });
+    const { secret } = await t.svc.enroll(ID);
+    await expect(t.svc.confirm(ID, t.goodCode(secret))).rejects.toThrow("hydra down");
+    expect(t.state.totpEnabledAt).toBeNull();
+    expect(t.calls).toEqual([]);
+    expect(t.codes.size).toBe(0);
+    expect(t.state.failedAttempts).toBe(0);
   });
 
   it("skips the revoke when the account has no identity yet", async () => {
@@ -172,11 +215,25 @@ describe("LocalMfaService.confirm", () => {
     expect(t.calls).toEqual(["enableTotp"]);
   });
 
-  it("is invalid_code when nothing is pending or TOTP is already on", async () => {
+  it("is invalid_code when nothing is pending and already_enabled once TOTP is on", async () => {
     const t = setup();
     expect(await t.svc.confirm(ID, "123456")).toEqual({ ok: false, reason: "invalid_code" });
     const { secret } = await t.enrol();
-    expect(await t.svc.confirm(ID, t.goodCode(secret, 1))).toEqual({ ok: false, reason: "invalid_code" });
+    expect(await t.svc.confirm(ID, t.goodCode(secret, 1))).toEqual({ ok: false, reason: "already_enabled" });
+    expect(await t.svc.confirm(ID, "000000")).toEqual({ ok: false, reason: "already_enabled" });
+    expect(t.state.failedAttempts).toBe(0);
+  });
+
+  it("locks on the fifth wrong code during enrolment", async () => {
+    const t = setup();
+    await t.svc.enroll(ID);
+    const reasons: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const r = await t.svc.confirm(ID, "000000");
+      reasons.push(!r.ok ? r.reason : "ok");
+    }
+    expect(reasons).toEqual(["invalid_code", "invalid_code", "invalid_code", "invalid_code", "locked"]);
+    expect(t.state.lockedUntil).toEqual(new Date(NOW.getTime() + 15 * 60_000));
   });
 });
 
@@ -226,6 +283,31 @@ describe("LocalMfaService.verify", () => {
     await t.svc.verify(ID, t.goodCode(secret, 1));
     expect(t.state.failedAttempts).toBe(0);
   });
+
+  it("accepts a correct code as the fifth attempt after four wrong ones", async () => {
+    const t = setup();
+    const { secret } = await t.enrol();
+    for (let i = 0; i < 4; i++) await t.svc.verify(ID, "000000");
+    expect(t.state.failedAttempts).toBe(4);
+    expect(await t.svc.verify(ID, t.goodCode(secret, 1))).toEqual({ ok: true });
+    expect(t.state).toMatchObject({ failedAttempts: 0, lockedUntil: null });
+  });
+
+  it("refuses without checking when the counter already stood at the maximum (an attempt in flight), and locks", async () => {
+    const t = setup();
+    const { secret } = await t.enrol();
+    t.state.failedAttempts = 5;
+    expect(await t.svc.verify(ID, t.goodCode(secret, 1))).toEqual({ ok: false, reason: "locked" });
+    expect(t.state.lockedUntil).toEqual(new Date(NOW.getTime() + 15 * 60_000));
+    expect(t.state.totpLastUsedStep).not.toBe(totpStep(NOW) + 1);
+  });
+
+  it("is locked again after an expired lock only once a new limit is reached", async () => {
+    const t = setup({ state: { lockedUntil: new Date(NOW.getTime() - 1) } });
+    const { secret } = await t.enrol();
+    expect(await t.svc.verify(ID, "000000")).toEqual({ ok: false, reason: "invalid_code" });
+    expect(await t.svc.verify(ID, t.goodCode(secret, 1))).toEqual({ ok: true });
+  });
 });
 
 describe("LocalMfaService.recover", () => {
@@ -249,17 +331,24 @@ describe("LocalMfaService.recover", () => {
 describe("LocalMfaService.reset", () => {
   const admin: Actor = { type: "ADMIN", id: "adm", email: "adm@x.test" };
 
-  it("clears TOTP, revokes Hydra and portal sessions and audits with the actor", async () => {
+  it("clears TOTP, revokes portal then Hydra sessions and audits with the actor", async () => {
     const t = setup();
     await t.enrol();
     t.calls.length = 0;
     await t.svc.reset(ID, admin);
-    expect(t.calls).toEqual(["resetTotp", `revokeLoginSessions:${SUBJECT}`, `revokeAdminSessions:${SUBJECT}`]);
+    expect(t.calls).toEqual(["resetTotp", `revokeAdminSessions:${SUBJECT}`, `revokeLoginSessions:${SUBJECT}`]);
     expect(t.state.totpEnabledAt).toBeNull();
     expect(t.audits.at(-1)).toMatchObject({
       actor: admin,
       entry: { action: "local_account.mfa_reset", targetType: "local_account", targetId: ID, targetName: "a@x.test" },
     });
+  });
+
+  it("still revokes the portal sessions when Hydra fails; a retry succeeds", async () => {
+    const t = setup({ state: { totpSecretEnc: "x", totpEnabledAt: NOW }, hydraFails: true });
+    await expect(t.svc.reset(ID, admin)).rejects.toThrow("hydra down");
+    expect(t.calls).toEqual(["resetTotp", `revokeAdminSessions:${SUBJECT}`]);
+    expect(t.state.totpEnabledAt).toBeNull();
   });
 
   it("answers 404 for an unknown account and resolves e-mail addresses case-insensitively", async () => {
@@ -283,7 +372,6 @@ describe("LocalMfaService.identityStatus", () => {
 
 describe("SignInService.verifyLocal with MFA", () => {
   function signIn(mode: MfaMode, totpEnabledAt: Date | null, failedAttempts = 3) {
-    const writes: { failedAttempts: number; lockedUntil: Date | null }[] = [];
     const account = {
       id: ID,
       email: "a@x.test",
@@ -291,37 +379,84 @@ describe("SignInService.verifyLocal with MFA", () => {
       passwordHash: "h",
       status: "ACTIVE",
       failedAttempts,
-      lockedUntil: null,
+      lockedUntil: null as Date | null,
       totpEnabledAt,
     };
+    const calls: string[] = [];
     const repository = {
-      findLocalAccountByEmail: async () => account,
-      setSignInState: async (_id: string, s: { failedAttempts: number; lockedUntil: Date | null }) => void writes.push(s),
+      findLocalAccountByEmail: async () => ({ ...account }),
+      reserveSignInAttempt: async (_id: string, max: number, now: Date, lockUntil: Date) => {
+        calls.push("reserve");
+        if (account.lockedUntil && account.lockedUntil > now) return null;
+        if (account.failedAttempts >= max) {
+          account.failedAttempts = 0;
+          account.lockedUntil = lockUntil;
+          return null;
+        }
+        return ++account.failedAttempts;
+      },
+      releaseSignInAttempt: async () => {
+        calls.push("release");
+        account.failedAttempts = Math.max(account.failedAttempts - 1, 0);
+      },
+      lockSignIn: async (_id: string, until: Date) => {
+        calls.push("lock");
+        account.failedAttempts = 0;
+        account.lockedUntil = until;
+      },
+      clearSignInAttempts: async () => {
+        calls.push("clear");
+        account.failedAttempts = 0;
+        account.lockedUntil = null;
+      },
       findLocalProviderId: async () => "local",
     } as unknown as LoginSupportRepository;
     const mfa = new LocalMfaService({} as LocalMfaRepository, {} as never, {} as never, lockout, mode);
     const svc = new SignInService(repository, { verify: async (p) => p === "good", dummyHash: async () => "d" }, lockout, mfa);
-    return { svc, writes };
+    return { svc, account, calls };
   }
 
   it("keeps the failure count and reports the stage when MFA is required", async () => {
     const enroll = signIn("required", null);
     expect(await enroll.svc.verifyLocal("a@x.test", "good")).toMatchObject({ ok: true, mfa: "enroll" });
-    expect(enroll.writes).toEqual([]);
+    expect(enroll.account.failedAttempts).toBe(3);
+    expect(enroll.calls).toEqual(["reserve", "release"]);
     const verify = signIn("required", NOW);
     expect(await verify.svc.verifyLocal("a@x.test", "good")).toMatchObject({ ok: true, mfa: "verify" });
-    expect(verify.writes).toEqual([]);
+    expect(verify.account.failedAttempts).toBe(3);
   });
 
   it("resets the failure count and reports none when MFA is off", async () => {
     const t = signIn("off", null);
     expect(await t.svc.verifyLocal("a@x.test", "good")).toMatchObject({ ok: true, mfa: "none" });
-    expect(t.writes).toEqual([{ failedAttempts: 0, lockedUntil: null }]);
+    expect(t.account).toMatchObject({ failedAttempts: 0, lockedUntil: null });
+    expect(t.calls).toEqual(["reserve", "clear"]);
   });
 
   it("still counts a wrong password", async () => {
     const t = signIn("required", NOW, 3);
     expect(await t.svc.verifyLocal("a@x.test", "bad")).toEqual({ ok: false, reason: "invalid_credentials" });
-    expect(t.writes).toEqual([{ failedAttempts: 4, lockedUntil: null }]);
+    expect(t.account.failedAttempts).toBe(4);
+  });
+
+  it("locks on the fifth wrong password; the correct password is then refused without a check", async () => {
+    const t = signIn("off", null, 0);
+    const reasons: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const r = await t.svc.verifyLocal("a@x.test", "bad");
+      reasons.push(!r.ok ? r.reason : "ok");
+    }
+    expect(reasons).toEqual(["invalid_credentials", "invalid_credentials", "invalid_credentials", "invalid_credentials", "locked"]);
+    expect(t.account.failedAttempts).toBe(0);
+    expect(t.account.lockedUntil).not.toBeNull();
+    t.calls.length = 0;
+    expect(await t.svc.verifyLocal("a@x.test", "good")).toEqual({ ok: false, reason: "locked" });
+    expect(t.calls).toEqual([]);
+  });
+
+  it("answers locked when the reservation finds the last attempt already taken", async () => {
+    const t = signIn("off", null, 5);
+    expect(await t.svc.verifyLocal("a@x.test", "good")).toEqual({ ok: false, reason: "locked" });
+    expect(t.account.lockedUntil).not.toBeNull();
   });
 });

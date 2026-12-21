@@ -2,12 +2,10 @@
 import type { LocalMfaRepository, LocalMfaState } from "../../application/login-support/ports.js";
 import type { Actor } from "../../context.js";
 import type { AuditEntry } from "../../domain/audit/audit-entry.js";
-import type { Db } from "../../lib/prisma.js";
 import { audit } from "./prisma-audit-log.js";
+import { PrismaSignInAttempts } from "./prisma-sign-in-attempts.js";
 
-export class PrismaLocalMfaRepository implements LocalMfaRepository {
-  constructor(private readonly db: Db) {}
-
+export class PrismaLocalMfaRepository extends PrismaSignInAttempts implements LocalMfaRepository {
   findMfaState(accountId: string): Promise<LocalMfaState | null> {
     return this.db.localAccount.findUnique({
       where: { id: accountId },
@@ -91,10 +89,6 @@ export class PrismaLocalMfaRepository implements LocalMfaRepository {
       data: { revokedAt: at },
     });
     return count;
-  }
-
-  async setSignInState(accountId: string, state: { failedAttempts: number; lockedUntil: Date | null }): Promise<void> {
-    await this.db.localAccount.update({ where: { id: accountId }, data: state });
   }
 
   audit(actor: Actor, entry: AuditEntry): Promise<void> {

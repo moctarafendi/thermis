@@ -1,9 +1,10 @@
 // Subjects behind a sign-in: federated identities, local-account passwords (with lockout), the
 // profile of a subject, and the authentication event log.
-import { afterFailedSignIn, federatedProfile, localProfile, type LockoutPolicy } from "../../domain/login/login.js";
+import { federatedProfile, localProfile, type LockoutPolicy } from "../../domain/login/login.js";
 import { AppError } from "../../lib/errors.js";
 import type { LocalMfaService, MfaStage } from "./local-mfa.service.js";
 import type { AuthEventType, LoginSupportRepository, PasswordVerifier } from "./ports.js";
+import { failAttempt, reserveAttempt } from "./sign-in-attempts.js";
 
 export type LocalVerifyResult =
   | { ok: false; reason: "invalid_credentials" | "locked" }
@@ -88,21 +89,20 @@ export class SignInService {
       return { ok: false, reason: "invalid_credentials" };
     }
     if (account.status === "DISABLED") return { ok: false, reason: "invalid_credentials" };
-    if (account.lockedUntil && account.lockedUntil > new Date()) return { ok: false, reason: "locked" };
+    const now = new Date();
+    if (account.lockedUntil && account.lockedUntil > now) return { ok: false, reason: "locked" };
+    // The attempt is counted before the (slow) hash check, so parallel guesses cannot pass the limit.
+    const attempt = await reserveAttempt(this.repository, account.id, this.lockout, now);
+    if (attempt === null) return { ok: false, reason: "locked" };
     if (!(await this.passwords.verify(password, account.passwordHash))) {
-      const next = afterFailedSignIn(account.failedAttempts, new Date(), this.lockout);
-      await this.repository.setSignInState(
-        account.id,
-        next.locked
-          ? { failedAttempts: next.failedAttempts, lockedUntil: next.lockedUntil }
-          : { failedAttempts: next.failedAttempts, lockedUntil: account.lockedUntil },
-      );
-      return { ok: false, reason: next.locked ? "locked" : "invalid_credentials" };
+      const locked = await failAttempt(this.repository, account.id, attempt, this.lockout, now);
+      return { ok: false, reason: locked ? "locked" : "invalid_credentials" };
     }
     // With a second factor the counter is reset only after the correct code, so a stolen password
-    // cannot be used to wipe the failed-code count.
+    // cannot be used to wipe the failed-code count: the reservation is merely given back.
     const mfa = this.mfa.stageFor(account);
-    if (mfa === "none") await this.repository.setSignInState(account.id, { failedAttempts: 0, lockedUntil: null });
+    if (mfa === "none") await this.repository.clearSignInAttempts(account.id);
+    else await this.repository.releaseSignInAttempt(account.id);
     return {
       ok: true,
       account: { id: account.id, email: account.email, displayName: account.displayName },

@@ -1,11 +1,18 @@
-// TOTP repository of local accounts: atomic step claim and recovery-code use, enable/reset, session revocation.
+// TOTP repository of local accounts: atomic step claim and recovery-code use, enable/reset, session revocation,
+// and the atomic failed-attempt counter shared with passwords (parallel guesses are never undercounted).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { LocalMfaService } from "../../src/application/login-support/local-mfa.service.js";
+import { SignInService } from "../../src/application/login-support/sign-in.service.js";
+import { newTotpSecret, totpCode, totpStep } from "../../src/domain/login/totp.js";
 import { PrismaLocalMfaRepository } from "../../src/infrastructure/persistence/prisma-local-mfa.repository.js";
+import { PrismaLoginSupportRepository } from "../../src/infrastructure/persistence/prisma-login-support.repository.js";
 import { createHarness, integrationEnabled } from "./harness.js";
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
 const suffix = Date.now().toString(36);
+const lockout = { maxFailedSignIns: 5, lockMinutes: 15 };
+const lockUntil = () => new Date(Date.now() + 15 * 60_000);
 
 describe.skipIf(!integrationEnabled)("PrismaLocalMfaRepository", () => {
   let h: Harness;
@@ -50,7 +57,7 @@ describe.skipIf(!integrationEnabled)("PrismaLocalMfaRepository", () => {
     const a = await newAccount("enable");
     await repo.setPendingTotpSecret(a.id, "enc-secret");
     expect(await repo.findMfaState(a.id)).toMatchObject({ totpSecretEnc: "enc-secret", totpEnabledAt: null });
-    await repo.setSignInState(a.id, { failedAttempts: 4, lockedUntil: new Date(Date.now() + 60_000) });
+    await h.ctx.db.localAccount.update({ where: { id: a.id }, data: { failedAttempts: 4, lockedUntil: new Date(Date.now() + 60_000) } });
     const at = new Date();
     expect(await repo.enableTotp(a.id, "enc-secret", at, 7, ["c1", "c2"])).toBe(true);
     expect(await repo.findMfaState(a.id)).toMatchObject({
@@ -126,5 +133,71 @@ describe.skipIf(!integrationEnabled)("PrismaLocalMfaRepository", () => {
     expect(await h.ctx.db.adminSession.count({ where: { administratorId: x.id, revokedAt: null } })).toBe(0);
     expect(await h.ctx.db.adminSession.count({ where: { administratorId: y.id, revokedAt: null } })).toBe(1);
     expect(await repo.revokeAdminSessions("no-such-subject", at)).toBe(0);
+  });
+
+  it("reserveSignInAttempt counts every one of 8 parallel reservations: 5 attempts, then the account locks", async () => {
+    const a = await newAccount("reserve-race");
+    const now = new Date();
+    const results = await Promise.all(Array.from({ length: 8 }, () => repo.reserveSignInAttempt(a.id, 5, now, lockUntil())));
+    expect(results.filter((r) => r !== null).sort()).toEqual([1, 2, 3, 4, 5]);
+    const state = await repo.findMfaState(a.id);
+    expect(state?.failedAttempts).toBe(0);
+    expect(state!.lockedUntil!.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+    expect(await repo.reserveSignInAttempt(a.id, 5, new Date(), lockUntil())).toBeNull();
+  });
+
+  it("reserveSignInAttempt starts afresh after an expired lock; release, lock and clear move the counter", async () => {
+    const a = await newAccount("reserve-basic");
+    await h.ctx.db.localAccount.update({ where: { id: a.id }, data: { failedAttempts: 0, lockedUntil: new Date(Date.now() - 1_000) } });
+    expect(await repo.reserveSignInAttempt(a.id, 5, new Date(), lockUntil())).toBe(1);
+    expect(await repo.reserveSignInAttempt(a.id, 5, new Date(), lockUntil())).toBe(2);
+    await repo.releaseSignInAttempt(a.id);
+    expect((await repo.findMfaState(a.id))?.failedAttempts).toBe(1);
+    const until = lockUntil();
+    await repo.lockSignIn(a.id, until);
+    expect(await repo.findMfaState(a.id)).toMatchObject({ failedAttempts: 0, lockedUntil: until });
+    await repo.releaseSignInAttempt(a.id); // never below 0
+    expect((await repo.findMfaState(a.id))?.failedAttempts).toBe(0);
+    await repo.clearSignInAttempts(a.id);
+    expect(await repo.findMfaState(a.id)).toMatchObject({ failedAttempts: 0, lockedUntil: null });
+    expect(await repo.reserveSignInAttempt("00000000-0000-4000-8000-000000000000", 5, new Date(), lockUntil())).toBeNull();
+  });
+
+  it("five parallel wrong TOTP codes lock the account (none is lost)", async () => {
+    const a = await newAccount("verify-race");
+    const secret = newTotpSecret();
+    const enc = h.ctx.vault.encrypt(secret, `local-account-totp:${a.id}`);
+    await repo.setPendingTotpSecret(a.id, enc);
+    await repo.enableTotp(a.id, enc, new Date(), totpStep(new Date()) - 10, ["h"]);
+    // A six-digit code that matches none of the steps the check accepts.
+    const step = totpStep(new Date());
+    const valid = new Set([-2, -1, 0, 1, 2].map((d) => totpCode(secret, step + d)));
+    let wrong = 0;
+    while (valid.has(String(wrong).padStart(6, "0"))) wrong++;
+    const svc = new LocalMfaService(repo, h.ctx.vault, h.ctx.hydra, lockout, "required");
+    const results = await Promise.all(Array.from({ length: 5 }, () => svc.verify(a.id, String(wrong).padStart(6, "0"))));
+    const reasons = results.map((r) => (r.ok ? "ok" : r.reason)).sort();
+    expect(reasons).toEqual(["invalid_code", "invalid_code", "invalid_code", "invalid_code", "locked"]);
+    const state = await repo.findMfaState(a.id);
+    expect(state!.lockedUntil!.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+    expect(await svc.verify(a.id, totpCode(secret, totpStep(new Date())))).toEqual({ ok: false, reason: "locked" });
+  });
+
+  it("five parallel wrong passwords lock the account (none is lost)", async () => {
+    const a = await newAccount("password-race");
+    const login = new PrismaLoginSupportRepository(h.ctx.db);
+    const mfa = new LocalMfaService(repo, h.ctx.vault, h.ctx.hydra, lockout, "required");
+    const svc = new SignInService(login, { verify: async () => false, dummyHash: async () => "x" }, lockout, mfa);
+    const results = await Promise.all(Array.from({ length: 5 }, () => svc.verifyLocal(a.email, "wrong")));
+    expect(results.map((r) => (r.ok ? "ok" : r.reason)).sort()).toEqual([
+      "invalid_credentials",
+      "invalid_credentials",
+      "invalid_credentials",
+      "invalid_credentials",
+      "locked",
+    ]);
+    const state = await repo.findMfaState(a.id);
+    expect(state?.failedAttempts).toBe(0);
+    expect(state!.lockedUntil!.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
   });
 });

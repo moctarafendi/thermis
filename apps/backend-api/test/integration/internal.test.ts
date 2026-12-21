@@ -371,6 +371,11 @@ describe.skipIf(!integrationEnabled)("internal API (login app + token hook)", ()
     const recoveryCodes: string[] = confirm.body.recoveryCodes;
     expect(recoveryCodes).toHaveLength(10);
     expect((await mfa("enroll", { accountId: account.id })).status).toBe(409);
+    // A second confirmation (a double submit) neither replaces the codes nor counts as a failure.
+    expect((await mfa("confirm", { accountId: account.id, code: totpCode(secret, step) })).body).toEqual({
+      ok: false,
+      reason: "already_enabled",
+    });
 
     expect((await call("post", "/v1/local/verify", { email, password: PASSWORD })).body.mfa).toBe("verify");
     const local = await call("get", `/v1/identities/${account.id}`);
