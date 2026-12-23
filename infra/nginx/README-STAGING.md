@@ -321,7 +321,31 @@ case.
    WHERE oc."hydraClientId" IS DISTINCT FROM 'thermis-admin-portal';
    ```
 
-   **Rollout order for local-account MFA** (two parts, deployed one after the other):
+   **Database already in use, migrations applied by hand (DBA rule):** set `THERMIS_AUTO_MIGRATE=false` in
+   `infra/docker/.env`. The default is `true`, and `prisma migrate deploy` against a database that was not set up
+   by Prisma fails, which stops `api-migrate` and with it the api. Keep `THERMIS_AUTO_SEED` at `true` (or unset):
+   the seed is what detaches `LOCAL` from the other applications. Take a `pg_dump` of `thermis` first: those
+   detached assignments can only be restored from a backup.
+
+   **Rollout of local-account MFA in one deployment (recommended):** the manual DDL only adds nullable columns and
+   a new table, all with `IF NOT EXISTS`, so the version that is running today keeps working once it is applied.
+   1. Run the query above and note which applications lose local sign-in.
+   2. The DBA runs `apps/backend-api/prisma/manual/20261222_local_account_totp.sql` on the `thermis` database
+      while the current version is still running. If the environment is behind on earlier manual DDL
+      (`prisma/manual/*.sql`), run those first, in file-name order; they are idempotent too (follow each file's
+      header, e.g. `CREATE INDEX CONCURRENTLY` in `20261211_*`).
+   3. Deploy this revision (both parts at once). If the code arrives as a zip rather than a `git` checkout,
+      build it with `git -c core.autocrlf=false archive --format=zip --prefix=thermis/ -o thermis.zip <commit>`
+      so that every file keeps the bytes stored in the repository (a Windows checkout would otherwise put CRLF
+      into the archive). Unzip it into a new folder, keep the old folder for a rollback, and copy the existing
+      `infra/docker/.env` across (the archive has none). The compose project name is fixed (`name: thermis`), so
+      the new folder replaces the running containers.
+   4. Step 5 of the two-part order below (enrol the bootstrap administrator).
+
+   Rollback: `docker compose up -d --build` from the old folder. The DDL can stay; the old version ignores it.
+
+   **Rollout order for local-account MFA in two parts** (when the DDL cannot be applied before the deployment;
+   deployed one after the other):
    1. Run the query above and note which applications lose local sign-in.
    2. Deploy part 1 (local accounts only for the portal; the seed detaches `LOCAL` elsewhere): the commits up to
       and including "Portal: pilihan akun lokal hanya di aplikasi portal; dokumentasi".
