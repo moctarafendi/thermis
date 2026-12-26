@@ -564,7 +564,7 @@ exits and is restarted) and `unhandledRejection` handlers. Hydra logs JSON too (
 
 | Where | How |
 |---|---|
-| docker-compose | `docker compose --profile observability up -d` starts Loki, Alloy (`infra/observability/alloy/docker.alloy`, reads the containers through the Docker socket) and Grafana on `GRAFANA_PORT` (default 3002) with the Loki data source and the dashboard *Thermis / Thermis logs* provisioned. Company/central Loki: set `LOKI_URL` (base URL, e.g. `http://10.248.131.134:80`), `LOKI_LABEL_KEY` / `LOKI_LABEL_VALUE` (e.g. `app` / `cist_thermis_stg`) and start only `alloy`; `LOKI_ENABLED=false` sends nothing. These match the `Loki` block (`IPConfig`, `Key`, `Value`, `IsEnabled`) of the company's other apps. Retention: `LOKI_RETENTION` (default 14 days). |
+| docker-compose | `docker compose --profile observability up -d` starts Loki, Alloy (`infra/observability/alloy/docker.alloy`, reads the containers through the Docker socket) There is no Grafana in the stack: the company's Grafana (Grafana Cloud) is used, with the dashboards in `infra/observability/dashboards` imported there. Company/central Loki: set `LOKI_URL` (base URL, e.g. `http://10.248.131.134:80`), `LOKI_LABEL_KEY` / `LOKI_LABEL_VALUE` (e.g. `app` / `cist_thermis_stg`) and start only `alloy`; `LOKI_ENABLED=false` sends nothing. These match the `Loki` block (`IPConfig`, `Key`, `Value`, `IsEnabled`) of the company's other apps. Retention: `LOKI_RETENTION` (default 14 days). |
 
 Labels are kept few so queries stay fast: `stack="thermis"`, `service_name` (compose service name), `level` (Hydra's `warning` becomes `warn`) and the fixed `LOKI_LABEL_KEY=LOKI_LABEL_VALUE` label when set. Everything else stays in the line, e.g.
 `{stack="thermis", service_name="api", level="error"} | json | reqId="..."`. Turning a service's logging off
@@ -583,8 +583,8 @@ or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
   pattern, process and event-loop metrics, plus `thermis_auth_events_total`,
   `gateway_upstream_rejected_total`, `gateway_token_cache_lookups_total`, `saml_responses_total`,
   `saml_requests_rejected_total`. docker-compose: Prometheus in the `observability` profile, rules in
-  `infra/observability/prometheus/alerts.yml`, dashboard "Thermis / Thermis metrics". Alerts
-  are visible in Prometheus and Grafana; for notifications add an Alertmanager or Grafana contact points.
+  `infra/observability/prometheus/alerts.yml`, dashboard "Thermis / Thermis metrics" (import it into the company's
+  Grafana). Alerts are visible in Prometheus; for notifications add an Alertmanager or Grafana Cloud alerting.
   The gateway exposes metrics only with `GATEWAY_WORKERS=1` (one process per port).
 - **Timeouts.** Calls to Hydra from the API and the login app give up after `HYDRA_TIMEOUT_MS`
   (10 s); the login app's calls to the internal API after 5 s.

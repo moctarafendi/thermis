@@ -29,7 +29,7 @@ x-proxy-env: &proxy-env
   # NODE_EXTRA_CA_CERTS: /etc/ssl/proxy-ca.pem
 
 # Logging of the Node services (packages/server-kit/src/logging.ts): one JSON line per event on
-# stdout. The optional "observability" profile ships them to Loki/Grafana (docs/architecture.md, Logging).
+# stdout. The optional "observability" profile ships them to Loki (docs/architecture.md, Logging).
 x-log-env: &log-env
   LOG_ENABLED: ${LOG_ENABLED:-true}
   LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -518,8 +518,9 @@ services:
     restart: unless-stopped
 
   # --- Optional log shipping: docker compose --profile observability up -d -----------------------
-  # Alloy reads the stdout of every container of this project and pushes it to Loki; Grafana shows
-  # it (dashboard "Thermis / Thermis logs"). Company/central Loki instead: set LOKI_URL and the label
+  # Alloy reads the stdout of every container of this project and pushes it to Loki. No Grafana here:
+  # use the company's Grafana (Grafana Cloud), dashboards in infra/observability/dashboards.
+  # Company/central Loki instead: set LOKI_URL and the label
   # (LOKI_LABEL_KEY / LOKI_LABEL_VALUE) and start only alloy: docker compose --profile observability up -d alloy
   loki:
     image: grafana/loki:3.5.3
@@ -562,34 +563,7 @@ services:
       - prometheus-data:/prometheus
     restart: unless-stopped
 
-  grafana:
-    image: grafana/grafana:12.1.0
-    profiles: [observability]
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        test -n "$$GF_SECURITY_ADMIN_PASSWORD" || { echo "GRAFANA_ADMIN_PASSWORD is required"; exit 1; }
-        exec /run.sh
-    environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      # Required: Grafana would otherwise start with its default admin/admin (checked in entrypoint,
-      # so the rest of the stack still starts without the observability profile).
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
-    volumes:
-      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana-data:/var/lib/grafana
-    ports:
-      # Loopback by default: open it through an SSH tunnel (ssh -L 3002:127.0.0.1:3002 <server>).
-      - "${GRAFANA_HOST:-127.0.0.1}:${GRAFANA_PORT:-3002}:3000"
-    depends_on: [loki, prometheus]
-    restart: unless-stopped
-
 volumes:
   loki-data:
   alloy-data:
-  grafana-data:
   prometheus-data:

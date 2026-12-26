@@ -193,7 +193,6 @@ portal:  ports: ["${PUBLISH_HOST}:3000:3000"]
     `ORY_UPSTREAM_HOST` (`PUBLISH_HOST=10.248.163.171`). `127.0.0.1` would refuse Nginx's connections;
     `0.0.0.0` would also listen on any public interface.
 - Do **not** add ports for `api` (4000/4001) or `hydra` (4445/4446).
-- Grafana (profile `observability`) listens on `127.0.0.1:3002` only; open it through an SSH tunnel.
 - Container-to-container URLs stay internal and must not be replaced with the public hostname:
   `HYDRA_ADMIN_URL=http://hydra:4445`, `HYDRA_PUBLIC_URL=http://hydra:4446`,
   `INTERNAL_API_URL=http://api:4001`, `THERMIS_API_URL=http://api:4000`, `UPSTREAM_URL=http://hydra:4446`.
