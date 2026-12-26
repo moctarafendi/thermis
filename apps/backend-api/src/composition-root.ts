@@ -252,7 +252,7 @@ export function createInternalServices(ctx: AppContext): InternalServices {
       store: prismaHistoryStore(ctx.db),
       config: {
         apiSecret: ctx.env.PASSWORD_HISTORY_API_SECRET,
-        pepper: ctx.env.PASSWORD_HISTORY_PEPPER,
+        pepper: ctx.env.PASSWORD_HISTORY_SALTED,
         limit: ctx.env.PASSWORD_HISTORY_LIMIT,
         validMonths: ctx.env.PASSWORD_HISTORY_VALID_MONTHS,
       },

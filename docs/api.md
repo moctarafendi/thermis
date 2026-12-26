@@ -207,7 +207,7 @@ Logic, in this order (identical to Duende):
    must not occur in the lower-cased password. Otherwise **400** `PASSWORD_CONTAINS_USERNAME`.
    Like Duende (whose `bannedword.Append(...)` result was discarded), the words "astra" and
    "sunter" are **not** banned.
-3. The password (+ `PASSWORD_HISTORY_PEPPER` = Duende `Salted`) must not match the newest
+3. The password (+ `PASSWORD_HISTORY_SALTED` = Duende `Salted`) must not match the newest
    `PASSWORD_HISTORY_LIMIT` (default 3) stored hashes of the username (case-insensitive).
    Otherwise **400** `PASSWORD_SAME_AS_HISTORY`.
 4. The new hash is stored (`expiredDate` = now + 2 months, never used), and only the newest

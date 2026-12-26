@@ -88,11 +88,11 @@ const schema = z
     /**
      * /api/PasswordHistory (Duende parity). PASSWORD_HISTORY_API_SECRET = Duende `SecretKey`: callers
      * send a System.Web.Helpers.Crypto hash of it as `ApiKey`. Unset = the endpoint rejects every call.
-     * PASSWORD_HISTORY_PEPPER = Duende `Salted` (must be identical for migrated rows to verify).
+     * PASSWORD_HISTORY_SALTED = Duende `Salted` (must be identical for migrated rows to verify).
      * PASSWORD_HISTORY_LIMIT = Duende `PasswordHistoryLimit`.
      */
     PASSWORD_HISTORY_API_SECRET: optionalString,
-    PASSWORD_HISTORY_PEPPER: z.string().default(""),
+    PASSWORD_HISTORY_SALTED: z.string().default(""),
     PASSWORD_HISTORY_LIMIT: z.coerce.number().int().min(1).max(100).default(3),
     /** Months until a recorded password's expiredDate (Duende: 2). Stored only; nothing enforces it. */
     PASSWORD_HISTORY_VALID_MONTHS: z.coerce.number().int().min(1).max(120).default(2),

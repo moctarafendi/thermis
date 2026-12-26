@@ -747,7 +747,7 @@ model TokenIssuanceStat {
 
 // Port of the Duende `PasswordHistory` table behind /api/PasswordHistory (called by Azure AD B2C
 // when a user changes or resets a password). `password` is a System.Web.Helpers.Crypto hash
-// (PBKDF2-HMAC-SHA1, Duende format) of password + PASSWORD_HISTORY_PEPPER, so rows migrated from
+// (PBKDF2-HMAC-SHA1, Duende format) of password + PASSWORD_HISTORY_SALTED, so rows migrated from
 // SQL Server verify unchanged. Usernames are compared case-insensitively (lower()), like the
 // case-insensitive SQL Server collation Duende ran on. The lookup uses the expression index
 // "PasswordHistory_username_lower_idx" on lower("username") (migration

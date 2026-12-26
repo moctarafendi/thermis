@@ -46,7 +46,7 @@ describe.skipIf(!integrationEnabled)("password history and change-password targe
       { password: string }[]
     >`SELECT "password" FROM "PasswordHistory" WHERE lower("username") = lower(${user})`;
     expect(rows).toHaveLength(h.env.PASSWORD_HISTORY_LIMIT);
-    expect(await aspNetVerifyHashedPassword(rows[0]!.password, "Pw#00001" + h.env.PASSWORD_HISTORY_PEPPER)).toBe(false);
+    expect(await aspNetVerifyHashedPassword(rows[0]!.password, "Pw#00001" + h.env.PASSWORD_HISTORY_SALTED)).toBe(false);
 
     expect((await call("/v1/password-history", { username: user, password: "Pw#00009", apiKey: "nope" })).body).toEqual({
       outcome: "unauthorized",
