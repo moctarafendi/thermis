@@ -57,6 +57,8 @@ describe("oidc-gateway", () => {
         };
         if (secret !== "s3cr3t-Value") return reply(401, { error: "invalid_client" });
         if (id === "intro-down") return reply(500, "oops");
+        if (id === "intro-throttled") return reply(429, { error: "slow_down" });
+        if (id === "intro-missing") return reply(404, "404 page not found");
         if (id === "intro-hook") return reply(500, { error: "access_denied", error_description: "denied by hook" });
         const ok = { access_token: "cc", token_type: "bearer", expires_in: id === "intro-short" ? 1 : 3600 };
         if (id === "intro-burst") return setTimeout(() => reply(200, ok), 50);
@@ -390,6 +392,12 @@ describe("oidc-gateway", () => {
         assert.equal((await res.json()).error, "server_error");
       });
 
+      it("answers 502 for a 4xx that says nothing about the credentials (404, 429)", async () => {
+        for (const id of ["intro-throttled", "intro-missing"]) {
+          assert.equal((await post("token=live", { authorization: basic(id) })).status, 502, id);
+        }
+      });
+
       it("treats a token-hook denial as 401 even with a 5xx status", async () => {
         assert.equal((await post("token=live", { authorization: basic("intro-hook") })).status, 401);
       });
@@ -424,7 +432,12 @@ describe("oidc-gateway", () => {
         const text = JSON.stringify(logs);
         assert.ok(!text.includes("s3cr3t-Value"));
         assert.ok(!text.includes(Buffer.from("intro-logs:s3cr3t-Value").toString("base64")));
-        assert.ok(logs.some((l) => l.msg === "introspection caller rejected" && l.caller === "intro-logs" && l.status === 401));
+        assert.ok(
+          logs.some(
+            (l) =>
+              l.msg === "introspection caller rejected" && l.caller === "intro-logs" && l.status === 401 && l.reason === "invalid_client",
+          ),
+        );
       });
 
       it("sends INTROSPECT_REQUIRED_SCOPE with the client_credentials request", async () => {

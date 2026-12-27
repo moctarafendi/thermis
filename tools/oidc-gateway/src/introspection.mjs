@@ -6,6 +6,9 @@ import { busyError } from "./limiter.mjs";
 import { createSingleFlight } from "./singleflight.mjs";
 
 const CALLER_CACHE_MAX = 10_000;
+// Token endpoint answers that refuse the client itself (bad secret, grant or scope not allowed, token
+// hook denial). Any other 4xx (404, 408, 429, ...) says nothing about the credentials: it is a 502.
+const CLIENT_REFUSED = new Set([400, 401, 403]);
 
 /**
  * The endpoint is protected (RFC 7662 §2.1). The caller authenticates in one of two ways:
@@ -77,9 +80,10 @@ export function createIntrospectionHandler({
 
   /**
    * Checks Basic client credentials with a client_credentials request to Hydra's token endpoint.
-   * Returns `{ active: true, client_id, exp }`, or `{ active: false, client_id, status }` when Hydra
-   * refuses the client (4xx, or `access_denied` from the token hook whatever the status). Anything
-   * else (5xx, not JSON, timeout) throws: the caller must not be told its secret is wrong.
+   * Returns `{ active: true, client_id, exp }`, or `{ active: false, client_id, status, reason }` when
+   * Hydra refuses the client (400/401/403, or `access_denied` from the token hook whatever the status).
+   * Anything else (other statuses, not JSON, timeout) throws: the caller must not be told its secret
+   * is wrong.
    */
   const verifyBasic = async (authorization, clientId) => {
     const release = await limiter.acquire();
@@ -109,8 +113,10 @@ export function createIntrospectionHandler({
         const exp = Number.isFinite(body.expires_in) ? Math.floor(Date.now() / 1000) + body.expires_in : undefined;
         return { active: true, client_id: clientId, exp };
       }
-      if ((tokenRes.status >= 400 && tokenRes.status < 500) || body?.error === "access_denied") {
-        return { active: false, client_id: clientId, status: tokenRes.status };
+      if (CLIENT_REFUSED.has(tokenRes.status) || body?.error === "access_denied") {
+        // The OAuth error code (invalid_client, invalid_scope, unauthorized_client, ...) is safe to log.
+        const reason = typeof body?.error === "string" && /^[a-z_]{1,64}$/.test(body.error) ? body.error : null;
+        return { active: false, client_id: clientId, status: tokenRes.status, reason };
       }
       throw new Error(`token endpoint returned ${tokenRes.status}`);
     } finally {
@@ -213,7 +219,7 @@ export function createIntrospectionHandler({
       if (basicClientId !== null) {
         const caller = await basicCaller(authz, basicClientId);
         if (!caller.active) {
-          log({ level: "warn", msg: "introspection caller rejected", caller: basicClientId, status: caller.status });
+          log({ level: "warn", msg: "introspection caller rejected", caller: basicClientId, status: caller.status, reason: caller.reason });
           return json(
             res,
             401,

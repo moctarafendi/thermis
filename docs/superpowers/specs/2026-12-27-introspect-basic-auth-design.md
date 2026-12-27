@@ -67,11 +67,12 @@ konfigurasinya: client ID dan secret diganti dengan milik client M2M yang didaft
    diisi. Lewat limiter upstream yang sama dengan panggilan Hydra lainnya, dengan timeout upstream yang
    sama, dan dengan `x-request-id` diteruskan.
    - `200` dengan `access_token`: pemanggil sah. Client ID diambil dari header (untuk log).
-   - Status `4xx` dari Hydra (secret salah, grant tidak diizinkan, scope tidak dimiliki), atau jawaban
-     apa pun yang body JSON-nya ber-`error: "access_denied"` (token hook menolak aplikasi nonaktif;
-     status persisnya dari Hydra belum dipastikan, integration test yang memastikannya): `401
-     invalid_client`. Pesan Hydra tidak diteruskan ke pemanggil (cukup "Client authentication
-     failed"); alasannya dicatat di log tanpa secret.
+   - Status `400`, `401`, atau `403` dari Hydra (secret salah, grant tidak diizinkan, scope tidak
+     dimiliki; token hook menolak aplikasi nonaktif dengan `403`), atau jawaban apa pun yang body
+     JSON-nya ber-`error: "access_denied"`: `401 invalid_client`. Pesan Hydra tidak diteruskan ke
+     pemanggil (cukup "Client authentication failed"); kode error OAuth-nya dicatat di log (`reason`),
+     tanpa secret. *(Revisi setelah review akhir: semula "semua `4xx`"; `404`, `408`, `429` dan `4xx`
+     lain tidak menyangkut kredensial, jadi kini `502`.)*
    - Status lain, timeout, atau Hydra tidak terjangkau: `502 server_error` ("Introspection
      unavailable"), sama seperti kegagalan introspect admin sekarang. Limiter penuh: `503` seperti
      sekarang (`busy`).
@@ -85,7 +86,9 @@ konfigurasinya: client ID dan secret diganti dengan milik client M2M yang didaft
      diterima paling lama selama masa simpan cache.
    - Konsekuensi yang diterima: setiap cache miss menerbitkan satu access token `client_credentials` di
      Hydra (dibersihkan janitor saat kedaluwarsa). Dengan cache 30 detik, paling banyak 2 per menit per
-     pemanggil per proses gateway. Token itu tidak dipakai dan tidak dikembalikan.
+     pemanggil per proses gateway. Token itu tidak dipakai dan tidak dikembalikan. Karena melewati token
+     hook, token ini ikut terhitung di metrik token portal ("Tokens issued", dan "denied" untuk aplikasi
+     nonaktif); hal ini didokumentasikan.
 5. **Setelah pemanggil sah**, introspection token di body berjalan persis seperti jalur Bearer sekarang
    (cache token, scope, `active: false` untuk token tak dikenal).
 6. **Log.** Baris `token introspected` mendapat field `auth: "basic" | "bearer"`. Kegagalan autentikasi
