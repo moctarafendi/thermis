@@ -94,10 +94,19 @@ export function createGateway(config) {
   const cors = createCorsPolicy({ config, adminUrl, log });
   const timeoutMs = config.upstreamTimeoutMs; // undefined = DEFAULT_UPSTREAM_TIMEOUT_MS
   const proxy = createProxy({ upstream, limiter, noteRejected, padStates: config.statePadding !== false, log, timeoutMs });
-  const discovery = createDiscoveryHandler({ upstream, ttlMs: config.discoveryCacheMs ?? 60_000, log, timeoutMs });
+  const introspectBasicAuth = config.introspectBasicAuth !== false;
+  const discovery = createDiscoveryHandler({
+    upstream,
+    ttlMs: config.discoveryCacheMs ?? 60_000,
+    log,
+    timeoutMs,
+    introspectBasicAuth,
+  });
   const jwks = createJwksHandler({ upstream, ttlMs: jwksCacheMs, proxy, log, timeoutMs });
   const introspect = createIntrospectionHandler({
     adminUrl,
+    tokenUrl: new URL("/oauth2/token", upstream).href,
+    basicAuth: introspectBasicAuth,
     requiredScope: config.introspectRequiredScope?.trim() || "",
     callerCacheMs: config.introspectCallerCacheMs ?? 30_000,
     limiter,

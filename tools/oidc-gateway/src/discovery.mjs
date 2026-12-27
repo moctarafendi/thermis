@@ -5,7 +5,7 @@ import { corsHeaders } from "./cors.mjs";
 import { fetchBuffered, json } from "./http.mjs";
 
 /** GET/HEAD /.well-known/openid-configuration, cached for `ttlMs` (stale copy while Hydra is down). */
-export function createDiscoveryHandler({ upstream, ttlMs, log, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS }) {
+export function createDiscoveryHandler({ upstream, ttlMs, log, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS, introspectBasicAuth = true }) {
   /** Fetches Hydra's discovery document and rewrites the endpoint paths; returns the JSON payload. */
   const loadDiscovery = async () => {
     const upstreamRes = await fetchBuffered(new URL(DISCOVERY_PATH, upstream), { headers: { accept: "application/json" } }, timeoutMs);
@@ -20,7 +20,7 @@ export function createDiscoveryHandler({ upstream, ttlMs, log, timeoutMs = DEFAU
     doc.end_session_endpoint = at("/connect/endsession");
     doc.revocation_endpoint = at("/connect/revocation");
     doc.introspection_endpoint = at(INTROSPECT_PATH);
-    doc.introspection_endpoint_auth_methods_supported = ["bearer"];
+    doc.introspection_endpoint_auth_methods_supported = introspectBasicAuth ? ["client_secret_basic", "bearer"] : ["bearer"];
     // Hydra advertises these on its own paths; keep the document self-consistent.
     delete doc.device_authorization_endpoint;
     return JSON.stringify(doc);

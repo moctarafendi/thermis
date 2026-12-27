@@ -15,7 +15,9 @@ const readText = (req) =>
 describe("oidc-gateway", () => {
   const seen = [];
   const introspected = [];
-  let hydraPublic, hydraAdmin, gateway, base;
+  const tokenCalls = []; // client_credentials checks of Basic introspection callers (client ids "intro-*")
+  const logs = [];
+  let hydraPublic, hydraAdmin, gateway, base, upstreamUrl, adminUrl;
 
   before(async () => {
     // Fake Hydra public port: records the path it receives.
@@ -39,6 +41,26 @@ describe("oidc-gateway", () => {
       if (req.url.startsWith("/oauth2/auth")) {
         res.writeHead(302, { location: "http://localhost:3001/login?login_challenge=abc" });
         return res.end();
+      }
+      const basicId = /^basic /i.test(req.headers.authorization ?? "")
+        ? Buffer.from(req.headers.authorization.slice(6), "base64").toString("utf8")
+        : "";
+      if (req.method === "POST" && req.url === "/oauth2/token" && basicId.startsWith("intro-")) {
+        const colon = basicId.indexOf(":");
+        const id = decodeURIComponent(basicId.slice(0, colon));
+        const secret = basicId.slice(colon + 1);
+        tokenCalls.push({ authorization: req.headers.authorization, body: await readText(req) });
+        const reply = (status, body) => {
+          res.statusCode = status;
+          if (typeof body !== "string") res.setHeader("content-type", "application/json");
+          res.end(typeof body === "string" ? body : JSON.stringify(body));
+        };
+        if (secret !== "s3cr3t-Value") return reply(401, { error: "invalid_client" });
+        if (id === "intro-down") return reply(500, "oops");
+        if (id === "intro-hook") return reply(500, { error: "access_denied", error_description: "denied by hook" });
+        const ok = { access_token: "cc", token_type: "bearer", expires_in: id === "intro-short" ? 1 : 3600 };
+        if (id === "intro-burst") return setTimeout(() => reply(200, ok), 50);
+        return reply(200, ok);
       }
       if (req.url === "/oauth2/token") {
         const body = await readText(req);
@@ -80,11 +102,9 @@ describe("oidc-gateway", () => {
     });
 
     const [pubPort, adminPort] = await Promise.all([listen(hydraPublic), listen(hydraAdmin)]);
-    gateway = createGateway({
-      upstreamUrl: `http://127.0.0.1:${pubPort}`,
-      adminUrl: `http://127.0.0.1:${adminPort}`,
-      log: () => {},
-    });
+    upstreamUrl = `http://127.0.0.1:${pubPort}`;
+    adminUrl = `http://127.0.0.1:${adminPort}`;
+    gateway = createGateway({ upstreamUrl, adminUrl, log: (entry) => logs.push(entry) });
     base = `http://127.0.0.1:${await listen(gateway)}`;
   });
 
@@ -193,6 +213,7 @@ describe("oidc-gateway", () => {
     assert.equal(doc.end_session_endpoint, "http://localhost:4444/connect/endsession");
     assert.equal(doc.revocation_endpoint, "http://localhost:4444/connect/revocation");
     assert.equal(doc.introspection_endpoint, "http://localhost:4444/connect/introspect");
+    assert.deepEqual(doc.introspection_endpoint_auth_methods_supported, ["client_secret_basic", "bearer"]);
     assert.equal(doc.issuer, "http://localhost:4444");
   });
 
@@ -313,6 +334,123 @@ describe("oidc-gateway", () => {
     it("rejects oversized bodies", async () => {
       const res = await post(`token=${"a".repeat(20_000)}`, { authorization: "Bearer good" });
       assert.equal(res.status, 413);
+    });
+
+    describe("with Authorization: Basic (Duende-style caller)", () => {
+      const postTo = (baseUrl, body, headers = {}) =>
+        fetch(`${baseUrl}/connect/introspect`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+          body,
+        });
+      const startGateway = async (extra) => {
+        const server = createGateway({ upstreamUrl, adminUrl, log: () => {}, ...extra });
+        return { server, url: `http://127.0.0.1:${await listen(server)}` };
+      };
+
+      it("accepts Basic client credentials and returns the RFC 7662 response", async () => {
+        const res = await post("token=live", { authorization: basic("intro-good") });
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.active, true);
+        assert.equal(body.sub, "user-1");
+        assert.equal(tokenCalls.at(-1).body, "grant_type=client_credentials");
+      });
+
+      it("forwards the Basic header to Hydra unchanged and logs the decoded client id", async () => {
+        const header = `Basic ${Buffer.from("intro-a%3Ab:s3cr3t-Value").toString("base64")}`;
+        assert.equal((await post("token=live", { authorization: header })).status, 200);
+        assert.equal(tokenCalls.at(-1).authorization, header);
+        assert.ok(logs.some((l) => l.msg === "token introspected" && l.caller === "intro-a:b" && l.auth === "basic"));
+      });
+
+      it("accepts a lower-case basic scheme", async () => {
+        const header = `basic ${Buffer.from("intro-lower:s3cr3t-Value").toString("base64")}`;
+        assert.equal((await post("token=live", { authorization: header })).status, 200);
+      });
+
+      it("rejects a wrong secret with 401 invalid_client and both challenges", async () => {
+        const res = await post("token=live", { authorization: basic("intro-good", "wrong") });
+        assert.equal(res.status, 401);
+        assert.deepEqual(await res.json(), { error: "invalid_client", error_description: "Client authentication failed" });
+        assert.equal(res.headers.get("www-authenticate"), 'Basic realm="introspection", Bearer realm="introspection"');
+      });
+
+      it("rejects a malformed Basic header without calling Hydra", async () => {
+        const before = tokenCalls.length;
+        for (const authorization of ["Basic !!!", `Basic ${Buffer.from("no-colon").toString("base64")}`, "Basic"]) {
+          assert.equal((await post("token=live", { authorization })).status, 401, authorization);
+        }
+        assert.equal(tokenCalls.length, before);
+      });
+
+      it("answers 502 when Hydra fails, never 401", async () => {
+        const res = await post("token=live", { authorization: basic("intro-down") });
+        assert.equal(res.status, 502);
+        assert.equal((await res.json()).error, "server_error");
+      });
+
+      it("treats a token-hook denial as 401 even with a 5xx status", async () => {
+        assert.equal((await post("token=live", { authorization: basic("intro-hook") })).status, 401);
+      });
+
+      it("remembers a verified caller but always re-verifies a rejected one", async () => {
+        const callsFor = (id) => tokenCalls.filter((c) => c.authorization === basic(id) || c.authorization === basic(id, "wrong")).length;
+        for (let i = 0; i < 3; i++) assert.equal((await post("token=live", { authorization: basic("intro-cache") })).status, 200);
+        assert.equal(callsFor("intro-cache"), 1);
+        for (let i = 0; i < 2; i++) await post("token=live", { authorization: basic("intro-cache", "wrong") });
+        assert.equal(callsFor("intro-cache"), 3);
+      });
+
+      it("never remembers a caller past the token's expires_in", async () => {
+        await post("token=live", { authorization: basic("intro-short") });
+        await new Promise((r) => setTimeout(r, 1_100));
+        await post("token=live", { authorization: basic("intro-short") });
+        assert.equal(tokenCalls.filter((c) => c.authorization === basic("intro-short")).length, 2);
+      });
+
+      it("verifies concurrent requests with the same credentials once", async () => {
+        const results = await Promise.all(Array.from({ length: 5 }, () => post("token=live", { authorization: basic("intro-burst") })));
+        assert.deepEqual(
+          results.map((r) => r.status),
+          [200, 200, 200, 200, 200],
+        );
+        assert.equal(tokenCalls.filter((c) => c.authorization === basic("intro-burst")).length, 1);
+      });
+
+      it("keeps the secret and the header out of the logs", async () => {
+        await post("token=live", { authorization: basic("intro-logs") });
+        await post("token=live", { authorization: basic("intro-logs", "wrong") });
+        const text = JSON.stringify(logs);
+        assert.ok(!text.includes("s3cr3t-Value"));
+        assert.ok(!text.includes(Buffer.from("intro-logs:s3cr3t-Value").toString("base64")));
+        assert.ok(logs.some((l) => l.msg === "introspection caller rejected" && l.caller === "intro-logs" && l.status === 401));
+      });
+
+      it("sends INTROSPECT_REQUIRED_SCOPE with the client_credentials request", async () => {
+        const scoped = await startGateway({ introspectRequiredScope: "introspect" });
+        try {
+          assert.equal((await postTo(scoped.url, "token=live", { authorization: basic("intro-scoped") })).status, 200);
+          assert.equal(tokenCalls.at(-1).body, "grant_type=client_credentials&scope=introspect");
+        } finally {
+          scoped.server.close();
+        }
+      });
+
+      it("rejects Basic when INTROSPECT_BASIC_AUTH is off and says so in discovery", async () => {
+        const off = await startGateway({ introspectBasicAuth: false });
+        try {
+          const before = tokenCalls.length;
+          const res = await postTo(off.url, "token=live", { authorization: basic("intro-good") });
+          assert.equal(res.status, 401);
+          assert.equal(res.headers.get("www-authenticate"), 'Bearer realm="introspection"');
+          assert.equal(tokenCalls.length, before);
+          const doc = await (await fetch(`${off.url}/.well-known/openid-configuration`)).json();
+          assert.deepEqual(doc.introspection_endpoint_auth_methods_supported, ["bearer"]);
+        } finally {
+          off.server.close();
+        }
+      });
     });
   });
 });

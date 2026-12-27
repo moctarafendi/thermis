@@ -1,5 +1,6 @@
 // POST /connect/introspect (RFC 7662), answered here: Hydra only offers introspection on its admin API.
 import { createHash } from "node:crypto";
+import { extractClientId } from "./cors.mjs";
 import { busy, fetchBuffered, json, readBody } from "./http.mjs";
 import { busyError } from "./limiter.mjs";
 import { createSingleFlight } from "./singleflight.mjs";
@@ -7,10 +8,17 @@ import { createSingleFlight } from "./singleflight.mjs";
 const CALLER_CACHE_MAX = 10_000;
 
 /**
- * The endpoint is protected (RFC 7662 §2.1): the caller must present an active access token issued
- * by this Hydra as a Bearer token, optionally with a required scope (INTROSPECT_REQUIRED_SCOPE).
+ * The endpoint is protected (RFC 7662 §2.1). The caller authenticates in one of two ways:
+ *  - `Authorization: Bearer <access token>` issued by this Hydra;
+ *  - `Authorization: Basic base64(client_id:secret)` of an M2M client (client_credentials grant,
+ *    client_secret_basic), the way resource servers call Duende. Hydra cannot check a client secret
+ *    without issuing a token, so the header is forwarded unchanged to its token endpoint as a
+ *    client_credentials request: a token issued = a valid caller. `basicAuth: false` turns this off.
+ * Either way the caller must also hold INTROSPECT_REQUIRED_SCOPE when it is set.
  * Hydra never exposes introspection publicly, so this is the only way resource servers can validate
- * opaque access tokens. An ACTIVE caller is remembered for `callerCacheMs` (never past its `exp`).
+ * opaque access tokens. A valid caller is remembered for `callerCacheMs` (never past its token's
+ * `exp`); a rejected one never is. Secrets and the Authorization header are never logged or kept
+ * (cache keys are hashes).
  */
 /** True when `scope` (space separated, may be empty) is part of the token's granted scope. */
 const scopeCovered = (result, scope) => {
@@ -30,6 +38,8 @@ const scopeCovered = (result, scope) => {
  */
 export function createIntrospectionHandler({
   adminUrl,
+  tokenUrl,
+  basicAuth = false,
   requiredScope,
   callerCacheMs,
   limiter,
@@ -65,26 +75,77 @@ export function createIntrospectionHandler({
     }
   };
 
-  // Active callers only, keyed by a hash of the token (the token itself is never kept), bounded in size.
-  const callerCache = new Map(); // sha256(token) -> { result, until }
-  const introspectCaller = async (token) => {
-    if (callerCacheMs <= 0) return adminIntrospect(token, requiredScope);
-    const key = createHash("sha256").update(token).digest("base64url");
+  /**
+   * Checks Basic client credentials with a client_credentials request to Hydra's token endpoint.
+   * Returns `{ active: true, client_id, exp }`, or `{ active: false, client_id, status }` when Hydra
+   * refuses the client (4xx, or `access_denied` from the token hook whatever the status). Anything
+   * else (5xx, not JSON, timeout) throws: the caller must not be told its secret is wrong.
+   */
+  const verifyBasic = async (authorization, clientId) => {
+    const release = await limiter.acquire();
+    if (!release) {
+      noteRejected("introspect");
+      throw busyError();
+    }
+    try {
+      const form = new URLSearchParams({ grant_type: "client_credentials" });
+      if (requiredScope) form.set("scope", requiredScope);
+      const tokenRes = await fetchBuffered(
+        tokenUrl,
+        {
+          method: "POST",
+          headers: { authorization, "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+          body: form,
+        },
+        timeoutMs,
+      );
+      let body = null;
+      try {
+        body = JSON.parse(tokenRes.body.toString("utf8"));
+      } catch {
+        body = null;
+      }
+      if (tokenRes.status === 200 && typeof body?.access_token === "string") {
+        const exp = Number.isFinite(body.expires_in) ? Math.floor(Date.now() / 1000) + body.expires_in : undefined;
+        return { active: true, client_id: clientId, exp };
+      }
+      if ((tokenRes.status >= 400 && tokenRes.status < 500) || body?.error === "access_denied") {
+        return { active: false, client_id: clientId, status: tokenRes.status };
+      }
+      throw new Error(`token endpoint returned ${tokenRes.status}`);
+    } finally {
+      release();
+    }
+  };
+
+  // Valid callers only, keyed by a hash of the token or Basic header (neither is ever kept), bounded in size.
+  const callerCache = new Map(); // sha256(token | "basic\0" + header) -> { result, until }
+  const callerFlights = createSingleFlight();
+  const cachedCaller = (key, check) => {
+    if (callerCacheMs <= 0) return check();
     const hit = callerCache.get(key);
     const now = Date.now();
     if (hit && hit.until > now) return hit.result;
     if (hit) callerCache.delete(key);
-    const result = await adminIntrospect(token, requiredScope);
-    if (result.active === true) {
-      const expMs = Number.isFinite(result.exp) ? result.exp * 1000 : Infinity;
-      const until = Math.min(now + callerCacheMs, expMs);
-      if (until > now) {
-        if (callerCache.size >= CALLER_CACHE_MAX) callerCache.delete(callerCache.keys().next().value);
-        callerCache.set(key, { result, until });
+    return callerFlights.run(key, async () => {
+      const result = await check();
+      if (result.active === true) {
+        const expMs = Number.isFinite(result.exp) ? result.exp * 1000 : Infinity;
+        const until = Math.min(Date.now() + callerCacheMs, expMs);
+        if (until > Date.now()) {
+          if (callerCache.size >= CALLER_CACHE_MAX) callerCache.delete(callerCache.keys().next().value);
+          callerCache.set(key, { result, until });
+        }
       }
-    }
-    return result;
+      return result;
+    });
   };
+  const introspectCaller = (token) =>
+    cachedCaller(createHash("sha256").update(token).digest("base64url"), () => adminIntrospect(token, requiredScope));
+  const basicCaller = (authorization, clientId) =>
+    cachedCaller(createHash("sha256").update(`basic\u0000${authorization}`).digest("base64url"), () =>
+      verifyBasic(authorization, clientId),
+    );
 
   // Concurrent introspections of the same token (and scope) share one call to Hydra.
   const flights = createSingleFlight({ onCoalesced: () => onCoalesced("introspect") });
@@ -108,14 +169,27 @@ export function createIntrospectionHandler({
     if (req.method !== "POST") {
       return json(res, 405, { error: "invalid_request", error_description: "Use POST" }, { allow: "POST" });
     }
-    const authz = req.headers.authorization ?? "";
-    const match = /^Bearer\s+(\S+)$/i.exec(authz);
-    if (!match) {
+    const authz = String(req.headers.authorization ?? "");
+    const challenge = basicAuth ? 'Basic realm="introspection", Bearer realm="introspection"' : 'Bearer realm="introspection"';
+    const bearer = /^Bearer\s+(\S+)$/i.exec(authz);
+    let basicClientId = null;
+    if (!bearer && basicAuth && /^basic\b/i.test(authz)) {
+      const parsed = extractClientId({ authorization: authz });
+      if (!parsed.ok) {
+        return json(
+          res,
+          401,
+          { error: "invalid_client", error_description: "Client authentication failed" },
+          { "www-authenticate": challenge },
+        );
+      }
+      basicClientId = parsed.clientId;
+    } else if (!bearer) {
       return json(
         res,
         401,
         { error: "invalid_client", error_description: "Bearer access token required" },
-        { "www-authenticate": 'Bearer realm="introspection"' },
+        { "www-authenticate": challenge },
       );
     }
 
@@ -136,7 +210,22 @@ export function createIntrospectionHandler({
     if (!token) return json(res, 400, { error: "invalid_request", error_description: "token is required" });
 
     try {
-      const caller = await introspectCaller(match[1]);
+      if (basicClientId !== null) {
+        const caller = await basicCaller(authz, basicClientId);
+        if (!caller.active) {
+          log({ level: "warn", msg: "introspection caller rejected", caller: basicClientId, status: caller.status });
+          return json(
+            res,
+            401,
+            { error: "invalid_client", error_description: "Client authentication failed" },
+            { "www-authenticate": challenge },
+          );
+        }
+        const { result, cached } = await introspectToken(token, form.get("scope") ?? "");
+        log({ level: "info", msg: "token introspected", caller: basicClientId, auth: "basic", active: result.active === true, cached });
+        return json(res, 200, result);
+      }
+      const caller = await introspectCaller(bearer[1]);
       if (!caller.active) {
         return json(
           res,
@@ -146,7 +235,14 @@ export function createIntrospectionHandler({
         );
       }
       const { result, cached } = await introspectToken(token, form.get("scope") ?? "");
-      log({ level: "info", msg: "token introspected", caller: caller.client_id ?? null, active: result.active === true, cached });
+      log({
+        level: "info",
+        msg: "token introspected",
+        caller: caller.client_id ?? null,
+        auth: "bearer",
+        active: result.active === true,
+        cached,
+      });
       return json(res, 200, result);
     } catch (err) {
       if (err.busy) return busy(res);

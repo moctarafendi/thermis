@@ -29,6 +29,8 @@ export const configFromEnv = (env = process.env) => ({
   upstreamUrl: env.UPSTREAM_URL ?? "http://127.0.0.1:4446",
   adminUrl: env.HYDRA_ADMIN_URL ?? "http://127.0.0.1:4445",
   introspectRequiredScope: env.INTROSPECT_REQUIRED_SCOPE ?? "",
+  // /connect/introspect also accepts `Authorization: Basic` (an M2M client, checked with Hydra); "false" turns it off.
+  introspectBasicAuth: env.INTROSPECT_BASIC_AUTH !== "false",
   corsAllowedOrigins: (env.CORS_ALLOWED_ORIGINS ?? "")
     .split(",")
     .map((o) => o.trim())
