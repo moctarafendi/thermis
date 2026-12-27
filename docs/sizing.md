@@ -257,7 +257,7 @@ Syarat: kalau satu VM mati, VM yang tersisa harus sanggup melayani beban puncak 
 | Koneksi | Per VM: Hydra 40 + API 10 = ±50. A + B dengan 4 VM = ±200. | Di bawah `max_connections` default untuk 8 GiB (±859, perlu dicek di parameter server) |
 | Ketersediaan | | Zone-redundant HA disarankan untuk SLA tinggi (biaya database jadi dua kali) |
 
-**Kapan spek diubah setelah go-live** (dipantau lewat Prometheus dan Grafana Cloud):
+**Kapan spek diubah setelah go-live** (dipantau lewat metrik `/metrics` di Grafana Cloud, setelah DevOps mengambilnya):
 
 | Kondisi | Tindakan |
 |---|---|

@@ -56,7 +56,7 @@ infra/
   hydra/        hydra.yml
   docker/       Dockerfiles, docker-compose.yml
   nginx/        Nginx reverse proxy for staging (TLS, routing to portal, login app, gateway)
-  observability/ Loki, Alloy, Prometheus (docker-compose profile "observability"), Grafana dashboards to import
+  observability/ Loki, Alloy (docker-compose profile "observability"), Grafana dashboards and alert rules to import
 scripts/        local setup, native Hydra runner, E2E scripts, ERD generator
 docs/
 ```

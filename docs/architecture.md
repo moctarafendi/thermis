@@ -582,9 +582,10 @@ or down (`LOG_ENABLED`, `LOG_LEVEL`) needs only a restart.
   (9464, never routed publicly): `http_requests_total` / `http_request_duration_seconds` by route
   pattern, process and event-loop metrics, plus `thermis_auth_events_total`,
   `gateway_upstream_rejected_total`, `gateway_token_cache_lookups_total`, `saml_responses_total`,
-  `saml_requests_rejected_total`. docker-compose: Prometheus in the `observability` profile, rules in
-  `infra/observability/prometheus/alerts.yml`, dashboard "Thermis / Thermis metrics" (import it into the company's
-  Grafana). Alerts are visible in Prometheus; for notifications add an Alertmanager or Grafana Cloud alerting.
+  `saml_requests_rejected_total`. The stack runs no Prometheus: an external scraper (e.g. the company's
+  Grafana Alloy / Grafana Cloud) must collect `METRICS_PORT`. Reference alert rules in
+  `infra/observability/prometheus/alerts.yml` and the dashboard "Thermis / Thermis metrics" are meant to be
+  imported there; without a scraper there are no metrics and no alerts.
   The gateway exposes metrics only with `GATEWAY_WORKERS=1` (one process per port).
 - **Timeouts.** Calls to Hydra from the API and the login app give up after `HYDRA_TIMEOUT_MS`
   (10 s); the login app's calls to the internal API after 5 s.

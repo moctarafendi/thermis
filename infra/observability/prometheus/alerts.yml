@@ -1,6 +1,6 @@
 # Basic alerts for Thermis. Thresholds are starting points: tune them after a few weeks of real traffic.
-# They show in Prometheus (/alerts); to be notified (e-mail, Teams, ...), add an Alertmanager or
-# Grafana Cloud alerting (docs/architecture.md, Operations).
+# Reference rules (Prometheus format): the stack runs no Prometheus. Load them into whatever scrapes
+# METRICS_PORT, e.g. Grafana Cloud alerting (docs/architecture.md, Operations).
 groups:
   - name: thermis-availability
     rules:

@@ -41,8 +41,8 @@
 | Automated tests: shared rules, SSRF guard, vault/redaction, login-app helpers, live-Hydra integration suite, federation E2E script | ✅ |
 | Dockerfiles, Docker Compose, Nginx reverse proxy for staging | ✅ written; Compose stack exercised locally (WSL2 load and Redis outage tests, Dec 2026); not yet deployed to staging |
 | CI (secret scan, typecheck, lint, format, unit, build, integration against PostgreSQL + Hydra + OIDC gateway) | ✅ runs on GitHub on every push to `main` and `refactoring` and on pull requests; green since 17 Dec 2026 |
-| Prometheus metrics (`/metrics` on api, login app, OIDC gateway, SAML bridge; Hydra) and the `observability` Compose profile (Prometheus, Loki, Alloy; dashboards for the company Grafana) | ✅ |
-| Alerting (`infra/observability/prometheus/alerts.yml`: service down, error rate, latency, event loop, gateway upstream and token cache, login failure spike, data retention, SAML errors) | ✅ |
+| Prometheus metrics (`/metrics` on api, login app, OIDC gateway, SAML bridge; Hydra) and the `observability` Compose profile (Loki, Alloy: logs only; dashboards for the company Grafana) | ✅ |
+| Alert rules (`infra/observability/prometheus/alerts.yml`: service down, error rate, latency, event loop, gateway upstream and token cache, login failure spike, data retention, SAML errors) | ☑️ written; not evaluated until something scrapes `/metrics` (no Prometheus in the stack) |
 | Alerting on provider health and drift | ⏭ next |
 | OpenTelemetry tracing export | ⏭ next |
 | SAML IdP for SAML-only applications (`tools/saml-bridge`, behind the gateway at `/saml`) | ✅ |

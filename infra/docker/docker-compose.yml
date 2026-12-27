@@ -35,7 +35,7 @@ x-log-env: &log-env
   LOG_LEVEL: ${LOG_LEVEL:-info}
   LOG_FORMAT: ${LOG_FORMAT:-json}
   # Prometheus metrics (GET /metrics) on this port inside the compose network only (not published);
-  # scraped by the "observability" profile. Empty = off.
+  # nothing in this stack scrapes it (an external scraper can, e.g. Grafana Alloy). Empty = off.
   METRICS_PORT: ${METRICS_PORT:-9464}
 
 # Redis (service "redis" below) is part of the stack: the gateway's shared token cache (database 0),
@@ -549,21 +549,6 @@ services:
       - alloy-data:/var/lib/alloy/data
     restart: unless-stopped
 
-  # Metrics of api, auth, gateway, saml-bridge (METRICS_PORT) and Hydra; alert rules in alerts.yml.
-  prometheus:
-    image: prom/prometheus:v3.5.0
-    profiles: [observability]
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
-    volumes:
-      - ../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ../observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
-      - prometheus-data:/prometheus
-    restart: unless-stopped
-
 volumes:
   loki-data:
   alloy-data:
-  prometheus-data:
