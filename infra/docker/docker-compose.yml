@@ -236,8 +236,10 @@ services:
       TOKEN_CACHE_SECONDS: ${GATEWAY_TOKEN_CACHE_SECONDS:-5}
       TOKEN_CACHE_USERINFO: ${GATEWAY_TOKEN_CACHE_USERINFO:-true}
       TOKEN_CACHE_MAX_ENTRIES: ${GATEWAY_TOKEN_CACHE_MAX_ENTRIES:-50000}
-      # /connect/introspect callers must also hold this scope. Empty = any active access token.
+      # /connect/introspect callers (Bearer token or Basic client) must also hold this scope. Empty = no scope needed.
       INTROSPECT_REQUIRED_SCOPE: ${GATEWAY_INTROSPECT_REQUIRED_SCOPE:-}
+      # /connect/introspect also accepts Authorization: Basic (an M2M client, checked with Hydra). false = Bearer only.
+      INTROSPECT_BASIC_AUTH: ${GATEWAY_INTROSPECT_BASIC_AUTH:-true}
       # CORS: origins always allowed, and whether the allowed_cors_origins of the registered clients count.
       CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-}
       CORS_FROM_CLIENTS: ${GATEWAY_CORS_FROM_CLIENTS:-true}

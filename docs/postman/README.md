@@ -37,7 +37,7 @@ Dua file untuk di-import ke Postman:
 ## Catatan
 
 - **Jangan commit credential asli.** File environment di repo hanya berisi placeholder. Untuk nilai asli, buat salinan environment di Postman (atau file lokal yang di-gitignore).
-- **Introspect** memakai `Authorization: Bearer {{access_token}}` sebagai identitas pemanggil. Token yang dicek ada di `token_to_introspect` (kosong = `access_token`). Jalankan Revocation lalu Introspect lagi: hasilnya harus `{"active": false}`.
+- **Introspect** memakai `Authorization: Bearer {{access_token}}` sebagai identitas pemanggil. **Introspect with Basic** memakai `Authorization: Basic` dengan `introspect_client_id` / `introspect_client_secret` (aplikasi M2M, `client_secret_basic`), seperti resource server yang memanggil Duende. Token yang dicek ada di `token_to_introspect` (kosong = `access_token`). Jalankan Revocation lalu Introspect lagi: hasilnya harus `{"active": false}`.
 - Default autentikasi client adalah **Basic** (`client_secret_basic`). Jika aplikasi didaftarkan dengan `client_secret_post`, pindahkan `client_id`/`client_secret` ke body dan set Auth ke *No Auth*.
 - Folder 2 butuh browser (login Microsoft/B2C), jadi tidak bisa dijalankan di CI/newman.
 

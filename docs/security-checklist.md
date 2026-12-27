@@ -15,6 +15,7 @@ Status key: ✅ implemented and covered by an automated or end-to-end test · �
 | `private_key_jwt` accepts public JWKS only | ✅ | `oauthSchema` (rejects `d,p,q,dp,dq,qi,k`) |
 | Refresh token rotation with reuse rejection | ✅ | Hydra; verified in the federation E2E |
 | Disabled applications cannot obtain tokens (any grant) | ✅ | token hook 403 + login-app gate; integration + E2E |
+| `/connect/introspect` requires an authenticated caller (active Bearer access token, or a Basic M2M client verified by Hydra); caller secrets are never logged or stored | ✅ | `tools/oidc-gateway/src/introspection.mjs`; gateway tests + `introspect-basic.test.ts` |
 
 ## Federation (relying party)
 

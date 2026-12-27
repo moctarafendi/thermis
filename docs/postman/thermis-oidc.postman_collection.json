@@ -411,7 +411,7 @@
                 "introspect"
               ]
             },
-            "description": "RFC 7662. The caller authenticates with an ACTIVE access token (Bearer {{access_token}}); the token being inspected is {{token_to_introspect}} (defaults to {{access_token}}). If the gateway sets INTROSPECT_REQUIRED_SCOPE, the caller token must carry that scope."
+            "description": "RFC 7662. The caller authenticates with an ACTIVE access token (Bearer {{access_token}}); Basic client credentials work too (see the next request). The token being inspected is {{token_to_introspect}} (defaults to {{access_token}}). If the gateway sets INTROSPECT_REQUIRED_SCOPE, the caller must carry that scope."
           },
           "event": [
             {
@@ -433,6 +433,77 @@
                   "pm.test(\"200\", () => pm.response.to.have.status(200));",
                   "pm.test(\"no-store\", () => pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"));",
                   "pm.test(\"active token\", () => pm.expect(pm.response.json().active).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Introspect with Basic (/connect/introspect)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{introspect_client_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{introspect_client_secret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "token",
+                  "value": "{{token_to_introspect}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/connect/introspect",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "connect",
+                "introspect"
+              ]
+            },
+            "description": "RFC 7662 with client authentication, the way resource servers call Duende: Authorization: Basic with the client ID and secret of an M2M application (grant client_credentials, token endpoint auth client_secret_basic). The gateway checks them with Hydra. Wrong credentials or a disabled application answer 401 invalid_client."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"token_to_introspect\")) {",
+                  "  pm.variables.set(\"token_to_introspect\", pm.environment.get(\"access_token\"));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"has active\", () => pm.expect(pm.response.json()).to.have.property(\"active\"));"
                 ]
               }
             }
